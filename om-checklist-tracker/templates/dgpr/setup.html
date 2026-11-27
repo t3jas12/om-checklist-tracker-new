@@ -1,0 +1,82 @@
+{% extends 'base.html' %}
+{% block title %}DGPR Site Setup · O&amp;M{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{% url 'dgpr:dashboard' %}?site={{ site.id }}&month={{ month_str }}">← Back to DGPR Filing</a></div>
+<div class="page-heading compact">
+  <div>
+    <div class="eyebrow">SITE INVERTER CONFIGURATION &amp; IMPORT</div>
+    <h1>{{ site.name }}</h1>
+    <p>Define each site's predefined inverter specs directly from your DGPR sheet or import an existing sheet.</p>
+  </div>
+  <form method="get" class="filter-bar" style="margin:0;">
+    <input type="hidden" name="month" value="{{ month_str }}">
+    <label>Site:</label>
+    <select name="site" onchange="this.form.submit()">
+      {% for s in sites %}
+      <option value="{{ s.id }}" {% if s.id == site.id %}selected{% endif %}>{{ s.name }}</option>
+      {% endfor %}
+    </select>
+  </form>
+</div>
+
+<div class="split-layout">
+  <section class="panel create-panel">
+    <h2>Configured Inverters ({{ inverters|length }})</h2>
+    <p>Each inverter uses <strong>DC Capacity = Total Modules × Module kWp</strong> (default 0.55 kWp = 550W).</p>
+    <div class="table-wrap" style="margin-bottom:18px;">
+      <table>
+        <thead><tr><th>S.R. No.</th><th>Inverter No.</th><th>Inverter Capacity (KW)</th><th>Total Modules</th><th>Module kWp</th><th>DC Capacity</th><th></th></tr></thead>
+        <tbody>
+          {% for inv in inverters %}
+          <tr>
+            <td>{{ inv.sr_no }}</td>
+            <td><strong>{{ inv.name }}</strong></td>
+            <td>{{ inv.inverter_capacity_kw|floatformat:0 }}</td>
+            <td>{{ inv.total_modules }}</td>
+            <td>{{ inv.module_wp_kw }}</td>
+            <td><strong>{{ inv.dc_capacity|floatformat:1 }}</strong></td>
+            <td>
+              <form method="post" action="{% url 'dgpr:delete-inverter' inv.id %}" style="margin:0;">
+                {% csrf_token %}
+                <input type="hidden" name="month" value="{{ month_str }}">
+                <button class="link-button danger-link" type="submit">Remove</button>
+              </form>
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="7" class="empty">No inverters added for {{ site.name }} yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="margin:0 0 8px;font-size:13px;">Add Inverter</h3>
+    <form method="post" action="{% url 'dgpr:add-inverter' %}">
+      {% csrf_token %}
+      <input type="hidden" name="site" value="{{ site.id }}">
+      <input type="hidden" name="month" value="{{ month_str }}">
+      <label>S.R. No.</label>{{ inv_form.sr_no }}
+      <label>Inverter No. (Name)</label>{{ inv_form.name }}
+      <label>Inverter Capacity (KW)</label>{{ inv_form.inverter_capacity_kw }}
+      <label>Total Modules</label>{{ inv_form.total_modules }}
+      <label>Module kWp <span class="help-text">e.g. 0.55 for 550W modules</span></label>{{ inv_form.module_wp_kw }}
+      <label class="checkbox-item">{{ inv_form.is_active }} <span>Active</span></label>
+      <button class="button primary full" type="submit">Save Inverter</button>
+    </form>
+  </section>
+
+  <div>
+    <section class="panel create-panel">
+      <h2>Import Existing GENERATION Sheet</h2>
+      <p>Optional shortcut: upload an `.xlsx` / `.csv` formatted like <code>DPGR October 26_DL04 Dhansa.xlsx</code> to load its inverters &amp; daily values into <strong>{{ site.name }}</strong>.</p>
+      <form method="post" action="{% url 'dgpr:import-excel' %}" enctype="multipart/form-data">
+        {% csrf_token %}
+        <input type="hidden" name="site" value="{{ site.id }}">
+        <input type="hidden" name="month" value="{{ month_str }}">
+        <label>Excel / CSV File</label>{{ import_form.file }}
+        <button class="button secondary full" type="submit">Import GENERATION Sheet</button>
+      </form>
+    </section>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,536 @@
+{% extends 'base.html' %}
+{% load dgpr_tags %}
+{% block title %}DGPR · O&amp;M{% endblock %}
+{% block content %}
+<div class="page-heading compact">
+  <div>
+    <div class="eyebrow">DAILY GENERATION &amp; PERFORMANCE REPORT</div>
+    <h1>{% if site %}{{ site.name }}{% else %}DGPR{% endif %}</h1>
+    <p>{% if report %}Period: {{ month_name }} · Inverters: {{ report.inverters|length }} · Total DC Capacity: {{ report.total_dc_capacity|floatformat:1 }} kWp{% else %}No active sites configured.{% endif %}</p>
+  </div>
+  {% if site %}
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    <a class="button secondary" href="{% url 'dgpr:setup' %}?site={{ site.id }}&month={{ month_str }}">Configure Inverters &amp; Import</a>
+    <a class="button primary" href="{% url 'dgpr:export-xlsx' %}?site={{ site.id }}&month={{ month_str }}">Export Monthly DGPR Excel <span>↓</span></a>
+  </div>
+  {% endif %}
+</div>
+
+{% if site %}
+<form method="get" class="panel" style="padding:14px 18px;display:flex;gap:14px;align-items:end;flex-wrap:wrap;">
+  <input type="hidden" name="tab" value="{{ tab }}">
+  <div>
+    <label style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px;">Site</label>
+    <select name="site" onchange="this.form.submit()" style="border:1px solid #dfe7e2;border-radius:7px;padding:8px 11px;min-width:240px;">
+      {% for s in sites %}
+      <option value="{{ s.id }}" {% if s.id == site.id %}selected{% endif %}>{{ s.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px;">Month</label>
+    <input type="month" name="month" value="{{ month_str }}" onchange="this.form.submit()" style="border:1px solid #dfe7e2;border-radius:7px;padding:7px 11px;">
+  </div>
+  <button class="button secondary" type="submit">Apply</button>
+  <div style="margin-left:auto;font-size:11px;color:var(--muted);">
+    Filed: <strong>{{ report.logged_days_count }} / {{ report.days_in_month }}</strong> day(s)
+  </div>
+</form>
+
+<nav class="admin-tabs">
+  <a class="admin-tab {% if tab == 'filing' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=filing&date={{ selected_date|date:'Y-m-d' }}">Daily Filing</a>
+  <a class="admin-tab {% if tab == 'generation' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=generation">GENERATION</a>
+  <a class="admin-tab {% if tab == 'kwh_kwpdc' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=kwh_kwpdc">KWH-KWPDC</a>
+  <a class="admin-tab {% if tab == 'diff_avg' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=diff_avg">Difference Vs Average</a>
+  <a class="admin-tab {% if tab == 'loss_avg' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=loss_avg">Gen Loss Vs Average</a>
+  <a class="admin-tab {% if tab == 'loss_top' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=loss_top">Gen. Loss Vs Top Inv</a>
+  <a class="admin-tab {% if tab == 'daily_cuf' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=daily_cuf">Daily CUF</a>
+  <a class="admin-tab {% if tab == 'summary' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=summary">Summary</a>
+  <a class="admin-tab {% if tab == 'settings' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=settings">Settings</a>
+</nav>
+
+{% if tab == 'filing' %}
+<section class="panel" style="padding:14px 18px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+    <strong style="font-size:12px;">Click a day in {{ month_name }} to file or edit readings:</strong>
+    <span style="font-size:11px;color:var(--muted);">Green = Filed · Border = Selected ({{ selected_date|date:"d M Y" }})</span>
+  </div>
+  <div style="display:flex;gap:5px;flex-wrap:wrap;">
+    {% for tile in day_tiles %}
+    <a href="?site={{ site.id }}&month={{ month_str }}&tab=filing&date={{ tile.date|date:'Y-m-d' }}"
+       style="width:30px;height:28px;display:grid;place-items:center;border-radius:6px;font-size:11px;font-weight:700;text-decoration:none;border:{% if tile.is_selected %}2px solid #123b32{% else %}1px solid #dce5e0{% endif %};background:{% if tile.is_logged %}#e3f3ed{% else %}#f8faf9{% endif %};color:{% if tile.is_logged %}#08785e{% else %}#71817b{% endif %};">
+      {{ tile.day }}
+    </a>
+    {% endfor %}
+  </div>
+</section>
+
+<div class="split-layout">
+  <section class="panel">
+    <div class="panel-head">
+      <div><h2>Filed Days Summary ({{ month_name }})</h2><p>PR, Plant Total, and Net Billed Difference are automatically derived from your inputs</p></div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Total Inverter Gen (kWh)</th><th>Irradiation (kWh/m²)</th><th>Net Billed (kWh)</th><th>Net vs Inv Diff</th><th>Net Plant PR</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for d in report.logged_dates %}
+          {% with row=report.daily|get_item:d %}
+          <tr {% if d == selected_date %}style="background:#f2faf7;"{% endif %}>
+            <td><strong>{{ d|date:"d M Y" }}</strong></td>
+            <td>{{ row.plant_total|floatformat:1 }}</td>
+            <td>{{ row.irradiation|floatformat:3 }}</td>
+            <td><strong>{{ row.net_billed|floatformat:1 }}</strong></td>
+            <td>{{ row.net_diff|as_pct }}</td>
+            <td>{{ row.net_pr|as_pct }}</td>
+            <td><a class="text-link" href="?site={{ site.id }}&month={{ month_str }}&tab=filing&date={{ d|date:'Y-m-d' }}">Edit</a></td>
+          </tr>
+          {% endwith %}
+          {% empty %}
+          <tr><td colspan="7" class="empty">No days filed for {{ month_name }} yet. {% if not report.inverters %}First configure inverters in <a href="{% url 'dgpr:setup' %}?site={{ site.id }}&month={{ month_str }}">Inverter Setup &amp; Import</a>.{% endif %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <aside class="panel create-panel">
+    <h2>{% if existing_record %}Edit{% else %}File{% endif %} {{ selected_date|date:"d M Y" }}</h2>
+    <p>Enter Generation per inverter, Irradiation, and Net Billed. Everything else is formula-derived.</p>
+    {% if not inverter_inputs %}
+      <p class="field-error">No inverters configured for {{ site.name }} yet.</p>
+      <a class="button primary full" href="{% url 'dgpr:setup' %}?site={{ site.id }}&month={{ month_str }}">Configure Inverters First</a>
+    {% else %}
+    <form method="post" action="{% url 'dgpr:save-daily' %}">
+      {% csrf_token %}
+      <input type="hidden" name="site" value="{{ site.id }}">
+      <input type="hidden" name="month" value="{{ month_str }}">
+      <label>Date</label>{{ daily_form.date }}
+      <strong style="font-size:11px;color:var(--ink);margin-top:8px;">Inverter Generation (kWh)</strong>
+      {% for item in inverter_inputs %}
+      <label>{{ item.inverter.name }} <span class="help-text">({{ item.inverter.inverter_capacity_kw|floatformat:0 }} kW AC · {{ item.inverter.dc_capacity|floatformat:1 }} kWp DC)</span></label>
+      <input type="number" step="0.01" name="inv_{{ item.inverter.id }}" value="{{ item.kwh }}" required>
+      {% endfor %}
+      <label style="margin-top:8px;">Irradiation (kWh/m²)</label>{{ daily_form.irradiation }}
+      <label>Net Billed (kWh)</label>{{ daily_form.net_billed }}
+      <button class="button primary full" type="submit">{% if existing_record %}Update{% else %}Save{% endif %} Day</button>
+    </form>
+    {% endif %}
+  </aside>
+</div>
+
+{% elif tab == 'generation' %}
+<section class="panel">
+  <div class="panel-head"><div><h2>Sheet 1: GENERATION ({{ month_name }})</h2><p>Exact daily matrix of inputs + derived PR &amp; Net Billed Difference</p></div></div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>S.R.</th><th>Inverter No.</th><th>AC (KW)</th><th>Modules</th><th>DC Cap</th>
+          {% for d in report.all_dates %}<th>{{ d|date:"d" }}</th>{% endfor %}
+          <th>Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for inv in report.inverters %}
+        <tr>
+          <td>{{ inv.sr_no }}</td>
+          <td><strong>{{ inv.name }}</strong></td>
+          <td>{{ inv.inverter_capacity_kw|floatformat:0 }}</td>
+          <td>{{ inv.total_modules }}</td>
+          <td>{{ inv.dc_capacity|floatformat:1 }}</td>
+          {% for d in report.all_dates %}
+            {% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}
+            <td>{% if cell.gen is not None %}{{ cell.gen|floatformat:1 }}{% else %}—{% endif %}</td>
+            {% endwith %}
+          {% endfor %}
+          {% with tot=report.inv_totals|get_item:inv.id %}
+          <td><strong>{% if tot.gen_total is not None %}{{ tot.gen_total|floatformat:1 }}{% else %}—{% endif %}</strong></td>
+          {% endwith %}
+        </tr>
+        {% endfor %}
+        <tr style="background:#eef4f0;font-weight:700;">
+          <td></td><td>Total</td><td></td><td>{{ report.total_modules }}</td><td>{{ report.total_dc_capacity|floatformat:1 }}</td>
+          {% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{% if dr.plant_total is not None %}{{ dr.plant_total|floatformat:1 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
+          <td>{% if report.total_plant_gen is not None %}{{ report.total_plant_gen|floatformat:1 }}{% else %}—{% endif %}</td>
+        </tr>
+        <tr>
+          <td colspan="5"><strong>Irradiation</strong></td>
+          {% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{% if dr.irradiation is not None %}{{ dr.irradiation|floatformat:3 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
+          <td><strong>{% if report.total_irradiation is not None %}{{ report.total_irradiation|floatformat:3 }}{% else %}—{% endif %}</strong></td>
+        </tr>
+        {% for inv in report.inverters %}
+        <tr>
+          <td colspan="5"><strong>PR {{ inv.name }}</strong></td>
+          {% for d in report.all_dates %}
+            {% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}
+            <td>{{ cell.pr|as_pct }}</td>
+            {% endwith %}
+          {% endfor %}
+          {% with tot=report.inv_totals|get_item:inv.id %}
+          <td><strong>{{ tot.pr_total|as_pct }}</strong></td>
+          {% endwith %}
+        </tr>
+        {% endfor %}
+        <tr>
+          <td colspan="5"><strong>Net Billed</strong></td>
+          {% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{% if dr.net_billed is not None %}{{ dr.net_billed|floatformat:1 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
+          <td><strong>{% if report.total_net_billed is not None %}{{ report.total_net_billed|floatformat:1 }}{% else %}—{% endif %}</strong></td>
+        </tr>
+        <tr style="background:#eef4f0;font-weight:700;">
+          <td colspan="5">Net Billed Vs Inverter Gen Diff</td>
+          {% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{{ dr.net_diff|as_pct }}</td>{% endwith %}{% endfor %}
+          <td>{{ report.total_net_diff|as_pct }}</td>
+        </tr>
+        <tr style="background:#e8f5ef;font-weight:700;">
+          <td colspan="5">PR Main Meter</td>
+          {% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{{ dr.net_pr|as_pct }}</td>{% endwith %}{% endfor %}
+          <td>{{ report.total_net_pr|as_pct }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% elif tab == 'kwh_kwpdc' %}
+<section class="panel">
+  <div class="panel-head"><div><h2>Sheet 3: KWH-KWPDC ({{ month_name }})</h2><p>Daily Specific Yield (`Gen / DC Capacity`), Plant Average, and Days Max</p></div></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>S.R.</th><th>Inverter No.</th><th>AC (KW)</th><th>DC Cap</th>{% for d in report.all_dates %}<th>{{ d|date:"d" }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for inv in report.inverters %}
+        <tr>
+          <td>{{ inv.sr_no }}</td><td><strong>{{ inv.name }}</strong></td><td>{{ inv.inverter_capacity_kw|floatformat:0 }}</td><td>{{ inv.dc_capacity|floatformat:1 }}</td>
+          {% for d in report.all_dates %}{% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}<td>{% if cell.sy is not None %}{{ cell.sy|floatformat:3 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
+        </tr>
+        {% endfor %}
+        <tr style="background:#eef4f0;font-weight:700;"><td colspan="3">Plant Avg</td><td>{{ report.total_dc_capacity|floatformat:1 }}</td>{% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{% if dr.plant_avg_sy is not None %}{{ dr.plant_avg_sy|floatformat:3 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}</tr>
+        <tr style="background:#e8f5ef;font-weight:700;"><td colspan="4">Days Max</td>{% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{% if dr.days_max_sy is not None %}{{ dr.days_max_sy|floatformat:3 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}</tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% elif tab == 'diff_avg' %}
+<section class="panel">
+  <div class="panel-head"><div><h2>Sheet 2: Difference Vs Average ({{ month_name }})</h2><p>(Inverter kWh/kWp − Plant Avg kWh/kWp) / Plant Avg kWh/kWp</p></div></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>S.R.</th><th>Inverter No.</th><th>AC (KW)</th><th>DC Cap</th>{% for d in report.all_dates %}<th>{{ d|date:"d" }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for inv in report.inverters %}
+        <tr>
+          <td>{{ inv.sr_no }}</td><td><strong>{{ inv.name }}</strong></td><td>{{ inv.inverter_capacity_kw|floatformat:0 }}</td><td>{{ inv.dc_capacity|floatformat:1 }}</td>
+          {% for d in report.all_dates %}{% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}<td>{{ cell.diff_vs_avg_pct|as_pct }}</td>{% endwith %}{% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% elif tab == 'loss_avg' %}
+<section class="panel">
+  <div class="panel-head"><div><h2>Sheet 4: Gen Loss Vs Average ({{ month_name }})</h2><p>Generation &amp; Revenue difference vs. Plant Avg kWh/kWp {% if report.tariff is None %}(Tariff not set — showing N/A){% endif %}</p></div></div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>S.R.</th><th>Inverter No.</th><th>DC Cap</th>
+          {% for d in report.all_dates %}<th>{{ d|date:"d" }}</th>{% endfor %}
+          <th>Kwh Lost</th><th>Revenue Lost INR</th><th>Daily</th><th>Revenue Loss Daily</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for inv in report.inverters %}
+        <tr>
+          <td>{{ inv.sr_no }}</td><td><strong>{{ inv.name }}</strong></td><td>{{ inv.dc_capacity|floatformat:1 }}</td>
+          {% for d in report.all_dates %}{% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}<td>{% if cell.loss_vs_avg_kwh is not None %}{{ cell.loss_vs_avg_kwh|floatformat:2 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
+          {% with tot=report.inv_totals|get_item:inv.id %}
+          <td><strong>{% if tot.loss_vs_avg_kwh is not None %}{{ tot.loss_vs_avg_kwh|floatformat:2 }}{% else %}—{% endif %}</strong></td>
+          <td>{% if report.tariff is not None and tot.loss_vs_avg_rev is not None %}₹{{ tot.loss_vs_avg_rev|floatformat:2 }}{% else %}N/A{% endif %}</td>
+          <td>{% if tot.loss_vs_avg_daily is not None %}{{ tot.loss_vs_avg_daily|floatformat:2 }}{% else %}—{% endif %}</td>
+          <td>{% if report.tariff is not None and tot.loss_vs_avg_rev_daily is not None %}₹{{ tot.loss_vs_avg_rev_daily|floatformat:2 }}{% else %}N/A{% endif %}</td>
+          {% endwith %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% elif tab == 'loss_top' %}
+<section class="panel">
+  <div class="panel-head"><div><h2>Sheet 5: Gen. Loss Vs Top Performing Inv ({{ month_name }})</h2><p>Generation &amp; Revenue gap vs. Day's Max Specific Yield {% if report.tariff is None %}(Tariff not set — showing N/A){% endif %}</p></div></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>S.R.</th><th>Inverter No.</th><th>DC Cap</th>{% for d in report.all_dates %}<th>{{ d|date:"d" }}</th>{% endfor %}<th>Kwh Lost</th><th>Revenue Lost INR</th></tr></thead>
+      <tbody>
+        {% for inv in report.inverters %}
+        <tr>
+          <td>{{ inv.sr_no }}</td><td><strong>{{ inv.name }}</strong></td><td>{{ inv.dc_capacity|floatformat:1 }}</td>
+          {% for d in report.all_dates %}{% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}<td>{% if cell.loss_vs_top_kwh is not None %}{{ cell.loss_vs_top_kwh|floatformat:2 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
+          {% with tot=report.inv_totals|get_item:inv.id %}
+          <td><strong>{% if tot.loss_vs_top_kwh is not None %}{{ tot.loss_vs_top_kwh|floatformat:2 }}{% else %}—{% endif %}</strong></td>
+          <td>{% if report.tariff is not None and tot.loss_vs_top_rev is not None %}₹{{ tot.loss_vs_top_rev|floatformat:2 }}{% else %}N/A{% endif %}</td>
+          {% endwith %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% elif tab == 'daily_cuf' %}
+<section class="panel">
+  <div class="panel-head"><div><h2>Sheet 6: Daily CUF ({{ month_name }})</h2><p>Formula: Generation / (DC Capacity × 24)</p></div></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>S.R.</th><th>Inverter No.</th><th>AC (KW)</th><th>DC Cap</th>{% for d in report.all_dates %}<th>{{ d|date:"d" }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for inv in report.inverters %}
+        <tr>
+          <td>{{ inv.sr_no }}</td><td><strong>{{ inv.name }}</strong></td><td>{{ inv.inverter_capacity_kw|floatformat:0 }}</td><td>{{ inv.dc_capacity|floatformat:1 }}</td>
+          {% for d in report.all_dates %}{% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}<td>{{ cell.cuf|as_pct }}</td>{% endwith %}{% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% elif tab == 'summary' %}
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:16px;">
+  <section class="panel" style="padding:16px 18px;margin:0;border-left:4px solid #08785e;">
+    <div style="font-size:11px;font-weight:700;color:#08785e;text-transform:uppercase;letter-spacing:.04em;">Best Performing Inverter (CUF)</div>
+    {% if report.best_cuf_inverter %}
+    <div style="font-size:21px;font-weight:800;color:var(--ink);margin:4px 0;">{{ report.best_cuf_inverter.inverter.name }}</div>
+    <div style="font-size:13px;color:var(--muted);">Avg CUF: <strong>{{ report.best_cuf_inverter.cuf_mtd|as_pct }}</strong> · Gen: {{ report.best_cuf_inverter.gen_total|floatformat:1 }} kWh</div>
+    {% else %}
+    <div style="font-size:15px;color:var(--muted);margin-top:6px;">No data logged yet</div>
+    {% endif %}
+  </section>
+
+  <section class="panel" style="padding:16px 18px;margin:0;border-left:4px solid #b45309;">
+    <div style="font-size:11px;font-weight:700;color:#b45309;text-transform:uppercase;letter-spacing:.04em;">Worst Performing Inverter (CUF)</div>
+    {% if report.worst_cuf_inverter %}
+    <div style="font-size:21px;font-weight:800;color:var(--ink);margin:4px 0;">{{ report.worst_cuf_inverter.inverter.name }}</div>
+    <div style="font-size:13px;color:var(--muted);">Avg CUF: <strong>{{ report.worst_cuf_inverter.cuf_mtd|as_pct }}</strong> · Gen: {{ report.worst_cuf_inverter.gen_total|floatformat:1 }} kWh</div>
+    {% else %}
+    <div style="font-size:15px;color:var(--muted);margin-top:6px;">No data logged yet</div>
+    {% endif %}
+  </section>
+
+  <section class="panel" style="padding:16px 18px;margin:0;border-left:4px solid #123b32;">
+    <div style="font-size:11px;font-weight:700;color:#123b32;text-transform:uppercase;letter-spacing:.04em;">Total Generation (Till Filled)</div>
+    {% if report.logged_days_count > 0 %}
+    <div style="font-size:21px;font-weight:800;color:var(--ink);margin:4px 0;">{{ report.total_plant_gen|floatformat:1 }} kWh</div>
+    <div style="font-size:13px;color:var(--muted);">Net Billed: <strong>{{ report.total_net_billed|floatformat:1 }} kWh</strong> · {{ report.logged_days_count }}/{{ report.days_in_month }} days (till {{ report.last_logged_date|date:"d M Y" }})</div>
+    {% else %}
+    <div style="font-size:15px;color:var(--muted);margin-top:6px;">No days filed yet</div>
+    {% endif %}
+  </section>
+
+  <section class="panel" style="padding:16px 18px;margin:0;">
+    <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;">PR Main Meter vs Projected</div>
+    {% if report.total_net_pr is not None %}
+    <div style="font-size:21px;font-weight:800;color:var(--ink);margin:4px 0;">{{ report.total_net_pr|as_pct }}</div>
+    <div style="font-size:13px;color:var(--muted);">Projected PR: <strong>{% if report.projected_pr is not None %}{{ report.projected_pr|floatformat:2 }}%{% else %}N/A{% endif %}</strong> · CUF Spread: {{ report.cuf_spread|as_pct }}</div>
+    {% else %}
+    <div style="font-size:15px;color:var(--muted);margin-top:6px;">No data logged yet</div>
+    {% endif %}
+  </section>
+</div>
+
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h2>Performance Summary vs Settings ({{ month_name }})</h2>
+      <p>Target values pro-rated to {{ report.logged_days_count }} / {{ report.days_in_month }} filled day(s){% if report.last_logged_date %} (up to {{ report.last_logged_date|date:"d M Y" }}){% endif %}. <a href="?site={{ site.id }}&month={{ month_str }}&tab=settings">Edit Benchmarks in Settings</a></p>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Section / Comparison</th>
+          <th>Full Month (Settings)</th>
+          <th>Target / Projected (Till Filled)</th>
+          <th>Actual (Till Filled)</th>
+          <th>Difference (Actual − Target)</th>
+          <th>Variance %</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Target vs Actual Inverter Generation</strong></td>
+          <td>{% if report.projected_generation_kwh is not None %}{{ report.projected_generation_kwh|floatformat:1 }} kWh{% else %}N/A{% endif %}</td>
+          <td>{% if report.dynamic_target_generation_kwh is not None %}{{ report.dynamic_target_generation_kwh|floatformat:1 }} kWh{% else %}N/A{% endif %}</td>
+          <td><strong>{% if report.total_plant_gen is not None %}{{ report.total_plant_gen|floatformat:1 }} kWh{% else %}—{% endif %}</strong></td>
+          <td>{% if report.gen_vs_target_diff_kwh is not None %}{{ report.gen_vs_target_diff_kwh|floatformat:1 }} kWh{% else %}N/A{% endif %}</td>
+          <td>{{ report.gen_vs_target_diff_pct|as_pct }}</td>
+        </tr>
+        <tr>
+          <td><strong>Target vs Actual Net Billed Generation</strong></td>
+          <td>{% if report.projected_generation_kwh is not None %}{{ report.projected_generation_kwh|floatformat:1 }} kWh{% else %}N/A{% endif %}</td>
+          <td>{% if report.dynamic_target_generation_kwh is not None %}{{ report.dynamic_target_generation_kwh|floatformat:1 }} kWh{% else %}N/A{% endif %}</td>
+          <td><strong>{% if report.total_net_billed is not None %}{{ report.total_net_billed|floatformat:1 }} kWh{% else %}—{% endif %}</strong></td>
+          <td>{% if report.net_billed_vs_target_diff_kwh is not None %}{{ report.net_billed_vs_target_diff_kwh|floatformat:1 }} kWh{% else %}N/A{% endif %}</td>
+          <td>{{ report.net_billed_vs_target_diff_pct|as_pct }}</td>
+        </tr>
+        <tr>
+          <td><strong>Projected vs Actual PR (Main Meter)</strong></td>
+          <td>{% if report.projected_pr is not None %}{{ report.projected_pr|floatformat:2 }}%{% else %}N/A{% endif %}</td>
+          <td>{% if report.projected_pr is not None %}{{ report.projected_pr|floatformat:2 }}%{% else %}N/A{% endif %}</td>
+          <td><strong>{{ report.total_net_pr|as_pct }}</strong></td>
+          <td>{% if report.pr_vs_projected_diff is not None %}{{ report.pr_vs_projected_diff|as_pct }}{% else %}N/A{% endif %}</td>
+          <td>{{ report.pr_vs_projected_diff_pct|as_pct }}</td>
+        </tr>
+        <tr>
+          <td><strong>Projected vs Actual GII (Irradiation)</strong></td>
+          <td>{% if report.projected_gii is not None %}{{ report.projected_gii|floatformat:3 }} kWh/m²{% else %}N/A{% endif %}</td>
+          <td>{% if report.dynamic_target_gii is not None %}{{ report.dynamic_target_gii|floatformat:3 }} kWh/m²{% else %}N/A{% endif %}</td>
+          <td><strong>{% if report.total_irradiation is not None %}{{ report.total_irradiation|floatformat:3 }} kWh/m²{% else %}—{% endif %}</strong></td>
+          <td>{% if report.gii_vs_projected_diff is not None %}{{ report.gii_vs_projected_diff|floatformat:3 }} kWh/m²{% else %}N/A{% endif %}</td>
+          <td>{{ report.gii_vs_projected_diff_pct|as_pct }}</td>
+        </tr>
+        <tr style="background:#f8fbf9;">
+          <td><strong>Targeted vs Actual Revenue (Targeted Gen × Tariff)</strong></td>
+          <td>{% if report.projected_monthly_revenue is not None %}₹{{ report.projected_monthly_revenue|floatformat:2 }}{% else %}N/A{% endif %}</td>
+          <td>{% if report.projected_revenue_target is not None %}₹{{ report.projected_revenue_target|floatformat:2 }}{% else %}N/A{% endif %}</td>
+          <td><strong>{% if report.actual_revenue_net_billed is not None %}₹{{ report.actual_revenue_net_billed|floatformat:2 }}{% else %}N/A{% endif %}</strong></td>
+          <td>{% if report.revenue_vs_projected_diff is not None %}₹{{ report.revenue_vs_projected_diff|floatformat:2 }}{% else %}N/A{% endif %}</td>
+          <td>{{ report.revenue_vs_projected_diff_pct|as_pct }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <div><h2>Daily Generation Extremes ({{ month_name }})</h2><p>Maximum and minimum total generation days among filed entries</p></div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Category</th><th>Date</th><th>Inverter Generation (kWh)</th><th>Net Billed (kWh)</th><th>Irradiation (kWh/m²)</th><th>PR Main Meter</th></tr>
+      </thead>
+      <tbody>
+        {% if report.max_gen_day %}
+        <tr style="background:#eefaf5;">
+          <td><strong>Maximum Generation Day</strong></td>
+          <td><strong>{{ report.max_gen_day.date|date:"d M Y" }}</strong></td>
+          <td><strong>{% if report.max_gen_day.plant_total is not None %}{{ report.max_gen_day.plant_total|floatformat:1 }}{% else %}—{% endif %}</strong></td>
+          <td>{% if report.max_gen_day.net_billed is not None %}{{ report.max_gen_day.net_billed|floatformat:1 }}{% else %}—{% endif %}</td>
+          <td>{% if report.max_gen_day.irradiation is not None %}{{ report.max_gen_day.irradiation|floatformat:3 }}{% else %}—{% endif %}</td>
+          <td>{{ report.max_gen_day.net_pr|as_pct }}</td>
+        </tr>
+        <tr style="background:#fef2f2;">
+          <td><strong>Minimum Generation Day</strong></td>
+          <td><strong>{{ report.min_gen_day.date|date:"d M Y" }}</strong></td>
+          <td><strong>{% if report.min_gen_day.plant_total is not None %}{{ report.min_gen_day.plant_total|floatformat:1 }}{% else %}—{% endif %}</strong></td>
+          <td>{% if report.min_gen_day.net_billed is not None %}{{ report.min_gen_day.net_billed|floatformat:1 }}{% else %}—{% endif %}</td>
+          <td>{% if report.min_gen_day.irradiation is not None %}{{ report.min_gen_day.irradiation|floatformat:3 }}{% else %}—{% endif %}</td>
+          <td>{{ report.min_gen_day.net_pr|as_pct }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="empty">No generation days filed for {{ month_name }} yet.</td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <div><h2>Inverter Performance Ranking by CUF ({{ month_name }})</h2><p>Monthly Best to Worst performing inverters based on average Daily CUF</p></div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Rank</th><th>S.R.</th><th>Inverter No.</th><th>AC (KW)</th><th>DC Cap</th><th>Total Gen (kWh)</th><th>Avg CUF</th><th>Avg PR</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% for item in report.inv_cuf_ranking %}
+        <tr {% if item.tier_key == 'diamond' %}style="background:#eefaf5;"{% elif item.tier_key == 'gold' %}style="background:#fffbeb;"{% elif item.tier_key == 'silver' %}style="background:#f5f7f9;"{% elif item.tier_key == 'skull' %}style="background:#fef2f2;"{% endif %}>
+          <td><strong>#{{ item.rank }}</strong></td>
+          <td>{{ item.inverter.sr_no }}</td>
+          <td><strong>{{ item.inverter.name }}</strong></td>
+          <td>{{ item.inverter.inverter_capacity_kw|floatformat:0 }}</td>
+          <td>{{ item.inverter.dc_capacity|floatformat:1 }}</td>
+          <td>{{ item.gen_total|floatformat:1 }}</td>
+          <td><strong>{{ item.cuf_mtd|as_pct }}</strong></td>
+          <td>{{ item.pr_total|as_pct }}</td>
+          <td>
+            {% if item.tier_key == 'diamond' %}<span style="background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;">{{ item.tier_label }}</span>
+            {% elif item.tier_key == 'gold' %}<span style="background:#fef3c7;color:#b45309;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;">{{ item.tier_label }}</span>
+            {% elif item.tier_key == 'silver' %}<span style="background:#e5e7eb;color:#374151;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;">{{ item.tier_label }}</span>
+            {% elif item.tier_key == 'skull' %}<span style="background:#fee2e2;color:#b91c1c;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;">{{ item.tier_label }}</span>
+            {% else %}—{% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9" class="empty">No inverter CUF records for {{ month_name }} yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% elif tab == 'settings' %}
+<div class="split-layout">
+  <section class="panel create-panel">
+    <h2>DGPR Settings — {{ site.name }} ({{ month_name }})</h2>
+    <p>Optional commercial and projected benchmarks for this site. Leave any field blank to show <strong>N/A</strong>.</p>
+    <form method="post" action="{% url 'dgpr:save-settings' %}">
+      {% csrf_token %}
+      <input type="hidden" name="site" value="{{ site.id }}">
+      <input type="hidden" name="month" value="{{ month_str }}">
+      <label>1. Tariff (INR / kWh) <span class="help-text">Site-wide optional rate; blank shows N/A in revenue columns</span></label>{{ settings_form.tariff_inr }}
+      <label>2. Projected PR (%) <span class="help-text">Target Performance Ratio for {{ month_name }}</span></label>{{ settings_form.projected_pr }}
+      <label>3. Projected Generation (kWh) <span class="help-text">Target Generation for {{ month_name }}</span></label>{{ settings_form.projected_generation_kwh }}
+      <label>4. Projected GII (Irradiation kWh/m²) <span class="help-text">Target Global Inclined Irradiation for {{ month_name }}</span></label>{{ settings_form.projected_gii }}
+      <button class="button primary full" type="submit">Save Settings</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div><h2>Configured Settings vs Actual ({{ month_name }})</h2><p>Summary of configured site tariff and monthly projected benchmarks</p></div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Setting</th><th>Configured Value</th><th>Actual MTD</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>Tariff (INR / kWh)</strong></td>
+            <td>{% if report.tariff is not None %}₹{{ report.tariff }}/kWh{% else %}N/A{% endif %}</td>
+            <td>—</td>
+          </tr>
+          <tr>
+            <td><strong>Projected PR (%)</strong></td>
+            <td>{% if report.projected_pr is not None %}{{ report.projected_pr|floatformat:2 }}%{% else %}N/A{% endif %}</td>
+            <td>{{ report.total_net_pr|as_pct }}</td>
+          </tr>
+          <tr>
+            <td><strong>Projected Generation (kWh)</strong></td>
+            <td>{% if report.projected_generation_kwh is not None %}{{ report.projected_generation_kwh|floatformat:1 }}{% else %}N/A{% endif %}</td>
+            <td>{% if report.total_plant_gen is not None %}{{ report.total_plant_gen|floatformat:1 }}{% else %}—{% endif %}</td>
+          </tr>
+          <tr>
+            <td><strong>Projected GII (Irradiation)</strong></td>
+            <td>{% if report.projected_gii is not None %}{{ report.projected_gii|floatformat:3 }}{% else %}N/A{% endif %}</td>
+            <td>{% if report.total_irradiation is not None %}{{ report.total_irradiation|floatformat:3 }}{% else %}—{% endif %}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,490 @@
+import io
+import os
+import shutil
+import subprocess
+import tempfile
+from datetime import date
+from pathlib import Path
+
+from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from openpyxl import load_workbook
+
+from checklist.models import Site, UserSite
+from dgpr.models import (
+    DgprDailyRecord,
+    DgprInverter,
+    DgprInverterGeneration,
+    DgprMonthlyTarget,
+    DgprSiteSetting,
+)
+from dgpr.services.calculations import compute_monthly_dgpr
+
+
+SAMPLE_XLSX = Path("/home/t3ja5/O-M-Checklist-Tracker/DPGR October 26_DL04 Dhansa.xlsx")
+
+
+class DgprSystemTests(TestCase):
+    def setUp(self):
+        self.dhansa = Site.objects.create(name="Dhansa DL04")
+        self.jhatikara = Site.objects.create(name="Jhatikara DL09")
+        self.admin = User.objects.create_superuser(username="admin_dgpr", password="strong-admin-password")
+        self.operator = User.objects.create_user(username="op_dgpr", password="secure-test-password")
+        UserSite.objects.create(user=self.operator, site=self.dhansa)
+
+    def _add_default_inverters(self, site):
+        configs = [
+            (1, "Inverter 1", 320, 840),
+            (2, "Inverter 2", 320, 812),
+            (3, "Inverter 3", 320, 826),
+            (4, "Inverter 4", 320, 840),
+            (5, "Inverter 5", 320, 774),
+        ]
+        created = []
+        for sr, name, ac, mods in configs:
+            created.append(
+                DgprInverter.objects.create(
+                    site=site,
+                    sr_no=sr,
+                    name=name,
+                    inverter_capacity_kw=ac,
+                    total_modules=mods,
+                    module_wp_kw=0.55,
+                )
+            )
+        return created
+
+    def test_admin_only_access_and_nav_button(self):
+        self.assertEqual(self.client.get("/dgpr/").status_code, 302)
+        self.assertEqual(self.client.get("/dgpr/setup/").status_code, 302)
+        self.assertEqual(self.client.get("/dgpr/export/xlsx/").status_code, 302)
+
+        self.client.force_login(self.operator)
+        dash = self.client.get("/")
+        self.assertNotContains(dash, "/dgpr/")
+        self.assertEqual(self.client.get("/dgpr/").status_code, 403)
+        self.assertEqual(self.client.get("/dgpr/setup/").status_code, 403)
+        self.assertEqual(self.client.get("/dgpr/export/xlsx/").status_code, 403)
+
+        self.client.force_login(self.admin)
+        admin_dash = self.client.get("/")
+        self.assertContains(admin_dash, 'href="/dgpr/"')
+
+        resp = self.client.get(f"/dgpr/?site={self.jhatikara.pk}&month=2026-10")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Jhatikara DL09")
+        self.assertContains(resp, "October 2026")
+
+    def test_manual_setup_daily_filing_optional_tariff_na_and_all_6_tabs(self):
+        self.client.force_login(self.admin)
+
+        # Configure two inverters manually on Jhatikara without setting any tariff
+        r1 = self.client.post(
+            "/dgpr/setup/inverter/add/",
+            {
+                "site": self.jhatikara.pk,
+                "month": "2026-10",
+                "sr_no": 1,
+                "name": "Inverter 1",
+                "inverter_capacity_kw": 320,
+                "total_modules": 840,
+                "module_wp_kw": 0.55,
+                "is_active": "on",
+            },
+        )
+        self.assertEqual(r1.status_code, 302)
+        r2 = self.client.post(
+            "/dgpr/setup/inverter/add/",
+            {
+                "site": self.jhatikara.pk,
+                "month": "2026-10",
+                "sr_no": 2,
+                "name": "Inverter 2",
+                "inverter_capacity_kw": 320,
+                "total_modules": 812,
+                "module_wp_kw": 0.55,
+                "is_active": "on",
+            },
+        )
+        self.assertEqual(r2.status_code, 302)
+
+        invs = list(DgprInverter.objects.filter(site=self.jhatikara).order_by("sr_no"))
+        self.assertEqual(len(invs), 2)
+        self.assertAlmostEqual(invs[0].dc_capacity, 462.0, places=2)
+        self.assertAlmostEqual(invs[1].dc_capacity, 446.6, places=2)
+
+        # File Oct 1 readings via POST
+        save_resp = self.client.post(
+            "/dgpr/daily/save/",
+            {
+                "site": self.jhatikara.pk,
+                "month": "2026-10",
+                "date": "2026-10-01",
+                "irradiation": 6.678,
+                "net_billed": 4400,
+                f"inv_{invs[0].id}": 2309.2,
+                f"inv_{invs[1].id}": 2141.0,
+            },
+        )
+        self.assertEqual(save_resp.status_code, 302)
+
+        # Pre-filled edit form loads stored values
+        edit_resp = self.client.get(f"/dgpr/?site={self.jhatikara.pk}&month=2026-10&tab=filing&date=2026-10-01")
+        self.assertEqual(edit_resp.status_code, 200)
+        self.assertContains(edit_resp, "2309.2")
+        self.assertContains(edit_resp, "2141.0")
+        self.assertContains(edit_resp, "6.678")
+
+        # All computed preview tabs render cleanly; loss_avg & loss_top show N/A because tariff is unset
+        for tab_key in ("generation", "kwh_kwpdc", "diff_avg", "loss_avg", "loss_top", "daily_cuf", "summary"):
+            resp = self.client.get(f"/dgpr/?site={self.jhatikara.pk}&month=2026-10&tab={tab_key}")
+            self.assertEqual(resp.status_code, 200)
+            if tab_key in ("loss_avg", "loss_top"):
+                self.assertContains(resp, "N/A")
+
+        # Site isolation check: Dhansa must have 0 records
+        dhansa_report = compute_monthly_dgpr(self.dhansa, 2026, 10)
+        self.assertEqual(dhansa_report["logged_days_count"], 0)
+        self.assertEqual(len(dhansa_report["inverters"]), 0)
+
+    def test_export_xlsx_formulas_and_optional_tariff_behavior(self):
+        self.client.force_login(self.admin)
+        invs = self._add_default_inverters(self.dhansa)
+        rec = DgprDailyRecord.objects.create(
+            site=self.dhansa,
+            date=date(2026, 10, 1),
+            irradiation=6.678,
+            net_billed=11000,
+            updated_by=self.admin,
+        )
+        for inv, val in zip(invs, [2309.2, 2141.0, 2252.2, 2217.2, 2130.9]):
+            DgprInverterGeneration.objects.create(daily_record=rec, inverter=inv, generation_kwh=val)
+
+        # 1) Export WITHOUT tariff -> Revenue cells must be "N/A"
+        resp_na = self.client.get(f"/dgpr/export/xlsx/?site={self.dhansa.pk}&month=2026-10")
+        self.assertEqual(resp_na.status_code, 200)
+        self.assertIn("DGPR_", resp_na["Content-Disposition"])
+
+        wb_na = load_workbook(io.BytesIO(resp_na.content), data_only=False)
+        self.assertEqual(
+            wb_na.sheetnames,
+            [
+                "GENERATION",
+                "Difference Vs Average",
+                "KWH-KWPDC",
+                "Gen Loss Vs Average",
+                "Gen. Loss Vs Top Performing Inv",
+                "Daily CUF",
+                "Summary",
+            ],
+        )
+        ws1 = wb_na["GENERATION"]
+        merged_strs = {str(m) for m in ws1.merged_cells.ranges}
+        for r in range(8, 17):
+            self.assertIn(f"A{r}:E{r}", merged_strs)
+        self.assertEqual(ws1["F1"].number_format, r"d\-mmm\-yy")
+        self.assertTrue(str(ws1["B1"].fill.start_color.rgb).endswith("FFFF00"))
+        self.assertTrue(str(ws1["A8"].fill.start_color.rgb).endswith("FFFF00"))
+        self.assertTrue(str(ws1["A16"].fill.start_color.rgb).endswith("FFFF00"))
+        self.assertEqual(ws1["E2"].value, "=D2*0.55")
+        self.assertEqual(ws1["A9"].value, "PR Inverter 1")
+        self.assertEqual(ws1["A12"].value, "PR Inverter 4")
+        self.assertEqual(ws1["A16"].value, "PR Main Meter")
+        self.assertIn("=SUM(F2:AJ2)", str(ws1["AK2"].value))
+        self.assertIn("F2/($E2*F$8)", str(ws1["F9"].value))
+        self.assertIn("(F14-F7)/F7", str(ws1["F15"].value))
+        self.assertIn("F$14/($E$7*F$8)", str(ws1["F16"].value))
+        self.assertIn("AK$14/($E$7*AK$8)", str(ws1["AK16"].value))
+
+        gen_tab = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-10&tab=generation")
+        self.assertEqual(gen_tab.status_code, 200)
+        self.assertContains(gen_tab, "PR Main Meter")
+        self.assertContains(gen_tab, "73.19%")
+        for sname in wb_na.sheetnames[1:6]:
+            ws_sec = wb_na[sname]
+            self.assertEqual(ws_sec["E1"].value, "=GENERATION!F1")
+            self.assertEqual(ws_sec["E1"].number_format, r"d\-mmm\-yy")
+            self.assertEqual(ws_sec["D2"].value, "=GENERATION!E2")
+            self.assertTrue(str(ws_sec["E2"].value).startswith("="))
+
+        ws_sum = wb_na["Summary"]
+        self.assertEqual(ws_sum["A4"].value, "Best Performing Inverter (CUF)")
+        self.assertEqual(ws_sum["A5"].value, "Worst Performing Inverter (CUF)")
+        self.assertIn("MATCH(MAX(F8:F12),F8:F12,0)", str(ws_sum["B4"].value))
+        self.assertIn("MATCH(MIN(F8:F12),F8:F12,0)", str(ws_sum["B5"].value))
+        self.assertIn("AVERAGE('Daily CUF'!E2:AI2)", str(ws_sum["F8"].value))
+        self.assertIn("RANK(F8,$F$8:$F$12,0)", str(ws_sum["G8"].value))
+
+        ws4_na = wb_na["Gen Loss Vs Average"]
+        # 4 metadata cols + 31 days = 35 (AI), Kwh Lost=AJ(36), Revenue Lost=AK(37), Daily=AL(38), Revenue Daily=AM(39)
+        self.assertEqual(ws4_na["AK1"].value.strip(), "Revenue Lost INR")
+        self.assertEqual(ws4_na["AK2"].value, "N/A")
+        self.assertEqual(ws4_na["AM2"].value, "N/A")
+
+        ws5_na = wb_na["Gen. Loss Vs Top Performing Inv"]
+        self.assertEqual(ws5_na["AK2"].value, "N/A")
+        wb_na.close()
+
+        # Daily Filing and Inverter Setup do NOT contain the Tariff section anymore
+        filing_tab = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-10&tab=filing")
+        self.assertContains(filing_tab, "&tab=settings")
+        self.assertNotContains(filing_tab, "Tariff:")
+        self.assertNotContains(filing_tab, "Inverters &amp; Tariff Setup")
+
+        setup_page = self.client.get(f"/dgpr/setup/?site={self.dhansa.pk}&month=2026-10")
+        self.assertEqual(setup_page.status_code, 200)
+        self.assertNotContains(setup_page, "Optional Tariff")
+        self.assertNotContains(setup_page, 'name="tariff_inr"')
+
+        # 2) Settings tab alongside Daily CUF has all 4 options -> Save -> Export WITH tariff
+        settings_page = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-10&tab=settings")
+        self.assertEqual(settings_page.status_code, 200)
+        self.assertContains(settings_page, "1. Tariff (INR / kWh)")
+        self.assertContains(settings_page, "2. Projected PR (%)")
+        self.assertContains(settings_page, "3. Projected Generation (kWh)")
+        self.assertContains(settings_page, "4. Projected GII (Irradiation kWh/m²)")
+
+        settings_post = self.client.post(
+            "/dgpr/settings/save/",
+            {
+                "site": self.dhansa.pk,
+                "month": "2026-10",
+                "tariff_inr": "6.8645",
+                "projected_pr": "78.5",
+                "projected_generation_kwh": "310000",
+                "projected_gii": "155.0",
+            },
+        )
+        self.assertEqual(settings_post.status_code, 302)
+        self.assertIn("tab=settings", settings_post["Location"])
+        self.assertEqual(DgprSiteSetting.objects.get(site=self.dhansa).tariff_inr, 6.8645)
+        target = DgprMonthlyTarget.objects.get(site=self.dhansa, year=2026, month=10)
+        self.assertAlmostEqual(target.projected_pr, 78.5, places=2)
+        self.assertAlmostEqual(target.projected_generation_kwh, 310000.0, places=1)
+        self.assertAlmostEqual(target.projected_gii, 155.0, places=2)
+
+        settings_after = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-10&tab=settings")
+        self.assertContains(settings_after, "78.50%")
+        self.assertContains(settings_after, "310000.0")
+        self.assertContains(settings_after, "155.000")
+
+        # Web Summary tab checks: no emojis, no "Dynamic" buzzword, includes extremes & revenue comparisons
+        dhansa_sum_tab = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-10&tab=summary")
+        self.assertEqual(dhansa_sum_tab.status_code, 200)
+        self.assertNotContains(dhansa_sum_tab, "Daily Best &amp; Worst")
+        self.assertNotContains(dhansa_sum_tab, "Dynamic")
+        self.assertNotContains(dhansa_sum_tab, "💎")
+        self.assertNotContains(dhansa_sum_tab, "🥇")
+        self.assertNotContains(dhansa_sum_tab, "🥈")
+        self.assertNotContains(dhansa_sum_tab, "💀")
+        self.assertContains(dhansa_sum_tab, "Total Generation (Till Filled)")
+        self.assertContains(dhansa_sum_tab, "Target vs Actual Inverter Generation")
+        self.assertContains(dhansa_sum_tab, "Projected vs Actual PR (Main Meter)")
+        self.assertContains(dhansa_sum_tab, "Projected vs Actual GII (Irradiation)")
+        self.assertContains(dhansa_sum_tab, "Targeted vs Actual Revenue (Targeted Gen × Tariff)")
+        self.assertContains(dhansa_sum_tab, "Daily Generation Extremes")
+        self.assertContains(dhansa_sum_tab, "Maximum Generation Day")
+        self.assertContains(dhansa_sum_tab, "Minimum Generation Day")
+        self.assertContains(dhansa_sum_tab, "10000.0 kWh")  # 310000 * 1/31
+        self.assertContains(dhansa_sum_tab, "5.000 kWh/m²")  # 155 * 1/31
+        self.assertContains(dhansa_sum_tab, "2127995.00")   # 310000 * 6.8645
+        self.assertContains(dhansa_sum_tab, "68645.00")     # 10000 * 6.8645
+        self.assertContains(dhansa_sum_tab, "75509.50")     # 11000 * 6.8645
+        self.assertContains(dhansa_sum_tab, ">Best<")
+        self.assertContains(dhansa_sum_tab, ">Gold<")
+        self.assertContains(dhansa_sum_tab, ">Silver<")
+        self.assertContains(dhansa_sum_tab, ">Worst<")
+
+        # Sitewise Settings isolation: configuring Dhansa does not leak into Jhatikara
+        jhat_sum_tab = self.client.get(f"/dgpr/?site={self.jhatikara.pk}&month=2026-10&tab=summary")
+        self.assertEqual(jhat_sum_tab.status_code, 200)
+        self.assertNotContains(jhat_sum_tab, "310000.0 kWh")
+        self.assertContains(jhat_sum_tab, "N/A")
+
+        resp_t = self.client.get(f"/dgpr/export/xlsx/?site={self.dhansa.pk}&month=2026-10")
+        self.assertEqual(resp_t.status_code, 200)
+        wb_t = load_workbook(io.BytesIO(resp_t.content), data_only=False)
+        ws4_t = wb_t["Gen Loss Vs Average"]
+        self.assertEqual(ws4_t["AN1"].value, "Tariff (INR/kWh)")
+        self.assertAlmostEqual(ws4_t["AN2"].value, 6.8645, places=4)
+        self.assertEqual(ws4_t["AK2"].value, "=AJ2*$AN$2")
+        self.assertIn("$AN$2", str(ws4_t["AM2"].value))
+        self.assertEqual(wb_t["Gen. Loss Vs Top Performing Inv"]["AK2"].value, "=AJ2*'Gen Loss Vs Average'!$AN$2")
+
+        for sname in wb_t.sheetnames:
+            for row in wb_t[sname].iter_rows(values_only=True):
+                for cell_val in row:
+                    text = str(cell_val or "")
+                    self.assertNotIn("#REF!", text)
+                    if sname == "Summary":
+                        self.assertNotIn("Dynamic", text)
+                        for em in ("💎", "🥇", "🥈", "💀"):
+                            self.assertNotIn(em, text)
+        wb_t.close()
+
+        # Optional LibreOffice formula evaluation check when soffice is installed
+        if shutil.which("soffice"):
+            with tempfile.TemporaryDirectory() as tmpdir:
+                in_path = Path(tmpdir) / "test_dgpr.xlsx"
+                in_path.write_bytes(resp_t.content)
+                out_dir = Path(tmpdir) / "out"
+                out_dir.mkdir()
+                profile_dir = Path(tmpdir) / "profile"
+                proc = subprocess.run(
+                    [
+                        "soffice",
+                        "--headless",
+                        f"-env:UserInstallation=file://{profile_dir}",
+                        "--convert-to",
+                        "xlsx",
+                        "--outdir",
+                        str(out_dir),
+                        str(in_path),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+                eval_wb = load_workbook(out_dir / "test_dgpr.xlsx", data_only=True)
+                self.assertAlmostEqual(eval_wb["GENERATION"]["E2"].value, 462.0, places=2)
+                self.assertAlmostEqual(eval_wb["GENERATION"]["F7"].value, 11050.5, places=2)
+                self.assertAlmostEqual(eval_wb["GENERATION"]["F9"].value, 0.748468, places=4)
+                self.assertAlmostEqual(eval_wb["GENERATION"]["F16"].value, 0.731894, places=4)
+                self.assertAlmostEqual(eval_wb["GENERATION"]["AK16"].value, 0.731894, places=4)
+                self.assertAlmostEqual(eval_wb["KWH-KWPDC"]["E2"].value, 4.998268, places=4)
+                self.assertAlmostEqual(eval_wb["Gen Loss Vs Average"]["E2"].value, 40.7689, places=2)
+                self.assertAlmostEqual(eval_wb["Gen. Loss Vs Top Performing Inv"]["E2"].value, -3.40465, places=2)
+                self.assertAlmostEqual(eval_wb["Daily CUF"]["E2"].value, 0.208261, places=4)
+                self.assertAlmostEqual(eval_wb["Gen Loss Vs Average"]["AK2"].value, 40.7689 * 6.8645, places=1)
+                self.assertEqual(eval_wb["Summary"]["B4"].value, "Inverter 5")
+                self.assertAlmostEqual(eval_wb["Summary"]["F4"].value, 0.208568, places=4)
+                self.assertEqual(eval_wb["Summary"]["B5"].value, "Inverter 2")
+                self.assertAlmostEqual(eval_wb["Summary"]["F5"].value, 0.199750, places=4)
+                self.assertEqual(eval_wb["Summary"]["H12"].value, "Best")
+                self.assertEqual(eval_wb["Summary"]["H8"].value, "Gold")
+                self.assertEqual(eval_wb["Summary"]["H10"].value, "Silver")
+                self.assertIsNone(eval_wb["Summary"]["H11"].value)
+                self.assertEqual(eval_wb["Summary"]["H9"].value, "Worst")
+                # Verify formula-driven Summary comparisons on Sheet 7
+                self.assertEqual(eval_wb["Summary"]["B17"].value, 1)            # Days Filled
+                self.assertAlmostEqual(eval_wb["Summary"]["C24"].value, 10000.0, places=1)   # Pro-rated Target Gen
+                self.assertAlmostEqual(eval_wb["Summary"]["D24"].value, 11050.5, places=1)   # Actual Inv Gen
+                self.assertAlmostEqual(eval_wb["Summary"]["D25"].value, 11000.0, places=1)   # Net Billed
+                self.assertAlmostEqual(eval_wb["Summary"]["C26"].value, 0.785, places=4)     # Projected PR
+                self.assertAlmostEqual(eval_wb["Summary"]["D26"].value, 0.731894, places=4)  # Actual PR Main Meter
+                self.assertAlmostEqual(eval_wb["Summary"]["C27"].value, 5.0, places=3)       # Pro-rated Target GII
+                self.assertAlmostEqual(eval_wb["Summary"]["D27"].value, 6.678, places=3)     # Actual GII
+                self.assertAlmostEqual(eval_wb["Summary"]["C28"].value, 68645.0, places=1)   # Targeted Rev (Targeted Gen * Tariff)
+                self.assertAlmostEqual(eval_wb["Summary"]["D28"].value, 75509.5, places=1)   # Actual Rev
+                self.assertIsNone(eval_wb["Summary"]["B29"].value)
+                # Daily Generation Extremes (rows 30-32 for 5 inverters)
+                self.assertEqual(eval_wb["Summary"]["A31"].value, "Maximum Generation Day")
+                self.assertAlmostEqual(eval_wb["Summary"]["C31"].value, 11050.5, places=1)
+                self.assertEqual(eval_wb["Summary"]["A32"].value, "Minimum Generation Day")
+                self.assertAlmostEqual(eval_wb["Summary"]["C32"].value, 11050.5, places=1)
+                eval_wb.close()
+
+    def test_import_dhansa_reference_excel_matches_expected_formulas(self):
+        if not SAMPLE_XLSX.exists():
+            self.skipTest("Sample workbook not present on disk")
+
+        self.client.force_login(self.admin)
+        with SAMPLE_XLSX.open("rb") as fh:
+            upload = SimpleUploadedFile(
+                SAMPLE_XLSX.name,
+                fh.read(),
+                content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+
+        resp = self.client.post(
+            "/dgpr/import/",
+            {"site": self.dhansa.pk, "month": "2026-10", "file": upload},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn("site=", resp["Location"])
+        self.assertIn("month=2026-10", resp["Location"])
+
+        invs = list(DgprInverter.objects.filter(site=self.dhansa).order_by("sr_no"))
+        self.assertEqual(len(invs), 5)
+        self.assertEqual([i.total_modules for i in invs], [840, 812, 826, 840, 774])
+
+        report = compute_monthly_dgpr(self.dhansa, 2026, 10)
+        self.assertEqual(report["logged_days_count"], 31)
+        self.assertAlmostEqual(report["total_dc_capacity"], 2250.6, places=1)
+        self.assertAlmostEqual(report["total_plant_gen"], 289999.8, places=1)
+        self.assertAlmostEqual(report["total_irradiation"], 172.415, places=3)
+        self.assertAlmostEqual(report["total_net_billed"], 287600.0, places=1)
+
+        oct1 = report["daily"][date(2026, 10, 1)]
+        self.assertAlmostEqual(oct1["plant_total"], 11050.5, places=1)
+        self.assertAlmostEqual(oct1["plant_avg_sy"], 4.910024, places=4)
+        self.assertAlmostEqual(oct1["days_max_sy"], 5.005638, places=4)
+        self.assertAlmostEqual(oct1["net_diff"], -0.004570, places=5)
+
+        inv1 = oct1["inverters"][invs[0].id]
+        self.assertAlmostEqual(inv1["pr"], 0.748468, places=5)
+        self.assertAlmostEqual(inv1["sy"], 4.998268, places=5)
+        self.assertAlmostEqual(inv1["loss_vs_avg_kwh"], 40.7689, places=3)
+        self.assertAlmostEqual(inv1["loss_vs_top_kwh"], -3.40465, places=3)
+        self.assertAlmostEqual(inv1["cuf"], 0.208261, places=5)
+
+        # Tariff was not configured -> monthly revenue totals must stay None ("N/A")
+        self.assertIsNone(report["inv_totals"][invs[0].id]["loss_vs_avg_rev"])
+        self.assertIsNone(report["inv_totals"][invs[0].id]["loss_vs_top_rev"])
+
+    def test_import_and_export_auchandi_pr_main_meter(self):
+        auchandi_xlsx = Path("/home/t3ja5/O-M-Checklist-Tracker/DPGR October 26_DL05 Auchandi.xlsx")
+        if not auchandi_xlsx.exists():
+            self.skipTest("Auchandi workbook not present on disk")
+
+        auchandi = Site.objects.create(name="DL05 Auchandi")
+        self.client.force_login(self.admin)
+        with auchandi_xlsx.open("rb") as fh:
+            upload = SimpleUploadedFile(
+                auchandi_xlsx.name,
+                fh.read(),
+                content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+
+        resp = self.client.post(
+            "/dgpr/import/",
+            {"site": auchandi.pk, "month": "2026-10", "file": upload},
+        )
+        self.assertEqual(resp.status_code, 302)
+
+        report = compute_monthly_dgpr(auchandi, 2026, 10)
+        self.assertEqual(len(report["inverters"]), 10)
+        self.assertEqual(report["logged_days_count"], 31)
+        self.assertAlmostEqual(report["total_dc_capacity"], 4178.11, places=2)
+        self.assertAlmostEqual(report["total_plant_gen"], 491368.4, places=1)
+        self.assertAlmostEqual(report["total_irradiation"], 146.241, places=3)
+        self.assertAlmostEqual(report["total_net_billed"], 482100.0, places=1)
+        self.assertAlmostEqual(report["daily"][date(2026, 10, 1)]["net_pr"], 0.787412674, places=6)
+        self.assertAlmostEqual(report["total_net_pr"], 0.789020185, places=6)
+
+        gen_tab = self.client.get(f"/dgpr/?site={auchandi.pk}&month=2026-10&tab=generation")
+        self.assertContains(gen_tab, "PR Main Meter")
+        self.assertContains(gen_tab, "78.74%")
+        self.assertContains(gen_tab, "78.90%")
+
+        exp = self.client.get(f"/dgpr/export/xlsx/?site={auchandi.pk}&month=2026-10")
+        self.assertEqual(exp.status_code, 200)
+        wb = load_workbook(io.BytesIO(exp.content), data_only=False)
+        ws1 = wb["GENERATION"]
+        self.assertEqual(ws1["A26"].value, "PR Main Meter")
+        self.assertTrue(str(ws1["A26"].fill.start_color.rgb).endswith("FFFF00"))
+        self.assertIn("F$24/($E$12*F$13)", str(ws1["F26"].value))
+        self.assertIn("AK$24/($E$12*AK$13)", str(ws1["AK26"].value))
+        wb.close()
+
+        self.assertEqual(report["best_cuf_inverter"]["inverter"].name, "Inverter 1")
+        self.assertEqual(report["worst_cuf_inverter"]["inverter"].name, "Inverter 7")
+        sum_tab = self.client.get(f"/dgpr/?site={auchandi.pk}&month=2026-10&tab=summary")
+        self.assertEqual(sum_tab.status_code, 200)
+        self.assertContains(sum_tab, "Best Performing Inverter (CUF)")
+        self.assertContains(sum_tab, "Inverter 1")
+        self.assertContains(sum_tab, "16.22%")
+        self.assertContains(sum_tab, "Inverter 7")
+        self.assertContains(sum_tab, "15.44%")

@@ -1,0 +1,16 @@
+from django.urls import path
+
+from . import views
+
+app_name = "dgpr"
+
+urlpatterns = [
+    path("", views.dashboard, name="dashboard"),
+    path("daily/save/", views.save_daily, name="save-daily"),
+    path("settings/save/", views.save_settings, name="save-settings"),
+    path("setup/", views.setup_view, name="setup"),
+    path("setup/inverter/add/", views.add_inverter, name="add-inverter"),
+    path("setup/inverter/<int:inverter_id>/delete/", views.delete_inverter, name="delete-inverter"),
+    path("import/", views.import_excel, name="import-excel"),
+    path("export/xlsx/", views.export_xlsx, name="export-xlsx"),
+]

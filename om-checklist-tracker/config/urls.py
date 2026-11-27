@@ -3,5 +3,6 @@ from django.urls import include, path
 
 urlpatterns = [
     path("django-admin/", admin.site.urls),
+    path("dgpr/", include("dgpr.urls")),
     path("", include("checklist.urls")),
 ]
