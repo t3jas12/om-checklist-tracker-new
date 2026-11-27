@@ -149,39 +149,105 @@ def import_dgpr_generation_sheet(site, uploaded_file, user=None):
         raise ValueError("No valid inverter rows or daily data found in file.")
 
     with transaction.atomic():
-        inv_map = {}
+        inv_names = [spec["name"] for spec in inv_specs]
+        existing_invs = {inv.name: inv for inv in DgprInverter.objects.filter(site=site)}
+        to_create_inv = []
+        to_update_inv = []
         for spec in inv_specs:
-            inv_obj, _ = DgprInverter.objects.update_or_create(
-                site=site,
-                name=spec["name"],
-                defaults={
-                    "sr_no": spec["sr_no"],
-                    "inverter_capacity_kw": spec["inverter_capacity_kw"],
-                    "total_modules": spec["total_modules"],
-                    "module_wp_kw": spec["module_wp_kw"],
-                    "is_active": True,
-                },
+            inv_obj = existing_invs.get(spec["name"])
+            if inv_obj is None:
+                to_create_inv.append(
+                    DgprInverter(
+                        site=site,
+                        name=spec["name"],
+                        sr_no=spec["sr_no"],
+                        inverter_capacity_kw=spec["inverter_capacity_kw"],
+                        total_modules=spec["total_modules"],
+                        module_wp_kw=spec["module_wp_kw"],
+                        is_active=True,
+                    )
+                )
+            else:
+                inv_obj.sr_no = spec["sr_no"]
+                inv_obj.inverter_capacity_kw = spec["inverter_capacity_kw"]
+                inv_obj.total_modules = spec["total_modules"]
+                inv_obj.module_wp_kw = spec["module_wp_kw"]
+                inv_obj.is_active = True
+                to_update_inv.append(inv_obj)
+        if to_create_inv:
+            DgprInverter.objects.bulk_create(to_create_inv)
+        if to_update_inv:
+            DgprInverter.objects.bulk_update(
+                to_update_inv,
+                ["sr_no", "inverter_capacity_kw", "total_modules", "module_wp_kw", "is_active"],
             )
-            inv_map[spec["name"]] = inv_obj
+        inv_map = {
+            inv.name: inv
+            for inv in DgprInverter.objects.filter(site=site, name__in=inv_names)
+        }
 
+        existing_recs = {
+            rec.date: rec
+            for rec in DgprDailyRecord.objects.filter(site=site, date__in=all_active_dates)
+        }
+        to_create_rec = []
+        to_update_rec = []
         for d in all_active_dates:
-            rec_obj, _ = DgprDailyRecord.objects.update_or_create(
-                site=site,
-                date=d,
-                defaults={
-                    "irradiation": irr_by_date.get(d, 0.0),
-                    "net_billed": net_by_date.get(d, 0.0),
-                    "updated_by": user,
-                },
-            )
+            irr_val = irr_by_date.get(d, 0.0)
+            net_val = net_by_date.get(d, 0.0)
+            rec_obj = existing_recs.get(d)
+            if rec_obj is None:
+                to_create_rec.append(
+                    DgprDailyRecord(
+                        site=site,
+                        date=d,
+                        irradiation=irr_val,
+                        net_billed=net_val,
+                        updated_by=user,
+                    )
+                )
+            else:
+                rec_obj.irradiation = irr_val
+                rec_obj.net_billed = net_val
+                rec_obj.updated_by = user
+                to_update_rec.append(rec_obj)
+        if to_create_rec:
+            DgprDailyRecord.objects.bulk_create(to_create_rec)
+        if to_update_rec:
+            DgprDailyRecord.objects.bulk_update(to_update_rec, ["irradiation", "net_billed", "updated_by"])
+        rec_map = {
+            rec.date: rec
+            for rec in DgprDailyRecord.objects.filter(site=site, date__in=all_active_dates)
+        }
+
+        existing_gens = {
+            (ig.daily_record_id, ig.inverter_id): ig
+            for ig in DgprInverterGeneration.objects.filter(daily_record__in=rec_map.values())
+        }
+        to_create_gen = []
+        to_update_gen = []
+        for d in all_active_dates:
+            rec_obj = rec_map[d]
             for inv_name, inv_obj in inv_map.items():
                 val = inv_readings.get((d, inv_name))
-                if val is not None:
-                    DgprInverterGeneration.objects.update_or_create(
-                        daily_record=rec_obj,
-                        inverter=inv_obj,
-                        defaults={"generation_kwh": val},
+                if val is None:
+                    continue
+                ig = existing_gens.get((rec_obj.id, inv_obj.id))
+                if ig is None:
+                    to_create_gen.append(
+                        DgprInverterGeneration(
+                            daily_record=rec_obj,
+                            inverter=inv_obj,
+                            generation_kwh=val,
+                        )
                     )
+                elif ig.generation_kwh != val:
+                    ig.generation_kwh = val
+                    to_update_gen.append(ig)
+        if to_create_gen:
+            DgprInverterGeneration.objects.bulk_create(to_create_gen)
+        if to_update_gen:
+            DgprInverterGeneration.objects.bulk_update(to_update_gen, ["generation_kwh"])
 
     first_d = all_active_dates[0]
     return {

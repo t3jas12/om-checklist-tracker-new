@@ -488,3 +488,38 @@ class DgprSystemTests(TestCase):
         self.assertContains(sum_tab, "16.22%")
         self.assertContains(sum_tab, "Inverter 7")
         self.assertContains(sum_tab, "15.44%")
+
+    def test_bulk_import_uses_constant_queries_and_handles_reimport(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from dgpr.services.importer import import_dgpr_generation_sheet
+
+        def _make_csv(offset=0.0):
+            dates = [f"2026-10-{d:02d}" for d in range(1, 32)]
+            lines = ["S.R. No.,Inverter No.,Inverter Capacity (KW),Total Modules,DC Capacity," + ",".join(dates)]
+            for idx in range(1, 11):
+                vals = [f"{2000 + idx * 10 + d + offset:.1f}" for d in range(1, 32)]
+                lines.append(f"{idx},Inverter {idx},320,756,438.48," + ",".join(vals))
+            lines.append("Irradiation,,,,," + ",".join("5.500" for _ in dates))
+            lines.append("Net Billed,,,,," + ",".join(f"{19000 + offset:.1f}" for _ in dates))
+            return ("\n".join(lines)).encode("utf-8")
+
+        site = Site.objects.create(name="Bulk Perf Site")
+        f1 = SimpleUploadedFile("oct.csv", _make_csv(0.0), content_type="text/csv")
+        with CaptureQueriesContext(connection) as ctx1:
+            res1 = import_dgpr_generation_sheet(site=site, uploaded_file=f1, user=self.admin)
+        self.assertEqual(res1["inverters"], 10)
+        self.assertEqual(res1["days"], 31)
+        self.assertLessEqual(len(ctx1), 20)
+
+        f2 = SimpleUploadedFile("oct.csv", _make_csv(5.0), content_type="text/csv")
+        with CaptureQueriesContext(connection) as ctx2:
+            res2 = import_dgpr_generation_sheet(site=site, uploaded_file=f2, user=self.admin)
+        self.assertEqual(res2["inverters"], 10)
+        self.assertEqual(res2["days"], 31)
+        self.assertLessEqual(len(ctx2), 20)
+        self.assertEqual(DgprInverter.objects.filter(site=site).count(), 10)
+        self.assertEqual(DgprDailyRecord.objects.filter(site=site).count(), 31)
+        self.assertEqual(DgprInverterGeneration.objects.filter(daily_record__site=site).count(), 310)
+        rec_day1 = DgprDailyRecord.objects.get(site=site, date=date(2026, 10, 1))
+        self.assertAlmostEqual(rec_day1.net_billed, 19005.0, places=1)
