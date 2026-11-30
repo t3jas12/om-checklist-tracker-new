@@ -1,1 +1,38 @@
-{% extends 'base.html' %}{% block title %}Edit user · O&amp;M{% endblock %}{% block content %}<div class="crumb"><a href="{% url 'manage-users' %}">← Users</a></div><div class="page-heading"><div><div class="eyebrow">USER MANAGEMENT</div><h1>Edit {{ managed_user.username }}</h1><p>Update the account profile, assignment, and active status. Username and password are managed separately.</p></div></div><section class="panel settings-panel"><form method="post">{% csrf_token %}{% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for error in field.errors %}<small class="field-error">{{ error }}</small>{% endfor %}{% endfor %}<div class="form-actions"><a class="button secondary" href="{% url 'manage-users' %}">Cancel</a><button class="button primary" type="submit">Save changes</button></div></form></section>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Edit user · O&amp;M{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{% url 'manage-users' %}">← Users</a></div>
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">USER MANAGEMENT</div>
+    <h1>Edit {{ managed_user.username }}</h1>
+    <p>Update the account profile, assignment, and active status. Username and password are managed separately.</p>
+  </div>
+</div>
+
+<section class="panel settings-panel">
+  <form method="post">
+    {% csrf_token %}
+    {% for field in form %}
+      <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+      {{ field }}
+      {% for error in field.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+    {% endfor %}
+    <div class="form-actions">
+      <a class="button secondary" href="{% url 'manage-users' %}">Cancel</a>
+      <button class="button primary" type="submit">Save changes</button>
+    </div>
+  </form>
+
+  <div style="border-top:1px solid var(--line);margin-top:1.25rem;padding-top:1rem;display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;">
+    <div>
+      <strong style="font-size:12px;color:var(--red);">Delete user account</strong>
+      <small class="muted" style="display:block;font-size:11px;">Permanently remove this operator (blocked if they already have historical submissions).</small>
+    </div>
+    <form method="post" action="{% url 'delete-user' managed_user.id %}" onsubmit="return confirm('Delete user {{ managed_user.username|escapejs }}? This cannot be undone.');" style="margin:0;">
+      {% csrf_token %}
+      <button type="submit" class="button secondary" style="color:var(--red);border:1px solid #f3d5cd;background:#fff1ed;">Delete user</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

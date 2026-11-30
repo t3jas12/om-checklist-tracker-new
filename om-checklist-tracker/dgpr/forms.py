@@ -1,4 +1,5 @@
 from django import forms
+from django.utils import timezone
 
 from .models import DgprDailyRecord, DgprInverter
 
@@ -38,10 +39,68 @@ class DgprDailyRecordForm(forms.ModelForm):
         fields = ["date", "irradiation", "net_billed"]
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}),
-            "irradiation": forms.NumberInput(attrs={"step": "0.0001", "placeholder": "kWh/m²"}),
-            "net_billed": forms.NumberInput(attrs={"step": "0.01", "placeholder": "kWh"}),
+            "irradiation": forms.NumberInput(attrs={"step": "0.0001", "min": "0", "placeholder": "kWh/m²"}),
+            "net_billed": forms.NumberInput(attrs={"step": "0.01", "min": "0", "placeholder": "kWh"}),
         }
+
+    def clean_irradiation(self):
+        val = self.cleaned_data.get("irradiation")
+        if val is not None and val < 0:
+            raise forms.ValidationError("Irradiation cannot be negative.")
+        return val
+
+    def clean_net_billed(self):
+        val = self.cleaned_data.get("net_billed")
+        if val is not None and val < 0:
+            raise forms.ValidationError("Net Billed cannot be negative.")
+        return val
 
 
 class DgprWorkbookImportForm(forms.Form):
     file = forms.FileField(help_text="Upload an Excel/CSV file structured like the DGPR GENERATION sheet.")
+
+
+class DgprDatePermissionForm(forms.Form):
+    allow_all_past = forms.BooleanField(
+        required=False,
+        label="Allow all missed / past dates",
+    )
+    start_date = forms.DateField(
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+        label="Missed date (from)",
+    )
+    end_date = forms.DateField(
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+        label="To date (optional)",
+    )
+    note = forms.CharField(
+        required=False,
+        max_length=200,
+        widget=forms.TextInput(attrs={"placeholder": "Reason (optional)"}),
+    )
+
+    def clean(self):
+        cleaned = super().clean()
+        allow_all = cleaned.get("allow_all_past")
+        start_d = cleaned.get("start_date")
+        end_d = cleaned.get("end_date")
+        today = timezone.localdate()
+
+        if allow_all:
+            cleaned["start_date"] = None
+            cleaned["end_date"] = None
+            return cleaned
+
+        if not start_d:
+            raise forms.ValidationError("Select a missed date (or enable 'Allow all missed / past dates').")
+        if not end_d:
+            end_d = start_d
+        if start_d > end_d:
+            raise forms.ValidationError("'From date' cannot be after 'To date'.")
+        if end_d > today:
+            raise forms.ValidationError("Cannot grant backfill permission for future dates.")
+        cleaned["start_date"] = start_d
+        cleaned["end_date"] = end_d
+        return cleaned

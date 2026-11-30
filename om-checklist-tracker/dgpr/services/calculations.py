@@ -39,9 +39,11 @@ def compute_monthly_dgpr(site, year, month):
     }
 
     gen_by_inv_day = {inv.id: {} for inv in inverters}
+    clean_by_inv_day = {inv.id: {} for inv in inverters}
     for d, rec in records_by_date.items():
         for ig in rec.inverter_generations.all():
             gen_by_inv_day.setdefault(ig.inverter_id, {})[d] = ig.generation_kwh
+            clean_by_inv_day.setdefault(ig.inverter_id, {})[d] = ig.modules_cleaned
 
     daily = {}
     logged_dates = sorted(records_by_date.keys())
@@ -55,11 +57,15 @@ def compute_monthly_dgpr(site, year, month):
 
         inv_vals = {}
         day_inv_sum = 0.0
+        day_cleaned_sum = 0
         has_any_inv = False
         sys_for_day = {}
 
         for inv in inverters:
             gkwh = gen_by_inv_day.get(inv.id, {}).get(d)
+            cleaned = clean_by_inv_day.get(inv.id, {}).get(d)
+            if cleaned is not None:
+                day_cleaned_sum += cleaned
             if gkwh is not None:
                 has_any_inv = True
                 day_inv_sum += gkwh
@@ -69,9 +75,9 @@ def compute_monthly_dgpr(site, year, month):
                 cuf = (gkwh / (dc * 24.0)) if dc > 0 else None
                 if sy is not None:
                     sys_for_day[inv.id] = sy
-                inv_vals[inv.id] = {"gen": gkwh, "pr": pr, "sy": sy, "cuf": cuf}
+                inv_vals[inv.id] = {"gen": gkwh, "pr": pr, "sy": sy, "cuf": cuf, "cleaned": cleaned}
             else:
-                inv_vals[inv.id] = {"gen": None, "pr": None, "sy": None, "cuf": None}
+                inv_vals[inv.id] = {"gen": None, "pr": None, "sy": None, "cuf": None, "cleaned": cleaned}
 
         plant_total = day_inv_sum if has_any_inv else None
         plant_avg_sy = (plant_total / total_dc_capacity) if (plant_total is not None and total_dc_capacity > 0) else None
@@ -94,6 +100,7 @@ def compute_monthly_dgpr(site, year, month):
             "irradiation": irr,
             "net_billed": net_billed,
             "plant_total": plant_total,
+            "cleaned_total": day_cleaned_sum,
             "plant_avg_sy": plant_avg_sy,
             "days_max_sy": days_max_sy,
             "net_diff": net_diff,
@@ -153,6 +160,8 @@ def compute_monthly_dgpr(site, year, month):
         cuf_mtd = (sum(cuf_vals) / len(cuf_vals)) if cuf_vals else None
         loss_avg_sum = sum(daily[d]["inverters"][inv.id]["loss_vs_avg_kwh"] or 0.0 for d in all_dates)
         loss_top_sum = sum(daily[d]["inverters"][inv.id]["loss_vs_top_kwh"] or 0.0 for d in all_dates)
+        cleaned_sum = sum(daily[d]["inverters"][inv.id]["cleaned"] or 0 for d in all_dates)
+        cycles_completed = (cleaned_sum / inv.total_modules) if inv.total_modules > 0 else None
         rev_avg = (loss_avg_sum * tariff) if (tariff is not None and logged_days_count > 0) else None
         daily_avg_loss = (loss_avg_sum / logged_days_count) if logged_days_count > 0 else None
         rev_daily_avg = (daily_avg_loss * tariff) if (tariff is not None and daily_avg_loss is not None) else None
@@ -168,6 +177,8 @@ def compute_monthly_dgpr(site, year, month):
             "loss_vs_avg_rev_daily": rev_daily_avg,
             "loss_vs_top_kwh": loss_top_sum if logged_days_count > 0 else None,
             "loss_vs_top_rev": rev_top,
+            "cleaned_total": cleaned_sum,
+            "cycles_completed": cycles_completed,
         }
         if cuf_mtd is not None:
             ranking_items.append({
@@ -240,6 +251,9 @@ def compute_monthly_dgpr(site, year, month):
     max_gen_day = _build_day_extreme(max(gen_day_candidates, key=lambda x: x[2])) if gen_day_candidates else None
     min_gen_day = _build_day_extreme(min(gen_day_candidates, key=lambda x: x[2])) if gen_day_candidates else None
 
+    total_cleaned_modules = sum(inv_totals[inv.id]["cleaned_total"] for inv in inverters)
+    total_cleaning_cycles = (total_cleaned_modules / total_modules) if total_modules > 0 else None
+
     return {
         "site": site,
         "year": year,
@@ -276,6 +290,8 @@ def compute_monthly_dgpr(site, year, month):
         "inverters": inverters,
         "total_modules": total_modules,
         "total_dc_capacity": total_dc_capacity,
+        "total_cleaned_modules": total_cleaned_modules,
+        "total_cleaning_cycles": total_cleaning_cycles,
         "daily": daily,
         "inv_totals": inv_totals,
         "inv_cuf_ranking": ranking_items,

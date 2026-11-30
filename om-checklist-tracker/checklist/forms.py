@@ -3,7 +3,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import UserCreationForm
 from django.db.models import Q
 
-from .models import CATEGORY_CHOICES, ChecklistTemplate, GlobalSettings, Site, SiteChecklist, SiteEquipment
+from .models import CATEGORY_CHOICES, ChecklistItem, ChecklistTemplate, GlobalSettings, Site, SiteChecklist, SiteEquipment
 
 User = get_user_model()
 
@@ -54,6 +54,78 @@ class ChecklistUploadForm(forms.Form):
         if not name.endswith(_ACCEPTED_UPLOAD_EXTS):
             raise forms.ValidationError("Accepted formats: .xlsx, .xls, .xlx, .xlsm, .xlsb, .ods, .csv, .tsv, or .pdf.")
         return f
+
+
+class ChecklistTemplateEditForm(forms.ModelForm):
+    category = forms.ChoiceField(
+        choices=[("", "Auto-detect from name / equipment")] + CATEGORY_CHOICES,
+        required=False,
+        label="Checklist group",
+    )
+
+    class Meta:
+        model = ChecklistTemplate
+        fields = ["name", "category", "document_number", "company", "equipment_name", "active"]
+        labels = {
+            "name": "Checklist name",
+            "document_number": "Document number",
+            "company": "Company",
+            "equipment_name": "Equipment name",
+            "active": "Active",
+        }
+
+    def clean_name(self):
+        name = self.cleaned_data["name"].strip()
+        if not name:
+            raise forms.ValidationError("Checklist name is required.")
+        qs = ChecklistTemplate.objects.filter(name=name, version=self.instance.version)
+        if self.instance.pk:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise forms.ValidationError(f"A checklist named '{name}' (v{self.instance.version}) already exists.")
+        return name
+
+
+class ChecklistItemCreateForm(forms.ModelForm):
+    class Meta:
+        model = ChecklistItem
+        fields = [
+            "checkpoint_no",
+            "position",
+            "section",
+            "description",
+            "standard",
+            "method",
+            "frequency",
+            "answer_type",
+            "choices",
+            "unit",
+            "required",
+        ]
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 2}),
+            "standard": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, template=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.template = template
+
+    def clean_checkpoint_no(self):
+        cp = self.cleaned_data.get("checkpoint_no")
+        if cp is None or cp < 1:
+            raise forms.ValidationError("Checkpoint number must be at least 1.")
+        if self.template and ChecklistItem.objects.filter(template=self.template, checkpoint_no=cp).exists():
+            raise forms.ValidationError(f"Checkpoint #{cp} already exists in this checklist.")
+        return cp
+
+    def clean(self):
+        cleaned = super().clean()
+        answer_type = cleaned.get("answer_type")
+        choices = (cleaned.get("choices") or "").strip()
+        if answer_type == ChecklistItem.AnswerType.CHOICES and not [c for c in choices.split(",") if c.strip()]:
+            self.add_error("choices", "Provide at least one comma-separated option for Dropdown choices.")
+        return cleaned
 
 
 class SiteChecklistAssignForm(forms.ModelForm):

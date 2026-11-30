@@ -55,6 +55,7 @@ def import_dgpr_generation_sheet(site, uploaded_file, user=None):
     ext = Path(name).suffix.lower() or ".xlsx"
 
     rows = None
+    cleaning_rows = None
     if ext == ".csv" or _looks_like_text_csv(raw):
         text = None
         for enc in ("utf-8-sig", "utf-8", "latin-1"):
@@ -66,6 +67,7 @@ def import_dgpr_generation_sheet(site, uploaded_file, user=None):
         if text is None:
             raise ValueError("Unable to decode CSV file.")
         rows = list(csv.reader(io.StringIO(text)))
+        cleaning_rows = rows
     else:
         xlsx_bytes = raw
         if not raw[:4] in _ZIP_MAGICS or ext in {".xls", ".xlx"}:
@@ -75,6 +77,11 @@ def import_dgpr_generation_sheet(site, uploaded_file, user=None):
         wb = load_workbook(io.BytesIO(xlsx_bytes), data_only=True, read_only=True)
         ws = wb["GENERATION"] if "GENERATION" in wb.sheetnames else wb[wb.sheetnames[0]]
         rows = [list(r) for r in ws.iter_rows(values_only=True)]
+        clean_sheet_name = next((s for s in wb.sheetnames if s.strip().lower() == "cleaning register"), None)
+        if clean_sheet_name:
+            cleaning_rows = [list(r) for r in wb[clean_sheet_name].iter_rows(values_only=True)]
+        else:
+            cleaning_rows = rows
         wb.close()
 
     hdr_idx = None
@@ -103,6 +110,7 @@ def import_dgpr_generation_sheet(site, uploaded_file, user=None):
 
     inv_specs = []
     inv_readings = {}  # (date, inv_name) -> kwh
+    clean_readings = {}  # (date, inv_name) -> int modules_cleaned
     irr_by_date = {}
     net_by_date = {}
 
@@ -142,8 +150,43 @@ def import_dgpr_generation_sheet(site, uploaded_file, user=None):
                         net_by_date[d] = v
             break  # reached end of first GENERATION table block
 
+    # Optional Cleaning Register block (either separate sheet or appended block with 'cycles completed')
+    if cleaning_rows:
+        c_hdr_idx = None
+        c_date_cols = []
+        c_col_map = {}
+        for ri, row in enumerate(cleaning_rows):
+            lows = ["" if c is None else str(c).strip().lower() for c in row]
+            if "inverter no." in lows and "dc capacity" in lows and "cycles completed" in lows:
+                c_hdr_idx = ri
+                c_col_map = {
+                    "sr": lows.index("s.r. no.") if "s.r. no." in lows else 0,
+                    "name": lows.index("inverter no."),
+                    "dc": lows.index("dc capacity"),
+                }
+                for ci, val in enumerate(row):
+                    if ci > c_col_map["dc"]:
+                        d = _parse_date_cell(val)
+                        if d is not None:
+                            c_date_cols.append((ci, d))
+                break
+        if c_hdr_idx is not None and c_date_cols:
+            for row in cleaning_rows[c_hdr_idx + 1:]:
+                sr_val = _to_int(row[c_col_map["sr"]], 0) if c_col_map["sr"] < len(row) else 0
+                inv_name = "" if c_col_map["name"] >= len(row) or row[c_col_map["name"]] is None else str(row[c_col_map["name"]]).strip()
+                if sr_val <= 0 or not inv_name:
+                    continue
+                for ci, d in c_date_cols:
+                    if ci < len(row):
+                        v = _to_float(row[ci])
+                        if v is not None and v >= 0:
+                            clean_readings[(d, inv_name)] = int(round(v))
+
     all_active_dates = sorted(
-        {d for d, _ in inv_readings.keys()} | set(irr_by_date.keys()) | set(net_by_date.keys())
+        {d for d, _ in inv_readings.keys()}
+        | {d for d, _ in clean_readings.keys()}
+        | set(irr_by_date.keys())
+        | set(net_by_date.keys())
     )
     if not inv_specs or not all_active_dates:
         raise ValueError("No valid inverter rows or daily data found in file.")
@@ -230,7 +273,8 @@ def import_dgpr_generation_sheet(site, uploaded_file, user=None):
             rec_obj = rec_map[d]
             for inv_name, inv_obj in inv_map.items():
                 val = inv_readings.get((d, inv_name))
-                if val is None:
+                cval = clean_readings.get((d, inv_name))
+                if val is None and cval is None:
                     continue
                 ig = existing_gens.get((rec_obj.id, inv_obj.id))
                 if ig is None:
@@ -239,15 +283,23 @@ def import_dgpr_generation_sheet(site, uploaded_file, user=None):
                             daily_record=rec_obj,
                             inverter=inv_obj,
                             generation_kwh=val,
+                            modules_cleaned=cval,
                         )
                     )
-                elif ig.generation_kwh != val:
-                    ig.generation_kwh = val
-                    to_update_gen.append(ig)
+                else:
+                    changed = False
+                    if val is not None and ig.generation_kwh != val:
+                        ig.generation_kwh = val
+                        changed = True
+                    if cval is not None and ig.modules_cleaned != cval:
+                        ig.modules_cleaned = cval
+                        changed = True
+                    if changed:
+                        to_update_gen.append(ig)
         if to_create_gen:
             DgprInverterGeneration.objects.bulk_create(to_create_gen)
         if to_update_gen:
-            DgprInverterGeneration.objects.bulk_update(to_update_gen, ["generation_kwh"])
+            DgprInverterGeneration.objects.bulk_update(to_update_gen, ["generation_kwh", "modules_cleaned"])
 
     first_d = all_active_dates[0]
     return {

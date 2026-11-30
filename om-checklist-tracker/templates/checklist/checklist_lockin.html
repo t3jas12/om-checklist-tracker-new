@@ -1,1 +1,80 @@
-{% extends 'base.html' %}{% block title %}Final lock-in · O&amp;M{% endblock %}{% block content %}<div class="crumb"><a href="{% url 'checklist-form' %}?template_id={{ template.id }}">← Edit checklist</a></div><div class="page-heading compact"><div><div class="eyebrow">FINAL CONFIRMATION · {{ today|date:'d F Y' }}{% if total_checklists > 1 %} · Checklist {{ current_index|add:1 }} of {{ total_checklists }}{% endif %}</div><h1>Lock in: {{ template.name }}</h1><p>Review the values below. Confirming permanently submits this checklist; it cannot be changed afterward.</p></div><span class="badge pending">Step 3 · Final lock-in</span></div><div class="workflow-tabs" role="tablist" aria-label="Checklist steps"><span class="workflow-tab complete">1. Enter readings</span><a class="workflow-tab complete" href="{% url 'checklist-form' %}?template_id={{ template.id }}">2. Preview</a><span class="workflow-tab active" aria-current="step">3. Final lock-in</span></div><section class="panel review-summary"><div><strong>{{ site.name }}</strong><small>{{ today|date:'l, d F Y' }} · {{ template.name }}</small></div><span>Cutoff: {{ deadline|time:'H:i' }} IST</span></section><section class="panel"><div class="table-wrap"><table class="review-table"><thead><tr><th>No.</th><th>Section / observation</th><th>Standard</th><th>Final reading / choice</th><th>Comment</th></tr></thead><tbody>{% for row in rows %}<tr><td>{{ row.item.checkpoint_no|stringformat:'02d' }}</td><td><strong>{{ row.item.description }}</strong><small>{{ row.item.section }}</small></td><td>{{ row.item.standard|default:'—' }}</td><td><strong>{{ row.value|default:'—' }}{% if row.item.unit and row.value %} {{ row.item.unit }}{% endif %}</strong></td><td>{{ row.comment|default:'—' }}</td></tr>{% endfor %}</tbody></table></div></section><section class="panel remarks-panel"><label>Overall remarks</label><p>{{ remarks|default:'No overall remarks added.'|linebreaksbr }}</p></section><div class="lockin-panel irreversible"><div><strong>This action is final</strong><p>Once submitted, the record is read-only. You can then review it in the browser and download the Excel workbook.</p></div><form method="post" action="{% url 'finalize-checklist' %}">{% csrf_token %}<input type="hidden" name="template_id" value="{{ template.id }}"><label class="confirm-check"><input type="checkbox" name="confirm_lockin" value="yes" required> I have reviewed these entries and confirm they are accurate.</label><button class="button primary" type="submit">Confirm &amp; lock in <span>✓</span></button></form></div>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Final lock-in · O&amp;M{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{% url 'checklist-form' %}?template_id={{ template.id }}">← Edit checklist</a></div>
+<div class="page-heading compact">
+  <div>
+    <div class="eyebrow">FINAL CONFIRMATION · {{ today|date:'d F Y' }}{% if total_checklists > 1 %} · Checklist {{ current_index|add:1 }} of {{ total_checklists }}{% endif %}</div>
+    <h1>Lock in: {{ template.name }}</h1>
+    <p>Review the values below. Confirming permanently submits this checklist; it cannot be changed afterward.</p>
+  </div>
+  <span class="badge pending">Step 3 · Final lock-in</span>
+</div>
+
+<div class="workflow-tabs" role="tablist" aria-label="Checklist steps">
+  <a class="workflow-tab complete" href="{% url 'checklist-form' %}?template_id={{ template.id }}">← 1. Enter readings</a>
+  <a class="workflow-tab complete" href="{% url 'checklist-form' %}?template_id={{ template.id }}">2. Preview / Edit</a>
+  <span class="workflow-tab active" aria-current="step">3. Final lock-in</span>
+</div>
+
+<section class="panel review-summary">
+  <div>
+    <strong>{{ site.name }}</strong>
+    <small>{{ today|date:'l, d F Y' }} · {{ template.name }}</small>
+  </div>
+  <span>Cutoff: {{ deadline|time:'H:i' }} IST</span>
+</section>
+
+<section class="panel">
+  <div class="table-wrap">
+    <table class="review-table">
+      <thead>
+        <tr>
+          <th>No.</th>
+          <th>Section / observation</th>
+          <th>Standard</th>
+          <th>Final reading / choice</th>
+          <th>Comment</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td>{{ row.item.checkpoint_no|stringformat:'02d' }}</td>
+            <td>
+              <strong>{{ row.item.description }}</strong>
+              <small>{{ row.item.section }}</small>
+            </td>
+            <td>{{ row.item.standard|default:'—' }}</td>
+            <td>
+              <strong>{{ row.value|default:'—' }}{% if row.item.unit and row.value %} {{ row.item.unit }}{% endif %}</strong>
+            </td>
+            <td>{{ row.comment|default:'—' }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel remarks-panel">
+  <label>Overall remarks</label>
+  <p>{{ remarks|default:'No overall remarks added.'|linebreaksbr }}</p>
+</section>
+
+<div class="lockin-panel irreversible">
+  <div>
+    <strong>This action is final</strong>
+    <p>Once submitted, the record is read-only. You can still go back to change any reading before confirming.</p>
+  </div>
+  <form method="post" action="{% url 'finalize-checklist' %}">
+    {% csrf_token %}
+    <input type="hidden" name="template_id" value="{{ template.id }}">
+    <label class="confirm-check"><input type="checkbox" name="confirm_lockin" value="yes" required> I have reviewed these entries and confirm they are accurate.</label>
+    <div style="display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap;margin-top:0.65rem;">
+      <a class="button secondary" href="{% url 'checklist-form' %}?template_id={{ template.id }}">← Back &amp; Edit Choices</a>
+      <button class="button primary" type="submit">Confirm &amp; lock in <span>✓</span></button>
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -1,1 +1,65 @@
-{% extends 'base.html' %}{% block title %}Sign in · O&amp;M Checklist Tracker{% endblock %}{% block content %}<section class="login-wrap"><div class="login-aside"><div class="eyebrow">SOLAR OPERATIONS</div><h1>Reliable checks.<br>Every single day.</h1><p>A clear daily record of the readings and observations that keep your sites running safely.</p><div class="login-decoration">☼</div><div class="aside-caption">Observe · Record · Maintain</div></div><div class="login-panel"><div class="eyebrow">TEAM ACCESS</div><h2>Welcome back</h2><p class="muted">Sign in with your operations account.</p><form method="post">{% csrf_token %}{% if form.errors %}<div class="error-box">Please check your user ID and password and try again.</div>{% endif %}<label for="id_username">User ID</label>{{ form.username }}<label for="id_password">Password</label>{{ form.password }}{% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}<button class="button primary full">Sign in <span>→</span></button></form><p class="small muted">Need access? Ask your administrator to create an account.</p></div></section>{% endblock %}
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Sign in · O&amp;M Checklist Tracker{% endblock %}
+{% block content %}
+<section class="login-wrap">
+  <div class="login-aside">
+    <div class="login-brand-bar">
+      <img src="{% static 'company-logo.png' %}" alt="Company logo" class="login-company-logo">
+      <div class="eyebrow">SOLAR OPERATIONS</div>
+    </div>
+    <h1>Reliable checks.<br>Every single day.</h1>
+    <p>A clear daily record of the readings and observations that keep your sites running safely.</p>
+    <div class="solar-3d-stage" aria-hidden="true">
+      <div class="solar-3d-bob">
+        <div class="solar-3d-panel">
+          <div class="solar-face solar-front">
+            <div class="solar-cells">
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+            </div>
+            <div class="solar-glass"></div>
+          </div>
+          <div class="solar-face solar-back">
+            <div class="solar-rail solar-rail-top"></div>
+            <div class="solar-rail solar-rail-bot"></div>
+            <div class="solar-jbox">
+              <i class="solar-cable solar-cable-l"></i>
+              <i class="solar-cable solar-cable-r"></i>
+            </div>
+            <div class="solar-spec"></div>
+          </div>
+          <div class="solar-edge solar-top"></div>
+          <div class="solar-edge solar-bottom"></div>
+          <div class="solar-edge solar-left"></div>
+          <div class="solar-edge solar-right"></div>
+        </div>
+      </div>
+      <div class="solar-3d-shadow"></div>
+    </div>
+    <div class="login-decoration">☼</div>
+    <div class="aside-caption">Observe · Record · Maintain</div>
+  </div>
+  <div class="login-panel">
+    <div class="eyebrow">TEAM ACCESS</div>
+    <h2>Welcome back</h2>
+    <p class="muted">Sign in with your operations account.</p>
+    <form method="post">
+      {% csrf_token %}
+      {% if form.errors %}
+        <div class="error-box">Please check your user ID and password and try again.</div>
+      {% endif %}
+      <label for="id_username">User ID</label>
+      {{ form.username }}
+      <label for="id_password">Password</label>
+      {{ form.password }}
+      {% if next %}
+        <input type="hidden" name="next" value="{{ next }}">
+      {% endif %}
+      <button class="button primary full">Sign in <span>→</span></button>
+    </form>
+    <p class="small muted">Need access? Ask your administrator to create an account.</p>
+  </div>
+</section>
+{% endblock %}

@@ -2,7 +2,7 @@
 {% block title %}Preview: {{ template.name }} · O&amp;M{% endblock %}
 {% block content %}
 <div class="crumb">
-  <a href="{% url 'manage-checklists' %}">← Back to Checklists</a>
+  <a href="{% url 'manage-checklists' %}{% if selected_site %}?site={{ selected_site }}{% endif %}">← Back to Checklists</a>
 </div>
 
 <div class="page-heading">
@@ -16,13 +16,14 @@
       Read-only preview of all checkpoints configured for this checklist template.
     </p>
   </div>
-  <div style="display: flex; gap: 0.75rem; align-items: center;">
+  <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
     {% if template.active %}
       <span class="badge success">Active</span>
     {% else %}
       <span class="badge pending">Inactive</span>
     {% endif %}
-    <a href="{% url 'manage-checklists' %}" class="button secondary">← Back to Checklists</a>
+    <a href="{% url 'edit-checklist-template' template.id %}{% if selected_site %}?site={{ selected_site }}{% endif %}" class="button primary">Edit checklist</a>
+    <a href="{% url 'manage-checklists' %}{% if selected_site %}?site={{ selected_site }}{% endif %}" class="button secondary">← Back to Checklists</a>
   </div>
 </div>
 
@@ -126,7 +127,10 @@
 </section>
 
 <div class="panel-foot" style="margin-top: 20px;">
-  <a href="{% url 'manage-checklists' %}" class="button secondary">← Back to Checklists</a>
-  <a href="{% url 'manage-sites' %}" class="button primary">Assign to Sites →</a>
+  <a href="{% url 'manage-checklists' %}{% if selected_site %}?site={{ selected_site }}{% endif %}" class="button secondary">← Back to Checklists</a>
+  <div style="display: flex; gap: 0.5rem;">
+    <a href="{% url 'edit-checklist-template' template.id %}{% if selected_site %}?site={{ selected_site }}{% endif %}" class="button secondary">Edit checklist</a>
+    <a href="{% url 'manage-sites' %}" class="button primary">Assign to Sites →</a>
+  </div>
 </div>
 {% endblock %}

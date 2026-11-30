@@ -11,21 +11,27 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from checklist.models import Site
+from checklist.models import GlobalSettings, Site
 
 from .forms import (
     DgprDailyRecordForm,
+    DgprDatePermissionForm,
     DgprInverterForm,
     DgprSettingsForm,
     DgprWorkbookImportForm,
 )
 from .models import (
     DgprDailyRecord,
+    DgprDatePermission,
     DgprInverter,
     DgprInverterGeneration,
     DgprMonthlyTarget,
     DgprSiteSetting,
+    active_dgpr_permissions_for_site,
     can_access_dgpr,
+    can_user_edit_dgpr_date,
+    compute_grant_active_until_date,
+    operator_assigned_site,
 )
 from .services.calculations import compute_monthly_dgpr
 from .services.exports import dgpr_excel_response
@@ -42,12 +48,40 @@ def _dgpr_required(view_func):
     return _wrapped
 
 
+def _dgpr_admin_required(view_func):
+    @login_required
+    @wraps(view_func)
+    def _wrapped(request, *args, **kwargs):
+        if not request.user.is_staff:
+            raise PermissionDenied
+        return view_func(request, *args, **kwargs)
+    return _wrapped
+
+
+def _get_site_or_404(raw_site_id):
+    try:
+        site_pk = int(raw_site_id)
+    except (TypeError, ValueError):
+        raise PermissionDenied
+    return get_object_or_404(Site, pk=site_pk)
+
+
 def _resolve_site_and_month(request):
-    sites = list(Site.objects.filter(active=True).order_by("name"))
-    if not sites:
-        sites = list(Site.objects.order_by("name"))
-    site_id = request.GET.get("site") or request.POST.get("site")
-    site = next((s for s in sites if str(s.id) == str(site_id)), None) or (sites[0] if sites else None)
+    req_site_id = (request.GET.get("site") or request.POST.get("site") or "").strip()
+
+    if not request.user.is_staff:
+        op_site = operator_assigned_site(request.user)
+        if op_site is None or not can_access_dgpr(request.user, site=op_site):
+            raise PermissionDenied
+        if req_site_id and req_site_id != str(op_site.id):
+            raise PermissionDenied
+        sites = [op_site]
+        site = op_site
+    else:
+        sites = list(Site.objects.filter(active=True).order_by("name"))
+        if not sites:
+            sites = list(Site.objects.order_by("name"))
+        site = next((s for s in sites if str(s.id) == req_site_id), None) or (sites[0] if sites else None)
 
     today = timezone.localdate()
     month_raw = (request.GET.get("month") or request.POST.get("month") or "").strip()
@@ -72,13 +106,28 @@ def _dgpr_redirect(site_id, month_str, tab="filing", selected_date=None):
 @_dgpr_required
 def dashboard(request):
     sites, site, year, month, month_str, month_name = _resolve_site_and_month(request)
+    is_dgpr_admin = request.user.is_staff
     tab = request.GET.get("tab") or "filing"
-    valid_tabs = {"filing", "generation", "diff_avg", "kwh_kwpdc", "loss_avg", "loss_top", "daily_cuf", "summary", "settings"}
-    if tab not in valid_tabs:
+    valid_tabs = {
+        "filing",
+        "generation",
+        "diff_avg",
+        "kwh_kwpdc",
+        "loss_avg",
+        "loss_top",
+        "daily_cuf",
+        "cleaning",
+        "summary",
+        "settings",
+    }
+    if tab not in valid_tabs or (not is_dgpr_admin and tab == "settings"):
         tab = "filing"
 
     report = compute_monthly_dgpr(site, year, month) if site else None
-    today = timezone.localdate()
+    now = timezone.localtime()
+    today = now.date()
+    deadline = GlobalSettings.get_solo().deadline
+    is_cutoff_open = GlobalSettings.is_open(now=now)
     default_date = today if (today.year == year and today.month == month) else date(year, month, 1)
 
     selected_date = default_date
@@ -98,30 +147,51 @@ def dashboard(request):
     )
     if existing_record:
         daily_form = DgprDailyRecordForm(instance=existing_record)
-        inv_val_map = {
-            ig.inverter_id: ig.generation_kwh
-            for ig in existing_record.inverter_generations.all()
-        }
+        inv_gens = list(existing_record.inverter_generations.all())
+        inv_val_map = {ig.inverter_id: ig.generation_kwh for ig in inv_gens}
+        clean_val_map = {ig.inverter_id: ig.modules_cleaned for ig in inv_gens}
     else:
         daily_form = DgprDailyRecordForm(initial={"date": selected_date})
         inv_val_map = {}
+        clean_val_map = {}
 
     inverter_inputs = [
-        {"inverter": inv, "kwh": inv_val_map.get(inv.id, "")}
+        {
+            "inverter": inv,
+            "kwh": "" if inv_val_map.get(inv.id) is None else inv_val_map.get(inv.id),
+            "cleaned": "" if clean_val_map.get(inv.id) is None else clean_val_map.get(inv.id),
+        }
         for inv in (report["inverters"] if report else [])
     ]
 
+    active_permissions = active_dgpr_permissions_for_site(site, now=now) if site else []
+    can_edit_selected_date = (
+        can_user_edit_dgpr_date(request.user, site, selected_date, now=now) if site else False
+    )
+
     logged_set = set(report["logged_dates"]) if report else set()
     days_in_month = calendar.monthrange(year, month)[1]
-    day_tiles = [
-        {
+    day_tiles = []
+    for d_num in range(1, days_in_month + 1):
+        tile_d = date(year, month, d_num)
+        day_tiles.append({
             "day": d_num,
-            "date": date(year, month, d_num),
-            "is_logged": date(year, month, d_num) in logged_set,
-            "is_selected": date(year, month, d_num) == selected_date,
-        }
-        for d_num in range(1, days_in_month + 1)
-    ]
+            "date": tile_d,
+            "is_logged": tile_d in logged_set,
+            "is_selected": tile_d == selected_date,
+            "is_today": tile_d == today,
+            "is_editable": (
+                True
+                if is_dgpr_admin
+                else (
+                    tile_d <= today
+                    and (
+                        (tile_d == today and is_cutoff_open)
+                        or any(perm.covers_date(tile_d, today=today) for perm in active_permissions)
+                    )
+                )
+            ),
+        })
 
     settings_form = DgprSettingsForm(
         initial={
@@ -135,17 +205,24 @@ def dashboard(request):
     return render(request, "dgpr/dashboard.html", {
         "sites": sites,
         "site": site,
+        "is_dgpr_admin": is_dgpr_admin,
         "year": year,
         "month": month,
         "month_str": month_str,
         "month_name": month_name,
         "tab": tab,
         "report": report,
+        "today": today,
+        "deadline": deadline,
+        "is_cutoff_open": is_cutoff_open,
         "selected_date": selected_date,
+        "can_edit_selected_date": can_edit_selected_date,
         "existing_record": existing_record,
         "daily_form": daily_form,
         "inverter_inputs": inverter_inputs,
         "day_tiles": day_tiles,
+        "active_permissions": active_permissions,
+        "permission_form": DgprDatePermissionForm(),
         "settings_form": settings_form,
     })
 
@@ -153,7 +230,10 @@ def dashboard(request):
 @_dgpr_required
 @require_POST
 def save_daily(request):
-    site = get_object_or_404(Site, pk=request.POST.get("site"))
+    site = _get_site_or_404(request.POST.get("site"))
+    if not can_access_dgpr(request.user, site=site):
+        raise PermissionDenied
+
     month_str = request.POST.get("month") or timezone.localdate().strftime("%Y-%m")
     form = DgprDailyRecordForm(request.POST)
     if not form.is_valid():
@@ -161,33 +241,131 @@ def save_daily(request):
         return _dgpr_redirect(site.id, month_str, tab="filing")
 
     cleaned = form.cleaned_data
+    target_date = cleaned["date"]
+    now = timezone.localtime()
+    if not can_user_edit_dgpr_date(request.user, site, target_date, now=now):
+        deadline = GlobalSettings.get_solo().deadline
+        messages.error(
+            request,
+            f"DGPR filing for {target_date:%d %b %Y} is locked (cutoff: {deadline:%H:%M} IST). "
+            "Ask your administrator to grant permission for missed dates.",
+        )
+        return _dgpr_redirect(site.id, target_date.strftime("%Y-%m"), tab="filing", selected_date=target_date)
+
+    inverters = list(DgprInverter.objects.filter(site=site, is_active=True).order_by("sr_no", "name"))
+    parsed_entries = []
+    errors = []
+    for inv in inverters:
+        raw_gen = (request.POST.get(f"inv_{inv.id}") or "").strip()
+        raw_clean = (request.POST.get(f"clean_{inv.id}") or "").strip()
+        try:
+            gen_val = float(raw_gen)
+            if gen_val < 0:
+                raise ValueError
+        except ValueError:
+            errors.append(f"{inv.name}: enter a valid non-negative generation (kWh).")
+            continue
+
+        clean_val = None
+        if raw_clean != "":
+            try:
+                clean_val = int(raw_clean)
+                if clean_val < 0:
+                    raise ValueError
+            except ValueError:
+                errors.append(f"{inv.name}: modules cleaned must be a non-negative whole number.")
+                continue
+
+        parsed_entries.append((inv, gen_val, clean_val))
+
+    if errors:
+        for err in errors:
+            messages.error(request, err)
+        return _dgpr_redirect(site.id, target_date.strftime("%Y-%m"), tab="filing", selected_date=target_date)
+
     with transaction.atomic():
         rec, _ = DgprDailyRecord.objects.update_or_create(
             site=site,
-            date=cleaned["date"],
+            date=target_date,
             defaults={
                 "irradiation": cleaned["irradiation"],
                 "net_billed": cleaned["net_billed"],
                 "updated_by": request.user,
             },
         )
-        for inv in DgprInverter.objects.filter(site=site, is_active=True):
-            raw = (request.POST.get(f"inv_{inv.id}") or "").strip()
-            if raw != "":
-                try:
-                    DgprInverterGeneration.objects.update_or_create(
-                        daily_record=rec,
-                        inverter=inv,
-                        defaults={"generation_kwh": float(raw)},
-                    )
-                except ValueError:
-                    pass
+        for inv, gen_val, clean_val in parsed_entries:
+            DgprInverterGeneration.objects.update_or_create(
+                daily_record=rec,
+                inverter=inv,
+                defaults={
+                    "generation_kwh": gen_val,
+                    "modules_cleaned": clean_val,
+                },
+            )
 
-    messages.success(request, f"Saved DGPR entry for {site.name} ({rec.date}).")
+    messages.success(request, f"Saved DGPR entry for {site.name} ({rec.date:%d %b %Y}).")
     return _dgpr_redirect(site.id, rec.date.strftime("%Y-%m"), tab="filing", selected_date=rec.date)
 
 
-@_dgpr_required
+@_dgpr_admin_required
+@require_POST
+def grant_permission(request):
+    site = _get_site_or_404(request.POST.get("site"))
+    month_str = request.POST.get("month") or timezone.localdate().strftime("%Y-%m")
+    selected_date_raw = (request.POST.get("selected_date") or "").strip()
+    selected_date = None
+    if selected_date_raw:
+        try:
+            selected_date = datetime.strptime(selected_date_raw, "%Y-%m-%d").date()
+        except ValueError:
+            pass
+
+    form = DgprDatePermissionForm(request.POST)
+    if not form.is_valid():
+        for err_list in form.errors.values():
+            for err in err_list:
+                messages.error(request, err)
+        return _dgpr_redirect(site.id, month_str, tab="filing", selected_date=selected_date)
+
+    cleaned = form.cleaned_data
+    now = timezone.localtime()
+    active_until = compute_grant_active_until_date(now=now)
+    deadline = GlobalSettings.get_solo().deadline
+
+    perm = DgprDatePermission.objects.create(
+        site=site,
+        allow_all_past=cleaned["allow_all_past"],
+        start_date=cleaned["start_date"],
+        end_date=cleaned["end_date"],
+        active_until_date=active_until,
+        note=cleaned.get("note", "").strip(),
+        granted_by=request.user,
+        granted_at=now,
+    )
+    scope = (
+        "all missed dates"
+        if perm.allow_all_past
+        else (f"{perm.start_date:%d %b %Y}" if perm.start_date == perm.end_date else f"{perm.start_date:%d %b %Y} to {perm.end_date:%d %b %Y}")
+    )
+    messages.success(
+        request,
+        f"Granted DGPR filing access for {site.name} ({scope}) until {active_until:%d %b %Y} {deadline:%H:%M} IST.",
+    )
+    return _dgpr_redirect(site.id, month_str, tab="filing", selected_date=selected_date)
+
+
+@_dgpr_admin_required
+@require_POST
+def revoke_permission(request, permission_id):
+    perm = get_object_or_404(DgprDatePermission, pk=permission_id)
+    month_str = request.POST.get("month") or timezone.localdate().strftime("%Y-%m")
+    perm.revoked_at = timezone.now()
+    perm.save(update_fields=["revoked_at"])
+    messages.info(request, f"Revoked missed-date DGPR permission for {perm.site.name}.")
+    return _dgpr_redirect(perm.site_id, month_str, tab="filing")
+
+
+@_dgpr_admin_required
 @require_POST
 def save_settings(request):
     _, site, year, month, month_str, month_name = _resolve_site_and_month(request)
@@ -221,7 +399,7 @@ def save_settings(request):
     return _dgpr_redirect(site.id, month_str, tab="settings")
 
 
-@_dgpr_required
+@_dgpr_admin_required
 def setup_view(request):
     sites, site, year, month, month_str, month_name = _resolve_site_and_month(request)
     if not site:
@@ -241,10 +419,10 @@ def setup_view(request):
     })
 
 
-@_dgpr_required
+@_dgpr_admin_required
 @require_POST
 def add_inverter(request):
-    site = get_object_or_404(Site, pk=request.POST.get("site"))
+    site = _get_site_or_404(request.POST.get("site"))
     month_str = request.POST.get("month") or timezone.localdate().strftime("%Y-%m")
     form = DgprInverterForm(request.POST)
     if form.is_valid():
@@ -257,7 +435,7 @@ def add_inverter(request):
     return redirect(f"{reverse('dgpr:setup')}?site={site.id}&month={month_str}")
 
 
-@_dgpr_required
+@_dgpr_admin_required
 @require_POST
 def delete_inverter(request, inverter_id):
     inv = get_object_or_404(DgprInverter, pk=inverter_id)
@@ -269,10 +447,10 @@ def delete_inverter(request, inverter_id):
     return redirect(f"{reverse('dgpr:setup')}?site={site_id}&month={month_str}")
 
 
-@_dgpr_required
+@_dgpr_admin_required
 @require_POST
 def import_excel(request):
-    site = get_object_or_404(Site, pk=request.POST.get("site"))
+    site = _get_site_or_404(request.POST.get("site"))
     month_str = request.POST.get("month") or timezone.localdate().strftime("%Y-%m")
     form = DgprWorkbookImportForm(request.POST, request.FILES)
     if not form.is_valid():
