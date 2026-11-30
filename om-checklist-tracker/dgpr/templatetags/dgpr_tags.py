@@ -1,6 +1,13 @@
 from django import template
 
+from dgpr.models import can_access_dgpr
+
 register = template.Library()
+
+
+@register.filter
+def has_dgpr_access(user):
+    return can_access_dgpr(user)
 
 
 @register.filter

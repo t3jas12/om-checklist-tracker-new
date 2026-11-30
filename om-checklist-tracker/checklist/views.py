@@ -6,12 +6,16 @@ from django.contrib.auth import get_user_model, update_session_auth_hash
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, models, transaction
+from django.db.models import Count, ProtectedError, Q
 from django.http import HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 
 from .forms import (
     AdminCredentialChangeForm,
+    ChecklistItemCreateForm,
+    ChecklistTemplateEditForm,
     ChecklistUploadForm,
     DeadlineForm,
     EquipmentForm,
@@ -808,7 +812,12 @@ def manage_users(request):
             return redirect("manage-users")
     else:
         form = UserProvisionForm()
-    users = User.objects.filter(is_staff=False).select_related("site_assignment__site").order_by("username")
+    users = (
+        User.objects.filter(is_staff=False)
+        .select_related("site_assignment__site")
+        .annotate(submission_count=Count("checklist_submissions"))
+        .order_by("username")
+    )
     return render(request, "checklist/manage_users.html", {"form": form, "users": users})
 
 
@@ -836,6 +845,35 @@ def edit_user(request, user_id):
     else:
         form = UserEditForm(instance=user)
     return render(request, "checklist/edit_user.html", {"form": form, "managed_user": user})
+
+
+@login_required
+@user_passes_test(is_admin)
+def delete_user(request, user_id):
+    if request.method != "POST":
+        return HttpResponseForbidden("Action must be submitted via POST.")
+    user = get_object_or_404(User.objects.filter(is_staff=False), pk=user_id)
+    if user.pk == request.user.pk:
+        raise PermissionDenied
+    sub_count = Submission.objects.filter(submitted_by=user).count()
+    if sub_count > 0:
+        messages.error(
+            request,
+            f"Cannot delete '{user.username}' because they have {sub_count} recorded checklist submission(s). Mark them Inactive and unassign their site instead.",
+        )
+        return redirect("manage-users")
+    username = user.username
+    try:
+        with transaction.atomic():
+            user.delete()
+    except ProtectedError:
+        messages.error(
+            request,
+            f"Cannot delete '{username}' because existing records reference this account. Mark them Inactive instead.",
+        )
+        return redirect("manage-users")
+    messages.success(request, f"User '{username}' was deleted.")
+    return redirect("manage-users")
 
 
 @login_required
@@ -965,6 +1003,25 @@ def remove_site_checklist(request, site_id, site_checklist_id):
 @login_required
 @user_passes_test(is_admin)
 def manage_checklists(request):
+    selected_site = (request.GET.get("site") or request.POST.get("site_filter") or "").strip()
+    filter_sites = list(
+        Site.objects.filter(Q(active=True) | Q(checklists__isnull=False))
+        .annotate(assigned_count=Count("checklists", distinct=True))
+        .distinct()
+        .order_by("name")
+    )
+
+    selected_site_obj = None
+    if selected_site and selected_site not in {"unassigned", "all"}:
+        try:
+            selected_site_id = int(selected_site)
+        except ValueError:
+            selected_site = ""
+        else:
+            selected_site_obj = next((s for s in filter_sites if s.id == selected_site_id), None)
+            if selected_site_obj is None:
+                selected_site = ""
+
     if request.method == "POST":
         form = ChecklistUploadForm(request.POST, request.FILES)
         if form.is_valid():
@@ -992,7 +1049,6 @@ def manage_checklists(request):
                 sites_to_assign = form.cleaned_data.get("assign_to_sites")
                 if sites_to_assign:
                     for s in sites_to_assign:
-                        # find next position
                         max_pos = s.checklists.aggregate(models.Max("position"))["position__max"] or 0
                         SiteChecklist.objects.get_or_create(
                             site=s,
@@ -1010,13 +1066,354 @@ def manage_checklists(request):
                 for err in field_errors:
                     messages.error(request, err)
     else:
-        form = ChecklistUploadForm()
+        initial = {}
+        if selected_site_obj and selected_site_obj.active:
+            initial["assign_to_sites"] = [selected_site_obj.pk]
+        form = ChecklistUploadForm(initial=initial)
 
-    templates = ChecklistTemplate.objects.prefetch_related("items", "site_checklists__site").order_by("name", "-version")
+    templates = []
+    if selected_site_obj is not None:
+        site_links = list(
+            SiteChecklist.objects.filter(site=selected_site_obj)
+            .select_related("template")
+            .prefetch_related("template__items", "template__site_checklists__site")
+            .order_by("position", "template__name", "-template__version")
+        )
+        for sc in site_links:
+            tmpl = sc.template
+            tmpl.current_site_checklist = sc
+            templates.append(tmpl)
+    elif selected_site == "unassigned":
+        templates = list(
+            ChecklistTemplate.objects.filter(site_checklists__isnull=True)
+            .prefetch_related("items", "site_checklists__site")
+            .order_by("name", "-version")
+        )
+    elif selected_site == "all":
+        templates = list(
+            ChecklistTemplate.objects.prefetch_related("items", "site_checklists__site")
+            .order_by("name", "-version")
+        )
+
     return render(request, "checklist/manage_checklists.html", {
         "form": form,
         "templates": templates,
+        "filter_sites": filter_sites,
+        "selected_site": selected_site,
+        "selected_site_obj": selected_site_obj,
+        "total_templates_count": ChecklistTemplate.objects.count(),
     })
+
+
+def _manage_checklists_url(site_filter=""):
+    base = reverse("manage-checklists")
+    return f"{base}?site={site_filter}" if site_filter else base
+
+
+def _edit_checklist_url(template_id, site_filter=""):
+    base = reverse("edit-checklist-template", kwargs={"template_id": template_id})
+    return f"{base}?site={site_filter}" if site_filter else base
+
+
+@login_required
+@user_passes_test(is_admin)
+def edit_checklist_template(request, template_id):
+    template = get_object_or_404(
+        ChecklistTemplate.objects.prefetch_related("items", "site_checklists__site"),
+        pk=template_id,
+    )
+    selected_site = (request.GET.get("site") or request.POST.get("site") or "").strip()
+    items = list(template.items.order_by("position", "checkpoint_no"))
+    site_checklists = list(template.site_checklists.select_related("site").order_by("site__name"))
+    answered_item_ids = set(
+        Answer.objects.filter(item__template=template).values_list("item_id", flat=True)
+    )
+    assigned_site_ids = {sc.site_id for sc in site_checklists}
+    unassigned_sites = list(
+        Site.objects.filter(active=True).exclude(pk__in=assigned_site_ids).order_by("name")
+    )
+
+    valid_answer_types = {val for val, _ in ChecklistItem.AnswerType.choices}
+    item_rows = []
+    sc_rows = []
+
+    if request.method == "POST":
+        template_form = ChecklistTemplateEditForm(request.POST, instance=template)
+        validation_errors = []
+
+        # Validate site assignment sequence / category / active updates
+        sc_updates = []
+        for sc in site_checklists:
+            pos_raw = request.POST.get(f"sc_position_{sc.id}", str(sc.position)).strip()
+            cat_raw = request.POST.get(f"sc_category_{sc.id}", sc.category).strip()[:60]
+            active_raw = request.POST.get(f"sc_active_{sc.id}") == "on"
+            try:
+                pos_val = int(pos_raw)
+                if pos_val < 0:
+                    raise ValueError
+            except ValueError:
+                validation_errors.append(f"Sequence order for site '{sc.site.name}' must be 0 or a positive whole number.")
+                pos_val = pos_raw
+            sc_rows.append({
+                "sc": sc,
+                "position": pos_val,
+                "category": cat_raw,
+                "active": active_raw,
+                "is_selected_site": str(sc.site_id) == selected_site,
+            })
+            if isinstance(pos_val, int):
+                sc_updates.append((sc, pos_val, cat_raw, active_raw))
+
+        # Optional quick-assign to a new site
+        add_site_id = request.POST.get("add_site_id", "").strip()
+        add_site_pos_raw = request.POST.get("add_site_position", "0").strip() or "0"
+        add_site_cat = request.POST.get("add_site_category", "").strip()[:60]
+        add_site_obj = None
+        add_site_pos = 0
+        if add_site_id:
+            try:
+                add_site_obj = Site.objects.get(pk=int(add_site_id))
+                add_site_pos = int(add_site_pos_raw)
+                if add_site_pos < 0:
+                    raise ValueError
+            except (ValueError, Site.DoesNotExist):
+                validation_errors.append("Select a valid site and non-negative sequence order when adding a site assignment.")
+
+        # Validate checkpoint rows
+        item_updates = []
+        seen_cps = {}
+        for item in items:
+            pos_raw = request.POST.get(f"item_position_{item.id}", str(item.position)).strip()
+            cp_raw = request.POST.get(f"item_checkpoint_no_{item.id}", str(item.checkpoint_no)).strip()
+            section = request.POST.get(f"item_section_{item.id}", "").strip()[:160]
+            description = request.POST.get(f"item_description_{item.id}", "").strip()
+            standard = request.POST.get(f"item_standard_{item.id}", "").strip()
+            method = request.POST.get(f"item_method_{item.id}", "").strip()[:120]
+            frequency = request.POST.get(f"item_frequency_{item.id}", "").strip()[:80]
+            answer_type = request.POST.get(f"item_answer_type_{item.id}", item.answer_type).strip()
+            choices = request.POST.get(f"item_choices_{item.id}", "").strip()[:500]
+            unit = request.POST.get(f"item_unit_{item.id}", "").strip()[:40]
+            required = request.POST.get(f"item_required_{item.id}") == "on"
+
+            try:
+                pos_val = int(pos_raw)
+                if pos_val < 0:
+                    raise ValueError
+            except ValueError:
+                validation_errors.append(f"Row order for checkpoint #{item.checkpoint_no} must be 0 or a positive whole number.")
+                pos_val = pos_raw
+
+            try:
+                cp_val = int(cp_raw)
+                if cp_val < 1:
+                    raise ValueError
+            except ValueError:
+                validation_errors.append(f"Checkpoint number '{cp_raw}' must be a positive integer (1 or higher).")
+                cp_val = cp_raw
+            else:
+                if cp_val in seen_cps:
+                    validation_errors.append(f"Checkpoint number #{cp_val} is duplicated. Each checkpoint must have a unique number.")
+                seen_cps[cp_val] = item.id
+
+            if not description:
+                validation_errors.append(f"Description for checkpoint #{cp_raw or item.checkpoint_no} cannot be empty.")
+
+            if answer_type not in valid_answer_types:
+                validation_errors.append(f"Invalid input type for checkpoint #{cp_raw}.")
+
+            if answer_type == ChecklistItem.AnswerType.CHOICES:
+                parsed_choices = [c.strip() for c in choices.split(",") if c.strip()]
+                if not parsed_choices:
+                    validation_errors.append(f"Checkpoint #{cp_raw} uses Dropdown choices and needs at least one comma-separated option.")
+                else:
+                    choices = ",".join(parsed_choices)
+
+            item_rows.append({
+                "item": item,
+                "has_answers": item.id in answered_item_ids,
+                "position": pos_val,
+                "checkpoint_no": cp_val,
+                "section": section,
+                "description": description,
+                "standard": standard,
+                "method": method,
+                "frequency": frequency,
+                "answer_type": answer_type,
+                "choices": choices,
+                "unit": unit,
+                "required": required,
+            })
+
+            if isinstance(pos_val, int) and isinstance(cp_val, int):
+                item_updates.append({
+                    "obj": item,
+                    "position": pos_val,
+                    "checkpoint_no": cp_val,
+                    "section": section,
+                    "description": description,
+                    "standard": standard,
+                    "method": method,
+                    "frequency": frequency,
+                    "answer_type": answer_type,
+                    "choices": choices if answer_type == ChecklistItem.AnswerType.CHOICES else "",
+                    "unit": unit,
+                    "required": required,
+                })
+
+        if template_form.is_valid() and not validation_errors:
+            with transaction.atomic():
+                template_form.save()
+                for sc, pos_val, cat_raw, active_raw in sc_updates:
+                    sc.position = pos_val
+                    sc.category = cat_raw
+                    sc.active = active_raw
+                    sc.save(update_fields=["position", "category", "active"])
+
+                if add_site_obj is not None:
+                    SiteChecklist.objects.get_or_create(
+                        site=add_site_obj,
+                        template=template,
+                        defaults={"position": add_site_pos, "category": add_site_cat, "active": True},
+                    )
+
+                if item_updates:
+                    changed_cps = [u for u in item_updates if u["obj"].checkpoint_no != u["checkpoint_no"]]
+                    if changed_cps:
+                        max_existing = max((it.checkpoint_no for it in items), default=0)
+                        max_new = max((u["checkpoint_no"] for u in item_updates), default=0)
+                        temp_base = max(max_existing, max_new) + 10000
+                        for idx, u in enumerate(changed_cps, start=1):
+                            u["obj"].checkpoint_no = temp_base + idx
+                        ChecklistItem.objects.bulk_update([u["obj"] for u in changed_cps], ["checkpoint_no"])
+
+                    updated_objs = []
+                    for u in item_updates:
+                        obj = u["obj"]
+                        obj.position = u["position"]
+                        obj.checkpoint_no = u["checkpoint_no"]
+                        obj.section = u["section"]
+                        obj.description = u["description"]
+                        obj.standard = u["standard"]
+                        obj.method = u["method"]
+                        obj.frequency = u["frequency"]
+                        obj.answer_type = u["answer_type"]
+                        obj.choices = u["choices"]
+                        obj.unit = u["unit"]
+                        obj.required = u["required"]
+                        updated_objs.append(obj)
+                    ChecklistItem.objects.bulk_update(
+                        updated_objs,
+                        [
+                            "position",
+                            "checkpoint_no",
+                            "section",
+                            "description",
+                            "standard",
+                            "method",
+                            "frequency",
+                            "answer_type",
+                            "choices",
+                            "unit",
+                            "required",
+                        ],
+                    )
+            messages.success(request, f"Saved changes to '{template.name}'.")
+            return redirect(_edit_checklist_url(template.pk, selected_site))
+
+        for err in validation_errors:
+            messages.error(request, err)
+        for field_errors in template_form.errors.values():
+            for err in field_errors:
+                messages.error(request, err)
+    else:
+        template_form = ChecklistTemplateEditForm(instance=template)
+        for sc in site_checklists:
+            sc_rows.append({
+                "sc": sc,
+                "position": sc.position,
+                "category": sc.category,
+                "active": sc.active,
+                "is_selected_site": str(sc.site_id) == selected_site,
+            })
+        for item in items:
+            item_rows.append({
+                "item": item,
+                "has_answers": item.id in answered_item_ids,
+                "position": item.position,
+                "checkpoint_no": item.checkpoint_no,
+                "section": item.section,
+                "description": item.description,
+                "standard": item.standard,
+                "method": item.method,
+                "frequency": item.frequency,
+                "answer_type": item.answer_type,
+                "choices": item.choices,
+                "unit": item.unit,
+                "required": item.required,
+            })
+
+    # Keep the currently filtered site at the top of Site Order rows when present
+    sc_rows.sort(key=lambda r: (not r["is_selected_site"], r["sc"].site.name.lower()))
+
+    next_cp = (max((it.checkpoint_no for it in items), default=0)) + 1
+    next_pos = (max((it.position for it in items), default=0)) + 1
+    add_item_form = ChecklistItemCreateForm(
+        template=template,
+        initial={"checkpoint_no": next_cp, "position": next_pos, "frequency": "Daily", "required": True},
+    )
+
+    return render(request, "checklist/edit_checklist.html", {
+        "template": template,
+        "template_form": template_form,
+        "sc_rows": sc_rows,
+        "item_rows": item_rows,
+        "add_item_form": add_item_form,
+        "unassigned_sites": unassigned_sites,
+        "selected_site": selected_site,
+        "category_choices": CATEGORY_CHOICES,
+        "answer_type_choices": ChecklistItem.AnswerType.choices,
+    })
+
+
+@login_required
+@user_passes_test(is_admin)
+def add_checklist_item(request, template_id):
+    if request.method != "POST":
+        return HttpResponseForbidden("Action must be submitted via POST.")
+    template = get_object_or_404(ChecklistTemplate, pk=template_id)
+    selected_site = request.POST.get("site", "").strip()
+    form = ChecklistItemCreateForm(request.POST, template=template)
+    if form.is_valid():
+        item = form.save(commit=False)
+        item.template = template
+        if item.answer_type != ChecklistItem.AnswerType.CHOICES:
+            item.choices = ""
+        else:
+            item.choices = ",".join(c.strip() for c in item.choices.split(",") if c.strip())
+        item.save()
+        messages.success(request, f"Added checkpoint #{item.checkpoint_no} to '{template.name}'.")
+    else:
+        for field_errors in form.errors.values():
+            for err in field_errors:
+                messages.error(request, err)
+    return redirect(_edit_checklist_url(template.pk, selected_site))
+
+
+@login_required
+@user_passes_test(is_admin)
+def delete_checklist_item(request, template_id, item_id):
+    if request.method != "POST":
+        return HttpResponseForbidden("Action must be submitted via POST.")
+    template = get_object_or_404(ChecklistTemplate, pk=template_id)
+    item = get_object_or_404(ChecklistItem, pk=item_id, template=template)
+    selected_site = request.POST.get("site", "").strip()
+    if Answer.objects.filter(item=item).exists():
+        messages.error(request, f"Checkpoint #{item.checkpoint_no} has existing submissions and cannot be deleted.")
+    else:
+        cp = item.checkpoint_no
+        item.delete()
+        messages.success(request, f"Removed checkpoint #{cp} from '{template.name}'.")
+    return redirect(_edit_checklist_url(template.pk, selected_site))
 
 
 @login_required
@@ -1025,6 +1422,7 @@ def delete_checklist_template(request, template_id):
     if request.method != "POST":
         return HttpResponseForbidden("Action must be submitted via POST.")
     template = get_object_or_404(ChecklistTemplate, pk=template_id)
+    selected_site = (request.POST.get("site") or request.GET.get("site") or "").strip()
     if template.submissions.exists():
         template.active = False
         template.save(update_fields=["active"])
@@ -1032,7 +1430,7 @@ def delete_checklist_template(request, template_id):
     else:
         template.delete()
         messages.success(request, f"Checklist '{template.name}' deleted.")
-    return redirect("manage-checklists")
+    return redirect(_manage_checklists_url(selected_site))
 
 
 @login_required
@@ -1043,6 +1441,7 @@ def preview_checklist_template(request, template_id):
         ChecklistTemplate.objects.prefetch_related("items", "site_checklists__site"),
         pk=template_id
     )
+    selected_site = request.GET.get("site", "").strip()
     items = list(template.items.order_by("position", "checkpoint_no"))
 
     sections_map = OrderedDict()
@@ -1066,4 +1465,5 @@ def preview_checklist_template(request, template_id):
         "num_text": num_text,
         "num_choices": num_choices,
         "assigned_sites": template.site_checklists.all(),
+        "selected_site": selected_site,
     })

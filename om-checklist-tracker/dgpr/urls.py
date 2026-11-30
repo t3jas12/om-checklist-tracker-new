@@ -13,4 +13,6 @@ urlpatterns = [
     path("setup/inverter/<int:inverter_id>/delete/", views.delete_inverter, name="delete-inverter"),
     path("import/", views.import_excel, name="import-excel"),
     path("export/xlsx/", views.export_xlsx, name="export-xlsx"),
+    path("permissions/grant/", views.grant_permission, name="grant-permission"),
+    path("permissions/<int:permission_id>/revoke/", views.revoke_permission, name="revoke-permission"),
 ]

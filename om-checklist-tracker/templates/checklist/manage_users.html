@@ -1,1 +1,93 @@
-{% extends 'base.html' %}{% block title %}Users · O&amp;M{% endblock %}{% block content %}<div class="page-heading"><div><div class="eyebrow">ADMINISTRATION</div><h1>Operations users</h1><p>Create accounts, edit profiles, and assign one active user to each site.</p></div></div><div class="admin-tabs"><a class="admin-tab active" href="{% url 'manage-users' %}">Users</a><a class="admin-tab" href="{% url 'manage-sites' %}">Sites</a><a class="admin-tab" href="{% url 'manage-checklists' %}">Checklists</a></div><div class="split-layout"><section class="panel"><div class="panel-head"><div><h2>Manage accounts</h2><p>{{ users|length }} user accounts</p></div></div><div class="table-wrap"><table><thead><tr><th>User</th><th>Assigned site</th><th>Status</th><th>Actions</th></tr></thead><tbody>{% for user in users %}<tr><td><strong>{{ user.get_full_name|default:user.username }}</strong><small>{{ user.username }}{% if user.email %} · {{ user.email }}{% endif %}</small></td><td>{% if user.site_assignment %}{{ user.site_assignment.site.name }}{% else %}<span class="muted">Not assigned</span>{% endif %}</td><td>{% if user.is_active %}<span class="badge success">Active</span>{% else %}<span class="badge pending">Disabled</span>{% endif %}</td><td><a class="table-action" href="{% url 'edit-user' user.id %}">Edit</a></td></tr>{% empty %}<tr><td colspan="4" class="empty">No operations users created.</td></tr>{% endfor %}</tbody></table></div></section><section class="panel create-panel"><h2>Create account</h2><p>Assign a unique site to the new user.</p><form method="post">{% csrf_token %}{% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.help_text %}<small class="help-text">{{ field.help_text|safe }}</small>{% endif %}{% for error in field.errors %}<small class="field-error">{{ error }}</small>{% endfor %}{% endfor %}<button class="button primary full">Create user</button></form></section></div>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Users · O&amp;M{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">ADMINISTRATION</div>
+    <h1>Operations users</h1>
+    <p>Create accounts, edit profiles, and assign one active user to each site.</p>
+  </div>
+</div>
+
+<div class="admin-tabs">
+  <a class="admin-tab active" href="{% url 'manage-users' %}">Users</a>
+  <a class="admin-tab" href="{% url 'manage-sites' %}">Sites</a>
+  <a class="admin-tab" href="{% url 'manage-checklists' %}">Checklists</a>
+  <a class="admin-tab" href="{% url 'admin-settings' %}">Settings</a>
+</div>
+
+<div class="split-layout">
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>Manage accounts</h2>
+        <p>{{ users|length }} user accounts</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>User</th>
+            <th>Assigned site</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for user in users %}
+            <tr>
+              <td>
+                <strong>{{ user.get_full_name|default:user.username }}</strong>
+                <small>{{ user.username }}{% if user.email %} · {{ user.email }}{% endif %}</small>
+              </td>
+              <td>
+                {% if user.site_assignment %}
+                  {{ user.site_assignment.site.name }}
+                {% else %}
+                  <span class="muted">Not assigned</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if user.is_active %}
+                  <span class="badge success">Active</span>
+                {% else %}
+                  <span class="badge pending">Disabled</span>
+                {% endif %}
+              </td>
+              <td>
+                <div style="display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap;">
+                  <a class="table-action" href="{% url 'edit-user' user.id %}">Edit</a>
+                  <form method="post" action="{% url 'delete-user' user.id %}" onsubmit="return confirm('Delete user {{ user.username|escapejs }}? This cannot be undone.');" style="display:inline;margin:0;">
+                    {% csrf_token %}
+                    <button type="submit" class="link-button danger-link" style="font-size:11px;">Delete</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="4" class="empty">No operations users created.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel create-panel">
+    <h2>Create account</h2>
+    <p>Assign a unique site to the new user.</p>
+    <form method="post">
+      {% csrf_token %}
+      {% for field in form %}
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        {% if field.help_text %}<small class="help-text">{{ field.help_text|safe }}</small>{% endif %}
+        {% for error in field.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+      {% endfor %}
+      <button class="button primary full">Create user</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

@@ -1153,6 +1153,280 @@ class ChecklistGroupingTests(TestCase):
                 self.assertNotIn(excluded, sheet_text)
 
 
+class ChecklistSiteFilterAndEditTests(TestCase):
+    def setUp(self):
+        self.site_a = Site.objects.create(name="Alpha Solar")
+        self.site_b = Site.objects.create(name="Beta Solar")
+        self.admin = User.objects.create_superuser(username="admin_edit", password="strong-admin-password")
+        self.operator = User.objects.create_user(username="op_edit", password="secure-test-password")
+        UserSite.objects.create(user=self.operator, site=self.site_a)
+
+        self.tmpl_a = ChecklistTemplate.objects.create(name="Alpha Trafo", version=1)
+        self.cp1 = ChecklistItem.objects.create(
+            template=self.tmpl_a,
+            section="Main",
+            checkpoint_no=1,
+            description="Oil temperature",
+            standard="Below 80 C",
+            answer_type="number",
+            unit="°C",
+            position=1,
+        )
+        self.cp2 = ChecklistItem.objects.create(
+            template=self.tmpl_a,
+            section="Main",
+            checkpoint_no=2,
+            description="Breather check",
+            standard="Blue",
+            answer_type="boolean",
+            position=2,
+        )
+        self.sc_a = SiteChecklist.objects.create(site=self.site_a, template=self.tmpl_a, position=1)
+
+        self.tmpl_b = ChecklistTemplate.objects.create(name="Beta Inverter", version=1)
+        ChecklistItem.objects.create(
+            template=self.tmpl_b,
+            section="Inverter",
+            checkpoint_no=1,
+            description="DC Switch",
+            answer_type="boolean",
+            position=1,
+        )
+        self.sc_b = SiteChecklist.objects.create(site=self.site_b, template=self.tmpl_b, position=1)
+
+        self.tmpl_unassigned = ChecklistTemplate.objects.create(name="Unassigned Check", version=1)
+
+    def test_manage_checklists_requires_site_selection_and_filters_by_site(self):
+        self.client.force_login(self.admin)
+
+        # Default load: no checklists displayed until a site is selected
+        resp_default = self.client.get("/manage/checklists/")
+        self.assertEqual(resp_default.status_code, 200)
+        self.assertContains(resp_default, "Select a site to view its checklists")
+        self.assertNotContains(resp_default, "Alpha Trafo")
+        self.assertNotContains(resp_default, "Beta Inverter")
+
+        # Selecting Alpha Solar shows only Alpha Trafo and Edit link
+        resp_a = self.client.get(f"/manage/checklists/?site={self.site_a.pk}")
+        self.assertEqual(resp_a.status_code, 200)
+        self.assertContains(resp_a, "Alpha Trafo")
+        self.assertContains(resp_a, f"/manage/checklists/{self.tmpl_a.pk}/edit/?site={self.site_a.pk}")
+        self.assertNotContains(resp_a, "Beta Inverter")
+        self.assertNotContains(resp_a, "Unassigned Check")
+
+        # Selecting Unassigned shows only unassigned templates
+        resp_unassigned = self.client.get("/manage/checklists/?site=unassigned")
+        self.assertEqual(resp_unassigned.status_code, 200)
+        self.assertContains(resp_unassigned, "Unassigned Check")
+        self.assertNotContains(resp_unassigned, "Alpha Trafo")
+
+        # Invalid site query param does not crash
+        resp_invalid = self.client.get("/manage/checklists/?site=invalid")
+        self.assertEqual(resp_invalid.status_code, 200)
+        self.assertContains(resp_invalid, "Select a site to view its checklists")
+
+    def test_admin_can_edit_checklist_name_site_order_and_swap_checkpoint_order(self):
+        self.client.force_login(self.admin)
+
+        get_resp = self.client.get(f"/manage/checklists/{self.tmpl_a.pk}/edit/?site={self.site_a.pk}")
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertContains(get_resp, "Edit Alpha Trafo")
+
+        post_data = {
+            "site": str(self.site_a.pk),
+            "name": "Alpha Trafo Updated",
+            "category": "Transformers",
+            "document_number": "DOC-99",
+            "company": "Talf Energy",
+            "equipment_name": "Transformer 1",
+            "active": "on",
+            f"sc_position_{self.sc_a.pk}": "3",
+            f"sc_category_{self.sc_a.pk}": "Transformers",
+            f"sc_active_{self.sc_a.pk}": "on",
+            # Swap order and checkpoint numbers between cp1 and cp2, and convert cp2 to choices
+            f"item_position_{self.cp1.pk}": "2",
+            f"item_checkpoint_no_{self.cp1.pk}": "2",
+            f"item_section_{self.cp1.pk}": "Thermal",
+            f"item_description_{self.cp1.pk}": "Winding oil temperature",
+            f"item_standard_{self.cp1.pk}": "Below 75 C",
+            f"item_method_{self.cp1.pk}": "IR Gun",
+            f"item_frequency_{self.cp1.pk}": "Daily",
+            f"item_answer_type_{self.cp1.pk}": "number",
+            f"item_choices_{self.cp1.pk}": "",
+            f"item_unit_{self.cp1.pk}": "°C",
+            f"item_required_{self.cp1.pk}": "on",
+            f"item_position_{self.cp2.pk}": "1",
+            f"item_checkpoint_no_{self.cp2.pk}": "1",
+            f"item_section_{self.cp2.pk}": "Visual",
+            f"item_description_{self.cp2.pk}": "Silica gel breather",
+            f"item_standard_{self.cp2.pk}": "Blue",
+            f"item_method_{self.cp2.pk}": "Visual",
+            f"item_frequency_{self.cp2.pk}": "Daily",
+            f"item_answer_type_{self.cp2.pk}": "choices",
+            f"item_choices_{self.cp2.pk}": "Blue, Pink, Replaced",
+            f"item_unit_{self.cp2.pk}": "",
+            f"item_required_{self.cp2.pk}": "on",
+        }
+        post_resp = self.client.post(f"/manage/checklists/{self.tmpl_a.pk}/edit/?site={self.site_a.pk}", post_data)
+        self.assertRedirects(post_resp, f"/manage/checklists/{self.tmpl_a.pk}/edit/?site={self.site_a.pk}")
+
+        self.tmpl_a.refresh_from_db()
+        self.sc_a.refresh_from_db()
+        self.cp1.refresh_from_db()
+        self.cp2.refresh_from_db()
+
+        self.assertEqual(self.tmpl_a.name, "Alpha Trafo Updated")
+        self.assertEqual(self.tmpl_a.document_number, "DOC-99")
+        self.assertEqual(self.sc_a.position, 3)
+        self.assertEqual(self.cp1.position, 2)
+        self.assertEqual(self.cp1.checkpoint_no, 2)
+        self.assertEqual(self.cp1.description, "Winding oil temperature")
+        self.assertEqual(self.cp2.position, 1)
+        self.assertEqual(self.cp2.checkpoint_no, 1)
+        self.assertEqual(self.cp2.answer_type, "choices")
+        self.assertEqual(self.cp2.get_choices_list(), ["Blue", "Pink", "Replaced"])
+
+    def test_add_and_delete_checkpoint_item_and_protect_answered_items(self):
+        self.client.force_login(self.admin)
+
+        # Add checkpoint #3
+        add_resp = self.client.post(f"/manage/checklists/{self.tmpl_a.pk}/items/add/", {
+            "site": str(self.site_a.pk),
+            "checkpoint_no": "3",
+            "position": "3",
+            "section": "Safety",
+            "description": "Earthing bolt check",
+            "standard": "Tight",
+            "method": "Visual",
+            "frequency": "Daily",
+            "answer_type": "boolean",
+            "required": "on",
+        })
+        self.assertRedirects(add_resp, f"/manage/checklists/{self.tmpl_a.pk}/edit/?site={self.site_a.pk}")
+        cp3 = self.tmpl_a.items.get(checkpoint_no=3)
+
+        # Delete unused checkpoint #3
+        del_resp = self.client.post(f"/manage/checklists/{self.tmpl_a.pk}/items/{cp3.pk}/delete/", {
+            "site": str(self.site_a.pk),
+        })
+        self.assertRedirects(del_resp, f"/manage/checklists/{self.tmpl_a.pk}/edit/?site={self.site_a.pk}")
+        self.assertFalse(ChecklistItem.objects.filter(pk=cp3.pk).exists())
+
+        # Answered checkpoint cannot be deleted
+        sub = Submission.objects.create(
+            site=self.site_a,
+            template=self.tmpl_a,
+            submitted_by=self.operator,
+            checklist_date=date(2026, 11, 29),
+        )
+        Answer.objects.create(submission=sub, item=self.cp1, value="65")
+        blocked_del = self.client.post(f"/manage/checklists/{self.tmpl_a.pk}/items/{self.cp1.pk}/delete/", {
+            "site": str(self.site_a.pk),
+        })
+        self.assertRedirects(blocked_del, f"/manage/checklists/{self.tmpl_a.pk}/edit/?site={self.site_a.pk}")
+        self.assertTrue(ChecklistItem.objects.filter(pk=self.cp1.pk).exists())
+
+    def test_operator_cannot_edit_checklists(self):
+        self.client.force_login(self.operator)
+        self.assertEqual(self.client.get(f"/manage/checklists/{self.tmpl_a.pk}/edit/").status_code, 302)
+        self.assertEqual(self.client.post(f"/manage/checklists/{self.tmpl_a.pk}/items/add/").status_code, 302)
+        self.assertEqual(self.client.post(f"/manage/checklists/{self.tmpl_a.pk}/items/{self.cp1.pk}/delete/").status_code, 302)
+
+
+class PreviewBackAndDeleteUserTests(TestCase):
+    def setUp(self):
+        self.site = Site.objects.create(name="Gamma Solar")
+        self.admin = User.objects.create_superuser(username="admin_u", password="strong-admin-password")
+        self.operator = User.objects.create_user(username="op_u", password="secure-test-password")
+        UserSite.objects.create(user=self.operator, site=self.site)
+        self.template = ChecklistTemplate.objects.create(name="Gamma Checklist", version=1)
+        self.cp_bool = ChecklistItem.objects.create(
+            template=self.template, checkpoint_no=1, description="Breaker OK", answer_type="boolean", position=1
+        )
+        self.cp_choice = ChecklistItem.objects.create(
+            template=self.template,
+            checkpoint_no=2,
+            description="String Status",
+            answer_type="choices",
+            choices="Operational,Non Operational,Spare",
+            position=2,
+        )
+        SiteChecklist.objects.create(site=self.site, template=self.template, position=1)
+        gs = GlobalSettings.get_solo()
+        gs.deadline = time(23, 59)
+        gs.save()
+
+    def test_preview_back_tab_restores_choices_for_editing(self):
+        self.client.force_login(self.operator)
+
+        preview = self.client.post("/checklist/", {
+            "template_id": self.template.pk,
+            f"item_{self.cp_bool.pk}": "YES",
+            f"comment_{self.cp_bool.pk}": "Initial note",
+            f"item_{self.cp_choice.pk}": "Non Operational",
+            "remarks": "First draft",
+        })
+        self.assertEqual(preview.status_code, 200)
+        self.assertTemplateUsed(preview, "checklist/checklist_preview.html")
+        self.assertContains(preview, f'/checklist/?template_id={self.template.pk}')
+        self.assertContains(preview, "Back &amp; Edit Choices")
+
+        # Navigate back to form; previous selections must be pre-filled
+        back_resp = self.client.get(f"/checklist/?template_id={self.template.pk}")
+        self.assertEqual(back_resp.status_code, 200)
+        self.assertContains(back_resp, '<option value="YES" selected>')
+        self.assertContains(back_resp, '<option value="Non Operational" selected>')
+        self.assertContains(back_resp, "Initial note")
+        self.assertContains(back_resp, "First draft")
+
+        # Redo selection and re-preview
+        preview2 = self.client.post("/checklist/", {
+            "template_id": self.template.pk,
+            f"item_{self.cp_bool.pk}": "NO",
+            f"item_{self.cp_choice.pk}": "Operational",
+            "remarks": "Corrected draft",
+        })
+        self.assertEqual(preview2.status_code, 200)
+        self.assertContains(preview2, "Operational")
+        self.assertContains(preview2, "Corrected draft")
+
+    def test_admin_can_delete_unused_user_and_protected_user_is_not_deleted(self):
+        self.client.force_login(self.admin)
+
+        # Manage users page shows Delete button
+        list_resp = self.client.get("/manage/users/")
+        self.assertEqual(list_resp.status_code, 200)
+        self.assertContains(list_resp, f"/manage/users/{self.operator.pk}/delete/")
+
+        # Edit user page also shows Delete user button
+        edit_resp = self.client.get(f"/manage/users/{self.operator.pk}/edit/")
+        self.assertEqual(edit_resp.status_code, 200)
+        self.assertContains(edit_resp, f"/manage/users/{self.operator.pk}/delete/")
+
+        # GET request to delete is rejected
+        self.assertEqual(self.client.get(f"/manage/users/{self.operator.pk}/delete/").status_code, 403)
+
+        # Deleting operator without submissions removes user and frees site
+        del_resp = self.client.post(f"/manage/users/{self.operator.pk}/delete/")
+        self.assertRedirects(del_resp, "/manage/users/")
+        self.assertFalse(User.objects.filter(pk=self.operator.pk).exists())
+        self.assertFalse(UserSite.objects.filter(site=self.site).exists())
+
+        # Create another user with a submission -> protected from deletion cleanly
+        op2 = User.objects.create_user(username="op_with_subs", password="secure-test-password")
+        UserSite.objects.create(user=op2, site=self.site)
+        Submission.objects.create(
+            site=self.site, template=self.template, submitted_by=op2, checklist_date=date(2026, 11, 30)
+        )
+        protected_resp = self.client.post(f"/manage/users/{op2.pk}/delete/")
+        self.assertRedirects(protected_resp, "/manage/users/")
+        self.assertTrue(User.objects.filter(pk=op2.pk).exists())
+
+        # Non-admin cannot delete users
+        self.client.force_login(op2)
+        self.assertEqual(self.client.post(f"/manage/users/{op2.pk}/delete/").status_code, 302)
+
+
 
 
 

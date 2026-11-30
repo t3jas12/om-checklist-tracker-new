@@ -1,12 +1,33 @@
+from datetime import datetime, timedelta
+
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
-from checklist.models import Site
+from checklist.models import GlobalSettings, Site
+
+
+def operator_assigned_site(user):
+    if not user or not user.is_authenticated:
+        return None
+    assignment = getattr(user, "site_assignment", None)
+    if assignment is None:
+        return None
+    return assignment.site
 
 
 def can_access_dgpr(user, site=None):
-    """Admin-only for now; centralized so DGPR filers can be assigned later."""
-    return bool(user and user.is_authenticated and user.is_staff)
+    """Admins always have access; operators have access when their active site has DGPR inverters."""
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_staff:
+        return True
+    op_site = operator_assigned_site(user)
+    if op_site is None or not op_site.active:
+        return False
+    if site is not None and site.pk != op_site.pk:
+        return False
+    return DgprInverter.objects.filter(site=op_site, is_active=True).exists()
 
 
 class DgprSiteSetting(models.Model):
@@ -104,11 +125,16 @@ class DgprDailyRecord(models.Model):
 
 
 class DgprInverterGeneration(models.Model):
-    """Daily generation (kWh) per inverter."""
+    """Daily generation (kWh) and cleaning count per inverter."""
 
     daily_record = models.ForeignKey(DgprDailyRecord, on_delete=models.CASCADE, related_name="inverter_generations")
     inverter = models.ForeignKey(DgprInverter, on_delete=models.CASCADE, related_name="daily_generations")
-    generation_kwh = models.FloatField(default=0.0)
+    generation_kwh = models.FloatField(null=True, blank=True, default=0.0)
+    modules_cleaned = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Number of modules cleaned for this inverter on this date",
+    )
 
     class Meta:
         ordering = ["inverter__sr_no", "inverter__name"]
@@ -118,3 +144,96 @@ class DgprInverterGeneration(models.Model):
 
     def __str__(self):
         return f"{self.daily_record} · {self.inverter.name}: {self.generation_kwh}"
+
+
+def compute_grant_active_until_date(now=None):
+    """Return the IST date whose GlobalSettings.deadline will auto-expire a newly issued grant."""
+    now = timezone.localtime(now) if now is not None else timezone.localtime()
+    if GlobalSettings.is_open(now=now):
+        return now.date()
+    return now.date() + timedelta(days=1)
+
+
+class DgprDatePermission(models.Model):
+    """Admin-granted permission allowing a site operator to fill missed DGPR dates until cutoff."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="dgpr_permissions")
+    allow_all_past = models.BooleanField(default=False)
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+    active_until_date = models.DateField(
+        help_text="Grant auto-expires at GlobalSettings.deadline on this IST date.",
+    )
+    note = models.CharField(max_length=200, blank=True)
+    granted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="granted_dgpr_permissions",
+    )
+    granted_at = models.DateTimeField(default=timezone.now)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-granted_at"]
+
+    def is_active(self, now=None):
+        if self.revoked_at is not None:
+            return False
+        now = timezone.localtime(now) if now is not None else timezone.localtime()
+        today = now.date()
+        if today < self.active_until_date:
+            return True
+        if today == self.active_until_date:
+            return GlobalSettings.is_open(now=now)
+        return False
+
+    def expires_at_display(self):
+        deadline = GlobalSettings.get_solo().deadline
+        return datetime.combine(self.active_until_date, deadline)
+
+    def covers_date(self, target_date, today=None):
+        ref_today = today or timezone.localdate()
+        if target_date > ref_today:
+            return False
+        if self.allow_all_past:
+            return True
+        if self.start_date and self.end_date:
+            return self.start_date <= target_date <= self.end_date
+        return False
+
+    def __str__(self):
+        scope = "All missed dates" if self.allow_all_past else f"{self.start_date} to {self.end_date}"
+        return f"{self.site.name} · {scope} (until {self.active_until_date})"
+
+
+def active_dgpr_permissions_for_site(site, now=None):
+    """Return all currently active (non-revoked, non-expired) grants for a site."""
+    if not site:
+        return []
+    now = timezone.localtime(now) if now is not None else timezone.localtime()
+    today = now.date()
+    candidates = DgprDatePermission.objects.filter(
+        site=site,
+        revoked_at__isnull=True,
+        active_until_date__gte=today,
+    ).select_related("granted_by")
+    return [perm for perm in candidates if perm.is_active(now=now)]
+
+
+def can_user_edit_dgpr_date(user, site, target_date, now=None):
+    """Return True if user can submit/edit DGPR entries for `(site, target_date)` at `now`."""
+    if not user or not user.is_authenticated or not site or target_date is None:
+        return False
+    if user.is_staff:
+        return True
+    if not can_access_dgpr(user, site=site):
+        return False
+    now = timezone.localtime(now) if now is not None else timezone.localtime()
+    today = now.date()
+    if target_date > today:
+        return False
+    if target_date == today and GlobalSettings.is_open(now=now):
+        return True
+    return any(perm.covers_date(target_date, today=today) for perm in active_dgpr_permissions_for_site(site, now=now))

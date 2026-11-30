@@ -5,7 +5,7 @@
   <div>
     <div class="eyebrow">ADMINISTRATION</div>
     <h1>Checklist templates</h1>
-    <p>Upload new checklists in Excel (.xlsx, .xls, .xlx, .xlsm), CSV, or PDF format and assign them to sites for daily operator entry.</p>
+    <p>Select a site to view and edit its checklists, or upload new templates in Excel (.xlsx, .xls, .xlx, .xlsm), CSV, or PDF format.</p>
   </div>
 </div>
 
@@ -13,71 +13,141 @@
   <a class="admin-tab" href="{% url 'manage-users' %}">Users</a>
   <a class="admin-tab" href="{% url 'manage-sites' %}">Sites</a>
   <a class="admin-tab active" href="{% url 'manage-checklists' %}">Checklists</a>
+  <a class="admin-tab" href="{% url 'admin-settings' %}">Settings</a>
 </div>
 
 <div class="split-layout">
   <section class="panel">
-    <div class="panel-head">
+    <div class="panel-head" style="flex-wrap: wrap; gap: 0.75rem; align-items: flex-end;">
       <div>
         <h2>Configured checklists</h2>
-        <p>{{ templates|length }} templates available</p>
+        <p>
+          {% if selected_site_obj %}
+            Showing {{ templates|length }} checklist{{ templates|length|pluralize }} assigned to <strong>{{ selected_site_obj.name }}</strong>
+          {% elif selected_site == 'unassigned' %}
+            Showing {{ templates|length }} unassigned checklist{{ templates|length|pluralize }}
+          {% elif selected_site == 'all' %}
+            Showing all {{ templates|length }} checklist{{ templates|length|pluralize }}
+          {% else %}
+            Choose a site below to view its assigned checklists ({{ total_templates_count }} total in library)
+          {% endif %}
+        </p>
       </div>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Template name</th>
-            <th>Checkpoints</th>
-            <th>Assigned sites</th>
-            <th>Status</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for template in templates %}
-          <tr>
-            <td>
-              <a href="{% url 'preview-checklist-template' template.id %}" style="color: var(--ink); text-decoration: none;">
-                <strong>{{ template.name }}</strong>
-              </a>
-              <small><span class="site-tag">{{ template.resolved_category }}</span> · Version {{ template.version }}{% if template.document_number %} · Doc: {{ template.document_number }}{% endif %}</small>
-            </td>
-            <td>
-              <span class="badge">{{ template.items.count }} checks</span>
-            </td>
-            <td>
-              {% for sc in template.site_checklists.all %}
-                <span class="site-tag">{{ sc.site.name }}</span>{% if not forloop.last %} {% endif %}
-              {% empty %}
-                <span class="muted">All sites (fallback)</span>
-              {% endfor %}
-            </td>
-            <td>
-              {% if template.active %}
-                <span class="badge success">Active</span>
-              {% else %}
-                <span class="badge pending">Inactive</span>
-              {% endif %}
-            </td>
-            <td>
-              <div style="display: flex; gap: 0.5rem; align-items: center;">
-                <a href="{% url 'preview-checklist-template' template.id %}" class="button secondary small" style="padding: 4px 10px; font-size: 11px;">Preview</a>
-                <form method="post" action="{% url 'delete-checklist-template' template.id %}" onsubmit="return confirm('Archive or remove this checklist template?');" style="display:inline; margin: 0;">
-                  {% csrf_token %}
-                  <button type="submit" class="danger-link" style="font-size: 11px;">Remove</button>
-                </form>
-              </div>
-            </td>
-          </tr>
-          {% empty %}
-          <tr>
-            <td colspan="5" class="empty">No checklist templates uploaded yet. Use the upload form to add your first checklist.</td>
-          </tr>
+      <form method="get" style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin: 0;">
+        <label for="site-filter" style="font-size: 11px; font-weight: 700; color: var(--muted);">Site:</label>
+        <select name="site" id="site-filter" onchange="this.form.submit()" style="border: 1px solid #cbd5d1; border-radius: 7px; padding: 7px 11px; min-width: 230px; font-size: 12px; background: #fff;">
+          <option value="">— Select a site to view checklists —</option>
+          {% for s in filter_sites %}
+            <option value="{{ s.id }}" {% if selected_site == s.id|stringformat:'s' %}selected{% endif %}>
+              {{ s.name }} ({{ s.assigned_count }}){% if not s.active %} · Inactive{% endif %}
+            </option>
           {% endfor %}
-        </tbody>
-      </table>
+          <option value="unassigned" {% if selected_site == 'unassigned' %}selected{% endif %}>Unassigned checklists (fallback / unlinked)</option>
+          <option value="all" {% if selected_site == 'all' %}selected{% endif %}>All checklists ({{ total_templates_count }})</option>
+        </select>
+        {% if selected_site %}
+          <a href="{% url 'manage-checklists' %}" class="button secondary" style="padding: 7px 11px; font-size: 11px;">Clear</a>
+        {% endif %}
+      </form>
     </div>
+
+    {% if not selected_site %}
+      <div style="padding: 2.5rem 1.25rem; text-align: center; background: #f8faf9; border: 1px dashed #cbd5d1; border-radius: 10px;">
+        <p style="font-size: 14px; font-weight: 700; color: var(--ink); margin: 0 0 6px;">Select a site to view its checklists</p>
+        <p style="font-size: 12px; color: var(--muted); margin: 0;">
+          Use the <strong>Site</strong> dropdown above to display only the checklists assigned to a specific solar site.
+        </p>
+      </div>
+    {% else %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              {% if selected_site_obj %}<th>Order</th>{% endif %}
+              <th>Template name</th>
+              <th>Checkpoints</th>
+              {% if not selected_site_obj %}<th>Assigned sites</th>{% endif %}
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for template in templates %}
+            <tr>
+              {% if selected_site_obj %}
+                <td>
+                  {% if template.current_site_checklist.position == 0 %}
+                    <span class="badge">Any order</span>
+                  {% else %}
+                    <strong>#{{ template.current_site_checklist.position }}</strong>
+                  {% endif %}
+                </td>
+              {% endif %}
+              <td>
+                <a href="{% url 'preview-checklist-template' template.id %}{% if selected_site %}?site={{ selected_site }}{% endif %}" style="color: var(--ink); text-decoration: none;">
+                  <strong>{{ template.name }}</strong>
+                </a>
+                <small>
+                  <span class="site-tag">
+                    {% if selected_site_obj %}
+                      {{ template.current_site_checklist.resolved_category }}
+                    {% else %}
+                      {{ template.resolved_category }}
+                    {% endif %}
+                  </span>
+                  · Version {{ template.version }}{% if template.document_number %} · Doc: {{ template.document_number }}{% endif %}
+                </small>
+              </td>
+              <td>
+                <span class="badge">{{ template.items.count }} checks</span>
+              </td>
+              {% if not selected_site_obj %}
+                <td>
+                  {% for sc in template.site_checklists.all %}
+                    <span class="site-tag">{{ sc.site.name }}</span>{% if not forloop.last %} {% endif %}
+                  {% empty %}
+                    <span class="muted">All sites (fallback)</span>
+                  {% endfor %}
+                </td>
+              {% endif %}
+              <td>
+                {% if selected_site_obj and not template.current_site_checklist.active %}
+                  <span class="badge pending">Paused on site</span>
+                {% elif template.active %}
+                  <span class="badge success">Active</span>
+                {% else %}
+                  <span class="badge pending">Inactive</span>
+                {% endif %}
+              </td>
+              <td>
+                <div style="display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap;">
+                  <a href="{% url 'preview-checklist-template' template.id %}{% if selected_site %}?site={{ selected_site }}{% endif %}" class="button secondary small" style="padding: 4px 10px; font-size: 11px;">Preview</a>
+                  <a href="{% url 'edit-checklist-template' template.id %}{% if selected_site %}?site={{ selected_site }}{% endif %}" class="button primary small" style="padding: 4px 10px; font-size: 11px;">Edit</a>
+                  <form method="post" action="{% url 'delete-checklist-template' template.id %}" onsubmit="return confirm('Archive or remove this checklist template?');" style="display:inline; margin: 0;">
+                    {% csrf_token %}
+                    <input type="hidden" name="site" value="{{ selected_site }}">
+                    <button type="submit" class="link-button danger-link" style="font-size: 11px;">Remove</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+            {% empty %}
+            <tr>
+              <td colspan="5" class="empty">
+                {% if selected_site_obj %}
+                  No checklists assigned to {{ selected_site_obj.name }} yet. Upload one on the right or assign an existing template from <a href="{% url 'edit-site' selected_site_obj.id %}">Edit {{ selected_site_obj.name }}</a>.
+                {% elif selected_site == 'unassigned' %}
+                  All checklist templates are currently assigned to at least one site.
+                {% else %}
+                  No checklist templates uploaded yet. Use the upload form to add your first checklist.
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
   </section>
 
   <section class="panel create-panel">
@@ -85,6 +155,7 @@
     <p>Upload an Excel (.xlsx) or PDF file. The system will convert it into a fillable digital checklist for operators.</p>
     <form method="post" enctype="multipart/form-data">
       {% csrf_token %}
+      <input type="hidden" name="site_filter" value="{{ selected_site }}">
       <label for="{{ form.template_name.id_for_label }}">Checklist name</label>
       {{ form.template_name }}
       {% for error in form.template_name.errors %}

@@ -1,0 +1,332 @@
+{% extends 'base.html' %}
+{% block title %}Edit: {{ template.name }} · O&amp;M{% endblock %}
+{% block content %}
+<div class="crumb">
+  <a href="{% url 'manage-checklists' %}{% if selected_site %}?site={{ selected_site }}{% endif %}">← Back to Checklists</a>
+</div>
+
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">EDIT CHECKLIST · VERSION {{ template.version }}</div>
+    <h1>Edit {{ template.name }}</h1>
+    <p>Update checklist name, metadata, site fill order, and checkpoint order or values.</p>
+  </div>
+  <div style="display: flex; gap: 0.65rem; align-items: center; flex-wrap: wrap;">
+    <a href="{% url 'preview-checklist-template' template.id %}{% if selected_site %}?site={{ selected_site }}{% endif %}" class="button secondary">Preview</a>
+    <a href="{% url 'manage-checklists' %}{% if selected_site %}?site={{ selected_site }}{% endif %}" class="button secondary">← Back to Checklists</a>
+  </div>
+</div>
+
+<div class="admin-tabs">
+  <a class="admin-tab" href="{% url 'manage-users' %}">Users</a>
+  <a class="admin-tab" href="{% url 'manage-sites' %}">Sites</a>
+  <a class="admin-tab active" href="{% url 'manage-checklists' %}{% if selected_site %}?site={{ selected_site }}{% endif %}">Checklists</a>
+  <a class="admin-tab" href="{% url 'admin-settings' %}">Settings</a>
+</div>
+
+<form method="post" id="checklist-edit-form">
+  {% csrf_token %}
+  <input type="hidden" name="site" value="{{ selected_site }}">
+
+  <div class="split-layout">
+    <!-- Checklist Name & Metadata -->
+    <section class="panel create-panel">
+      <h2>Checklist details</h2>
+      <p>Rename the checklist, change its group, or update header metadata shown in exports.</p>
+
+      <label for="{{ template_form.name.id_for_label }}">{{ template_form.name.label }}</label>
+      {{ template_form.name }}
+      {% for error in template_form.name.errors %}
+        <small class="field-error">{{ error }}</small>
+      {% endfor %}
+
+      <label for="{{ template_form.category.id_for_label }}">{{ template_form.category.label }}</label>
+      {{ template_form.category }}
+
+      <label for="{{ template_form.document_number.id_for_label }}">{{ template_form.document_number.label }}</label>
+      {{ template_form.document_number }}
+
+      <label for="{{ template_form.company.id_for_label }}">{{ template_form.company.label }}</label>
+      {{ template_form.company }}
+
+      <label for="{{ template_form.equipment_name.id_for_label }}">{{ template_form.equipment_name.label }}</label>
+      {{ template_form.equipment_name }}
+
+      <label class="checkbox-item" style="margin-top: 8px;">
+        {{ template_form.active }} <span>Checklist is active</span>
+      </label>
+    </section>
+
+    <!-- Site Sequence / Order Assignment -->
+    <section class="panel create-panel">
+      <h2>Site order &amp; assignment</h2>
+      <p>Reassign sequence order per site (<strong>0</strong> = any order; <strong>1, 2, 3…</strong> = sequential fill order).</p>
+
+      {% if sc_rows %}
+        <div style="display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1rem;">
+          {% for row in sc_rows %}
+            <div style="padding: 0.75rem; border: 1px solid {% if row.is_selected_site %}var(--green){% else %}var(--line){% endif %}; border-radius: 8px; background: {% if row.is_selected_site %}#f2faf7{% else %}#fbfcfb{% endif %};">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
+                <strong style="font-size: 13px; color: var(--ink);">
+                  {{ row.sc.site.name }}
+                  {% if row.is_selected_site %}<span class="badge success" style="margin-left: 4px;">Selected</span>{% endif %}
+                </strong>
+                <a href="{% url 'edit-site' row.sc.site.id %}" class="table-action">Manage site →</a>
+              </div>
+              <div style="display: grid; grid-template-columns: 110px 1fr auto; gap: 0.6rem; align-items: end;">
+                <div>
+                  <label style="margin: 0 0 4px; display: block;">Order</label>
+                  <input type="number" min="0" step="1" name="sc_position_{{ row.sc.id }}" value="{{ row.position }}">
+                </div>
+                <div>
+                  <label style="margin: 0 0 4px; display: block;">Group override</label>
+                  <select name="sc_category_{{ row.sc.id }}">
+                    <option value="" {% if not row.category %}selected{% endif %}>Auto ({{ template.resolved_category }})</option>
+                    {% for val, label in category_choices %}
+                      <option value="{{ val }}" {% if row.category == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <label class="checkbox-item" style="padding-bottom: 7px;">
+                  <input type="checkbox" name="sc_active_{{ row.sc.id }}" {% if row.active %}checked{% endif %}>
+                  <span>Active</span>
+                </label>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="muted" style="margin-bottom: 1rem;">Not yet assigned to any specific site.</p>
+      {% endif %}
+
+      {% if unassigned_sites %}
+        <div style="border-top: 1px solid var(--line); padding-top: 0.9rem; margin-top: 0.4rem;">
+          <strong style="font-size: 12px; color: var(--ink); display: block; margin-bottom: 6px;">Assign to another site (optional)</strong>
+          <div style="display: grid; grid-template-columns: 1fr 90px; gap: 0.5rem;">
+            <div>
+              <label style="margin: 0 0 4px; display: block;">Site</label>
+              <select name="add_site_id">
+                <option value="">— Select site —</option>
+                {% for s in unassigned_sites %}
+                  <option value="{{ s.id }}">{{ s.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <label style="margin: 0 0 4px; display: block;">Order</label>
+              <input type="number" min="0" step="1" name="add_site_position" value="0">
+            </div>
+          </div>
+          <label style="margin-top: 6px; display: block;">Group override (optional)</label>
+          <select name="add_site_category">
+            <option value="">Auto ({{ template.resolved_category }})</option>
+            {% for val, label in category_choices %}
+              <option value="{{ val }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      {% endif %}
+    </section>
+  </div>
+
+  <!-- Checkpoints & Item Order Editor -->
+  <section class="panel" style="margin-top: 0.5rem;">
+    <div class="panel-head" style="flex-wrap: wrap; gap: 0.75rem;">
+      <div>
+        <h2>Checkpoints &amp; item order ({{ item_rows|length }})</h2>
+        <p>Reassign row order, checkpoint numbers, descriptions, standards, input types, dropdown options, or units, then click <strong>Save Changes</strong>.</p>
+      </div>
+      <div style="display: flex; gap: 0.5rem; align-items: center;">
+        <button type="button" class="button secondary" id="renumber-order-btn" style="padding: 7px 12px; font-size: 11px;">Re-number Order 1..N</button>
+        <button type="submit" class="button primary">Save Changes</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table class="review-table" id="checkpoints-edit-table" style="min-width: 1020px;">
+        <thead>
+          <tr>
+            <th style="width: 105px;">Order (Pos)</th>
+            <th style="width: 70px;">CP #</th>
+            <th style="width: 150px;">Section</th>
+            <th style="min-width: 220px;">Description &amp; Standard</th>
+            <th style="width: 150px;">Method &amp; Freq</th>
+            <th style="width: 210px;">Type / Choices / Unit</th>
+            <th style="width: 50px;">Req</th>
+            <th style="width: 65px;">Remove</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in item_rows %}
+            <tr data-item-row="1">
+              <td>
+                <div style="display: flex; align-items: center; gap: 4px;">
+                  <input type="number" min="0" step="1" name="item_position_{{ row.item.id }}" value="{{ row.position }}" class="pos-input" style="width: 54px; padding: 6px; border: 1px solid #dfe7e2; border-radius: 6px; font-size: 11px;">
+                  <div style="display: flex; flex-direction: column; gap: 2px;">
+                    <button type="button" class="button secondary move-up-btn" title="Move up" style="padding: 1px 6px; font-size: 10px; line-height: 1.2;">↑</button>
+                    <button type="button" class="button secondary move-down-btn" title="Move down" style="padding: 1px 6px; font-size: 10px; line-height: 1.2;">↓</button>
+                  </div>
+                </div>
+              </td>
+              <td>
+                <input type="number" min="1" step="1" name="item_checkpoint_no_{{ row.item.id }}" value="{{ row.checkpoint_no }}" style="width: 58px; padding: 6px; border: 1px solid #dfe7e2; border-radius: 6px; font-size: 11px;">
+              </td>
+              <td>
+                <input type="text" name="item_section_{{ row.item.id }}" value="{{ row.section }}" placeholder="Section" style="width: 100%; padding: 6px 8px; border: 1px solid #dfe7e2; border-radius: 6px; font-size: 11px;">
+              </td>
+              <td>
+                <textarea name="item_description_{{ row.item.id }}" rows="2" required placeholder="Job description" style="width: 100%; padding: 6px 8px; border: 1px solid #dfe7e2; border-radius: 6px; font-size: 11px; margin-bottom: 4px; resize: vertical;">{{ row.description }}</textarea>
+                <textarea name="item_standard_{{ row.item.id }}" rows="1" placeholder="Standard / acceptance criteria" style="width: 100%; padding: 5px 8px; border: 1px solid #e7ece8; border-radius: 6px; font-size: 10px; color: var(--muted); resize: vertical;">{{ row.standard }}</textarea>
+              </td>
+              <td>
+                <input type="text" name="item_method_{{ row.item.id }}" value="{{ row.method }}" placeholder="Method / tool" style="width: 100%; padding: 6px 8px; border: 1px solid #dfe7e2; border-radius: 6px; font-size: 11px; margin-bottom: 4px;">
+                <input type="text" name="item_frequency_{{ row.item.id }}" value="{{ row.frequency }}" placeholder="Frequency (e.g. Daily)" style="width: 100%; padding: 5px 8px; border: 1px solid #e7ece8; border-radius: 6px; font-size: 10px;">
+              </td>
+              <td>
+                <select name="item_answer_type_{{ row.item.id }}" class="answer-type-select" style="width: 100%; padding: 6px 8px; border: 1px solid #dfe7e2; border-radius: 6px; font-size: 11px; margin-bottom: 4px;">
+                  {% for val, label in answer_type_choices %}
+                    <option value="{{ val }}" {% if row.answer_type == val %}selected{% endif %}>{{ label }}</option>
+                  {% endfor %}
+                </select>
+                <input type="text" name="item_choices_{{ row.item.id }}" value="{{ row.choices }}" class="choices-input" placeholder="Choices: A,B,C" style="width: 100%; padding: 5px 8px; border: 1px solid #e7ece8; border-radius: 6px; font-size: 10px; margin-bottom: 4px; {% if row.answer_type != 'choices' %}display:none;{% endif %}">
+                <input type="text" name="item_unit_{{ row.item.id }}" value="{{ row.unit }}" class="unit-input" placeholder="Unit (e.g. °C)" style="width: 100%; padding: 5px 8px; border: 1px solid #e7ece8; border-radius: 6px; font-size: 10px; {% if row.answer_type != 'number' %}display:none;{% endif %}">
+              </td>
+              <td style="text-align: center;">
+                <input type="checkbox" name="item_required_{{ row.item.id }}" {% if row.required %}checked{% endif %}>
+              </td>
+              <td>
+                {% if row.has_answers %}
+                  <span class="muted small" title="Cannot delete because operators have already submitted values for this checkpoint.">In use</span>
+                {% else %}
+                  <button type="submit" form="delete-item-{{ row.item.id }}" class="link-button danger-link" style="font-size: 11px;" onclick="return confirm('Remove checkpoint #{{ row.checkpoint_no }}?');">Delete</button>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="8" class="empty">No checkpoints in this checklist yet. Add one below.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="panel-foot" style="margin-top: 14px;">
+      <span class="muted">All edits to checklist details, site sequences, and checkpoint rows are saved together.</span>
+      <button type="submit" class="button primary">Save Changes</button>
+    </div>
+  </section>
+</form>
+
+<!-- Standalone delete forms (outside main edit form to avoid nested forms) -->
+{% for row in item_rows %}
+  {% if not row.has_answers %}
+    <form id="delete-item-{{ row.item.id }}" method="post" action="{% url 'delete-checklist-item' template.id row.item.id %}" style="display:none;">
+      {% csrf_token %}
+      <input type="hidden" name="site" value="{{ selected_site }}">
+    </form>
+  {% endif %}
+{% endfor %}
+
+<!-- Add New Checkpoint -->
+<section class="panel create-panel">
+  <h2>Add new checkpoint</h2>
+  <p>Append a new observation checkpoint directly to <strong>{{ template.name }}</strong>.</p>
+  <form method="post" action="{% url 'add-checklist-item' template.id %}">
+    {% csrf_token %}
+    <input type="hidden" name="site" value="{{ selected_site }}">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.75rem;">
+      <div>
+        <label for="{{ add_item_form.checkpoint_no.id_for_label }}">Checkpoint #</label>
+        {{ add_item_form.checkpoint_no }}
+      </div>
+      <div>
+        <label for="{{ add_item_form.position.id_for_label }}">Order (Pos)</label>
+        {{ add_item_form.position }}
+      </div>
+      <div>
+        <label for="{{ add_item_form.section.id_for_label }}">Section</label>
+        {{ add_item_form.section }}
+      </div>
+      <div>
+        <label for="{{ add_item_form.answer_type.id_for_label }}">Input type</label>
+        {{ add_item_form.answer_type }}
+      </div>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; margin-top: 4px;">
+      <div>
+        <label for="{{ add_item_form.description.id_for_label }}">Job description</label>
+        {{ add_item_form.description }}
+      </div>
+      <div>
+        <label for="{{ add_item_form.standard.id_for_label }}">Standard / acceptance criteria</label>
+        {{ add_item_form.standard }}
+      </div>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; margin-top: 4px;">
+      <div>
+        <label for="{{ add_item_form.method.id_for_label }}">Method / tool</label>
+        {{ add_item_form.method }}
+      </div>
+      <div>
+        <label for="{{ add_item_form.frequency.id_for_label }}">Frequency</label>
+        {{ add_item_form.frequency }}
+      </div>
+      <div>
+        <label for="{{ add_item_form.choices.id_for_label }}">Choices (if Dropdown)</label>
+        {{ add_item_form.choices }}
+      </div>
+      <div>
+        <label for="{{ add_item_form.unit.id_for_label }}">Unit (if Number)</label>
+        {{ add_item_form.unit }}
+      </div>
+    </div>
+    <label class="checkbox-item" style="margin-top: 6px;">
+      {{ add_item_form.required }} <span>Required daily field</span>
+    </label>
+    <button type="submit" class="button secondary" style="justify-self: start; margin-top: 6px;">+ Add Checkpoint</button>
+  </form>
+</section>
+
+<script>
+(function() {
+  const tbody = document.querySelector('#checkpoints-edit-table tbody');
+  if (!tbody) return;
+
+  function renumberPositions() {
+    const rows = [...tbody.querySelectorAll('tr[data-item-row="1"]')];
+    rows.forEach((tr, idx) => {
+      const posInput = tr.querySelector('.pos-input');
+      if (posInput) posInput.value = idx + 1;
+    });
+  }
+
+  tbody.addEventListener('click', function(e) {
+    const upBtn = e.target.closest('.move-up-btn');
+    const downBtn = e.target.closest('.move-down-btn');
+    if (!upBtn && !downBtn) return;
+    const row = e.target.closest('tr[data-item-row="1"]');
+    if (!row) return;
+    if (upBtn && row.previousElementSibling) {
+      tbody.insertBefore(row, row.previousElementSibling);
+      renumberPositions();
+    } else if (downBtn && row.nextElementSibling) {
+      tbody.insertBefore(row.nextElementSibling, row);
+      renumberPositions();
+    }
+  });
+
+  document.getElementById('renumber-order-btn')?.addEventListener('click', renumberPositions);
+
+  tbody.addEventListener('change', function(e) {
+    const sel = e.target.closest('.answer-type-select');
+    if (!sel) return;
+    const cell = sel.closest('td');
+    const choicesInput = cell.querySelector('.choices-input');
+    const unitInput = cell.querySelector('.unit-input');
+    if (choicesInput) choicesInput.style.display = sel.value === 'choices' ? '' : 'none';
+    if (unitInput) unitInput.style.display = sel.value === 'number' ? '' : 'none';
+  });
+})();
+</script>
+{% endblock %}

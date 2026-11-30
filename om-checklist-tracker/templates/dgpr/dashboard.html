@@ -10,7 +10,13 @@
   </div>
   {% if site %}
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    <span class="deadline-chip" style="padding:7px 12px;">
+      <span class="pulse" style="{% if not is_cutoff_open %}background:#b5473d;box-shadow:0 0 0 4px #fee2e2;{% endif %}"></span>
+      Cutoff <strong>{{ deadline|time:'H:i' }} IST</strong>
+    </span>
+    {% if is_dgpr_admin %}
     <a class="button secondary" href="{% url 'dgpr:setup' %}?site={{ site.id }}&month={{ month_str }}">Configure Inverters &amp; Import</a>
+    {% endif %}
     <a class="button primary" href="{% url 'dgpr:export-xlsx' %}?site={{ site.id }}&month={{ month_str }}">Export Monthly DGPR Excel <span>↓</span></a>
   </div>
   {% endif %}
@@ -19,6 +25,7 @@
 {% if site %}
 <form method="get" class="panel" style="padding:14px 18px;display:flex;gap:14px;align-items:end;flex-wrap:wrap;">
   <input type="hidden" name="tab" value="{{ tab }}">
+  {% if is_dgpr_admin %}
   <div>
     <label style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px;">Site</label>
     <select name="site" onchange="this.form.submit()" style="border:1px solid #dfe7e2;border-radius:7px;padding:8px 11px;min-width:240px;">
@@ -27,6 +34,13 @@
       {% endfor %}
     </select>
   </div>
+  {% else %}
+  <input type="hidden" name="site" value="{{ site.id }}">
+  <div>
+    <label style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px;">Assigned Site</label>
+    <div style="padding:8px 12px;border:1px solid #dfe7e2;border-radius:7px;background:#f8faf9;font-weight:700;font-size:12px;">{{ site.name }}</div>
+  </div>
+  {% endif %}
   <div>
     <label style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px;">Month</label>
     <input type="month" name="month" value="{{ month_str }}" onchange="this.form.submit()" style="border:1px solid #dfe7e2;border-radius:7px;padding:7px 11px;">
@@ -45,78 +59,195 @@
   <a class="admin-tab {% if tab == 'loss_avg' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=loss_avg">Gen Loss Vs Average</a>
   <a class="admin-tab {% if tab == 'loss_top' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=loss_top">Gen. Loss Vs Top Inv</a>
   <a class="admin-tab {% if tab == 'daily_cuf' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=daily_cuf">Daily CUF</a>
+  <a class="admin-tab {% if tab == 'cleaning' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=cleaning">Cleaning Register</a>
   <a class="admin-tab {% if tab == 'summary' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=summary">Summary</a>
+  {% if is_dgpr_admin %}
   <a class="admin-tab {% if tab == 'settings' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=settings">Settings</a>
+  {% endif %}
 </nav>
 
 {% if tab == 'filing' %}
 <section class="panel" style="padding:14px 18px;">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
-    <strong style="font-size:12px;">Click a day in {{ month_name }} to file or edit readings:</strong>
-    <span style="font-size:11px;color:var(--muted);">Green = Filed · Border = Selected ({{ selected_date|date:"d M Y" }})</span>
+    <strong style="font-size:12px;">Click a day in {{ month_name }} to {% if is_dgpr_admin %}file or edit{% else %}view or file{% endif %} readings:</strong>
+    <span style="font-size:11px;color:var(--muted);">
+      Green = Filed · {% if not is_dgpr_admin %}Amber = Open/Unlocked · {% endif %}Border = Selected ({{ selected_date|date:"d M Y" }})
+    </span>
   </div>
   <div style="display:flex;gap:5px;flex-wrap:wrap;">
     {% for tile in day_tiles %}
     <a href="?site={{ site.id }}&month={{ month_str }}&tab=filing&date={{ tile.date|date:'Y-m-d' }}"
-       style="width:30px;height:28px;display:grid;place-items:center;border-radius:6px;font-size:11px;font-weight:700;text-decoration:none;border:{% if tile.is_selected %}2px solid #123b32{% else %}1px solid #dce5e0{% endif %};background:{% if tile.is_logged %}#e3f3ed{% else %}#f8faf9{% endif %};color:{% if tile.is_logged %}#08785e{% else %}#71817b{% endif %};">
+       title="{% if tile.is_logged %}Filed{% elif tile.is_editable %}Open for filing{% else %}Locked{% endif %}"
+       style="width:30px;height:28px;display:grid;place-items:center;border-radius:6px;font-size:11px;font-weight:700;text-decoration:none;border:{% if tile.is_selected %}2px solid #123b32{% elif not is_dgpr_admin and tile.is_editable %}1.5px solid #d97706{% else %}1px solid #dce5e0{% endif %};background:{% if tile.is_logged %}#e3f3ed{% elif not is_dgpr_admin and tile.is_editable %}#fffbeb{% else %}#f8faf9{% endif %};color:{% if tile.is_logged %}#08785e{% elif not is_dgpr_admin and tile.is_editable %}#b45309{% else %}#71817b{% endif %};">
       {{ tile.day }}
     </a>
     {% endfor %}
   </div>
+  {% if not is_dgpr_admin and active_permissions %}
+  <div style="margin-top:10px;padding:8px 12px;background:#fffbeb;border:1px solid #fde68a;border-radius:7px;font-size:11px;color:#92400e;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+    <strong>Unlocked missed dates:</strong>
+    {% for perm in active_permissions %}
+      {% if perm.allow_all_past %}
+        <span class="badge" style="background:#fef3c7;color:#92400e;">All past dates unlocked (until {{ perm.active_until_date|date:"d M" }} {{ deadline|time:"H:i" }} IST)</span>
+      {% else %}
+        <a href="?site={{ site.id }}&month={{ perm.start_date|date:'Y-m' }}&tab=filing&date={{ perm.start_date|date:'Y-m-d' }}" class="badge" style="background:#fef3c7;color:#92400e;text-decoration:underline;">
+          {% if perm.start_date == perm.end_date %}{{ perm.start_date|date:"d M Y" }}{% else %}{{ perm.start_date|date:"d M" }}–{{ perm.end_date|date:"d M Y" }}{% endif %}
+          (until {{ perm.active_until_date|date:"d M" }} {{ deadline|time:"H:i" }} IST)
+        </a>
+      {% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
 </section>
 
 <div class="split-layout">
-  <section class="panel">
-    <div class="panel-head">
-      <div><h2>Filed Days Summary ({{ month_name }})</h2><p>PR, Plant Total, and Net Billed Difference are automatically derived from your inputs</p></div>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th>Date</th><th>Total Inverter Gen (kWh)</th><th>Irradiation (kWh/m²)</th><th>Net Billed (kWh)</th><th>Net vs Inv Diff</th><th>Net Plant PR</th><th></th></tr>
-        </thead>
-        <tbody>
-          {% for d in report.logged_dates %}
-          {% with row=report.daily|get_item:d %}
-          <tr {% if d == selected_date %}style="background:#f2faf7;"{% endif %}>
-            <td><strong>{{ d|date:"d M Y" }}</strong></td>
-            <td>{{ row.plant_total|floatformat:1 }}</td>
-            <td>{{ row.irradiation|floatformat:3 }}</td>
-            <td><strong>{{ row.net_billed|floatformat:1 }}</strong></td>
-            <td>{{ row.net_diff|as_pct }}</td>
-            <td>{{ row.net_pr|as_pct }}</td>
-            <td><a class="text-link" href="?site={{ site.id }}&month={{ month_str }}&tab=filing&date={{ d|date:'Y-m-d' }}">Edit</a></td>
-          </tr>
-          {% endwith %}
-          {% empty %}
-          <tr><td colspan="7" class="empty">No days filed for {{ month_name }} yet. {% if not report.inverters %}First configure inverters in <a href="{% url 'dgpr:setup' %}?site={{ site.id }}&month={{ month_str }}">Inverter Setup &amp; Import</a>.{% endif %}</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
+  <div>
+    <section class="panel">
+      <div class="panel-head">
+        <div><h2>Filed Days Summary ({{ month_name }})</h2><p>PR, Plant Total, and Net Billed Difference are automatically derived from your inputs</p></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Date</th><th>Total Inverter Gen (kWh)</th><th>Irradiation (kWh/m²)</th><th>Net Billed (kWh)</th><th>Net vs Inv Diff</th><th>Net Plant PR</th><th></th></tr>
+          </thead>
+          <tbody>
+            {% for d in report.logged_dates %}
+            {% with row=report.daily|get_item:d %}
+            <tr {% if d == selected_date %}style="background:#f2faf7;"{% endif %}>
+              <td><strong>{{ d|date:"d M Y" }}</strong></td>
+              <td>{% if row.plant_total is not None %}{{ row.plant_total|floatformat:1 }}{% else %}—{% endif %}</td>
+              <td>{% if row.irradiation is not None %}{{ row.irradiation|floatformat:3 }}{% else %}—{% endif %}</td>
+              <td><strong>{% if row.net_billed is not None %}{{ row.net_billed|floatformat:1 }}{% else %}—{% endif %}</strong></td>
+              <td>{{ row.net_diff|as_pct }}</td>
+              <td>{{ row.net_pr|as_pct }}</td>
+              <td><a class="text-link" href="?site={{ site.id }}&month={{ month_str }}&tab=filing&date={{ d|date:'Y-m-d' }}">{% if is_dgpr_admin %}Edit{% else %}Open{% endif %}</a></td>
+            </tr>
+            {% endwith %}
+            {% empty %}
+            <tr><td colspan="7" class="empty">No days filed for {{ month_name }} yet. {% if is_dgpr_admin and not report.inverters %}First configure inverters in <a href="{% url 'dgpr:setup' %}?site={{ site.id }}&month={{ month_str }}">Inverter Setup &amp; Import</a>.{% endif %}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    {% if is_dgpr_admin %}
+    <section class="panel create-panel">
+      <h2>Missed-Date Filing Permissions (Admin)</h2>
+      <p>Allow <strong>{{ site.name }}</strong>'s operator to fill missed past date(s). Grants auto-expire after the daily cutoff (<strong>{{ deadline|time:'H:i' }} IST</strong>).</p>
+      <form method="post" action="{% url 'dgpr:grant-permission' %}">
+        {% csrf_token %}
+        <input type="hidden" name="site" value="{{ site.id }}">
+        <input type="hidden" name="month" value="{{ month_str }}">
+        <input type="hidden" name="selected_date" value="{{ selected_date|date:'Y-m-d' }}">
+        <label class="checkbox-item">{{ permission_form.allow_all_past }} <span>{{ permission_form.allow_all_past.label }}</span></label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div>
+            <label>Missed date (from)</label>
+            {{ permission_form.start_date }}
+          </div>
+          <div>
+            <label>To date (optional)</label>
+            {{ permission_form.end_date }}
+          </div>
+        </div>
+        <label>Reason / note (optional)</label>
+        {{ permission_form.note }}
+        <button class="button secondary full" type="submit">Grant Missed-Date Access</button>
+      </form>
+
+      {% if active_permissions %}
+      <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px;">
+        <strong style="font-size:11px;color:var(--ink);display:block;margin-bottom:6px;">Active Grants for {{ site.name }}</strong>
+        {% for perm in active_permissions %}
+        <div class="equipment-row">
+          <div>
+            <strong>
+              {% if perm.allow_all_past %}
+                All missed dates
+              {% elif perm.start_date == perm.end_date %}
+                {{ perm.start_date|date:"d M Y" }}
+              {% else %}
+                {{ perm.start_date|date:"d M Y" }} – {{ perm.end_date|date:"d M Y" }}
+              {% endif %}
+            </strong>
+            <small class="muted" style="display:block;">
+              Auto-expires {{ perm.active_until_date|date:"d M Y" }} at {{ deadline|time:"H:i" }} IST{% if perm.note %} · {{ perm.note }}{% endif %}
+            </small>
+          </div>
+          <form method="post" action="{% url 'dgpr:revoke-permission' perm.id %}" style="margin:0;">
+            {% csrf_token %}
+            <input type="hidden" name="month" value="{{ month_str }}">
+            <button type="submit" class="link-button danger-link" style="font-size:11px;">Revoke</button>
+          </form>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
 
   <aside class="panel create-panel">
-    <h2>{% if existing_record %}Edit{% else %}File{% endif %} {{ selected_date|date:"d M Y" }}</h2>
-    <p>Enter Generation per inverter, Irradiation, and Net Billed. Everything else is formula-derived.</p>
+    <h2>{% if not can_edit_selected_date %}Locked:{% elif existing_record %}Edit{% else %}File{% endif %} {{ selected_date|date:"d M Y" }}</h2>
     {% if not inverter_inputs %}
       <p class="field-error">No inverters configured for {{ site.name }} yet.</p>
+      {% if is_dgpr_admin %}
       <a class="button primary full" href="{% url 'dgpr:setup' %}?site={{ site.id }}&month={{ month_str }}">Configure Inverters First</a>
+      {% endif %}
+    {% elif not can_edit_selected_date %}
+      <div style="padding:12px;background:#fff8eb;border:1px solid #f0dfb9;border-radius:8px;font-size:12px;color:#8b6220;margin-bottom:12px;">
+        <strong>Date locked for operator entry.</strong><br>
+        {% if selected_date > today %}
+          Future dates cannot be filled.
+        {% elif selected_date == today and not is_cutoff_open %}
+          Today's cutoff ({{ deadline|time:'H:i' }} IST) has passed. Ask your administrator to unlock today's date.
+        {% else %}
+          This missed date is locked. Ask your administrator to grant missed-date permission.
+        {% endif %}
+      </div>
+      {% if existing_record %}
+      <div style="font-size:12px;display:grid;gap:6px;">
+        <div><strong>Irradiation:</strong> {{ existing_record.irradiation|floatformat:3 }} kWh/m²</div>
+        <div><strong>Net Billed:</strong> {{ existing_record.net_billed|floatformat:1 }} kWh</div>
+        {% for item in inverter_inputs %}
+        <div><strong>{{ item.inverter.name }}:</strong> {% if item.kwh != "" %}{{ item.kwh }} kWh{% else %}—{% endif %}{% if item.cleaned != "" %} · {{ item.cleaned }} modules cleaned{% endif %}</div>
+        {% endfor %}
+      </div>
+      {% endif %}
     {% else %}
-    <form method="post" action="{% url 'dgpr:save-daily' %}">
-      {% csrf_token %}
-      <input type="hidden" name="site" value="{{ site.id }}">
-      <input type="hidden" name="month" value="{{ month_str }}">
-      <label>Date</label>{{ daily_form.date }}
-      <strong style="font-size:11px;color:var(--ink);margin-top:8px;">Inverter Generation (kWh)</strong>
-      {% for item in inverter_inputs %}
-      <label>{{ item.inverter.name }} <span class="help-text">({{ item.inverter.inverter_capacity_kw|floatformat:0 }} kW AC · {{ item.inverter.dc_capacity|floatformat:1 }} kWp DC)</span></label>
-      <input type="number" step="0.01" name="inv_{{ item.inverter.id }}" value="{{ item.kwh }}" required>
-      {% endfor %}
-      <label style="margin-top:8px;">Irradiation (kWh/m²)</label>{{ daily_form.irradiation }}
-      <label>Net Billed (kWh)</label>{{ daily_form.net_billed }}
-      <button class="button primary full" type="submit">{% if existing_record %}Update{% else %}Save{% endif %} Day</button>
-    </form>
+      <p>Enter Generation (kWh) &amp; Modules Cleaned per inverter, Irradiation, and Net Billed. Everything else is formula-derived.</p>
+      <form method="post" action="{% url 'dgpr:save-daily' %}">
+        {% csrf_token %}
+        <input type="hidden" name="site" value="{{ site.id }}">
+        <input type="hidden" name="month" value="{{ month_str }}">
+        <label>Date</label>
+        {% if is_dgpr_admin %}
+          {{ daily_form.date }}
+        {% else %}
+          <input type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}" readonly style="background:#f4f7f5;">
+        {% endif %}
+        <strong style="font-size:11px;color:var(--ink);margin-top:8px;">Inverter Readings &amp; Cleaning</strong>
+        {% for item in inverter_inputs %}
+        <div style="padding:8px 10px;border:1px solid #e7ece8;border-radius:7px;background:#fbfcfb;display:grid;gap:5px;">
+          <strong style="font-size:11px;color:var(--ink);">{{ item.inverter.name }} <span class="help-text" style="font-weight:500;">({{ item.inverter.inverter_capacity_kw|floatformat:0 }} kW AC · {{ item.inverter.total_modules }} mod · {{ item.inverter.dc_capacity|floatformat:1 }} kWp)</span></strong>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div>
+              <label style="margin:0 0 3px;display:block;">Gen (kWh) *</label>
+              <input type="number" step="0.01" min="0" name="inv_{{ item.inverter.id }}" value="{{ item.kwh }}" required>
+            </div>
+            <div>
+              <label style="margin:0 0 3px;display:block;">Modules Cleaned</label>
+              <input type="number" step="1" min="0" name="clean_{{ item.inverter.id }}" value="{{ item.cleaned }}" placeholder="Optional">
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+        <label style="margin-top:8px;">Irradiation (kWh/m²)</label>{{ daily_form.irradiation }}
+        <label>Net Billed (kWh)</label>{{ daily_form.net_billed }}
+        <button class="button primary full" type="submit">{% if existing_record %}Update{% else %}Save{% endif %} Day</button>
+      </form>
     {% endif %}
   </aside>
 </div>
@@ -302,6 +433,53 @@
   </div>
 </section>
 
+{% elif tab == 'cleaning' %}
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h2>Sheet 8: Cleaning Register ({{ month_name }})</h2>
+      <p>Daily modules cleaned per inverter, monthly totals, and Cycles Completed (<code>Total Cleaned / Total Modules</code>)</p>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>S.R.</th><th>Inverter No.</th><th>AC (KW)</th><th>Modules</th><th>DC Cap</th>
+          {% for d in report.all_dates %}<th>{{ d|date:"d" }}</th>{% endfor %}
+          <th>Total</th><th>Cycles Completed</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for inv in report.inverters %}
+        <tr>
+          <td>{{ inv.sr_no }}</td>
+          <td><strong>{{ inv.name }}</strong></td>
+          <td>{{ inv.inverter_capacity_kw|floatformat:0 }}</td>
+          <td>{{ inv.total_modules }}</td>
+          <td>{{ inv.dc_capacity|floatformat:1 }}</td>
+          {% for d in report.all_dates %}
+            {% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}
+            <td>{% if cell.cleaned is not None %}{{ cell.cleaned }}{% else %}—{% endif %}</td>
+            {% endwith %}
+          {% endfor %}
+          {% with tot=report.inv_totals|get_item:inv.id %}
+          <td><strong>{{ tot.cleaned_total }}</strong></td>
+          <td><strong>{% if tot.cycles_completed is not None %}{{ tot.cycles_completed|floatformat:2 }}{% else %}—{% endif %}</strong></td>
+          {% endwith %}
+        </tr>
+        {% endfor %}
+        <tr style="background:#e8f5ef;font-weight:700;">
+          <td></td><td>Total</td><td></td><td>{{ report.total_modules }}</td><td>{{ report.total_dc_capacity|floatformat:1 }}</td>
+          {% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{{ dr.cleaned_total }}</td>{% endwith %}{% endfor %}
+          <td>{{ report.total_cleaned_modules }}</td>
+          <td>{% if report.total_cleaning_cycles is not None %}{{ report.total_cleaning_cycles|floatformat:2 }}{% else %}—{% endif %}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
 {% elif tab == 'summary' %}
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:16px;">
   <section class="panel" style="padding:16px 18px;margin:0;border-left:4px solid #08785e;">
@@ -349,7 +527,7 @@
   <div class="panel-head">
     <div>
       <h2>Performance Summary vs Settings ({{ month_name }})</h2>
-      <p>Target values pro-rated to {{ report.logged_days_count }} / {{ report.days_in_month }} filled day(s){% if report.last_logged_date %} (up to {{ report.last_logged_date|date:"d M Y" }}){% endif %}. <a href="?site={{ site.id }}&month={{ month_str }}&tab=settings">Edit Benchmarks in Settings</a></p>
+      <p>Target values pro-rated to {{ report.logged_days_count }} / {{ report.days_in_month }} filled day(s){% if report.last_logged_date %} (up to {{ report.last_logged_date|date:"d M Y" }}){% endif %}.{% if is_dgpr_admin %} <a href="?site={{ site.id }}&month={{ month_str }}&tab=settings">Edit Benchmarks in Settings</a>{% endif %}</p>
     </div>
   </div>
   <div class="table-wrap">
@@ -481,7 +659,7 @@
   </div>
 </section>
 
-{% elif tab == 'settings' %}
+{% elif tab == 'settings' and is_dgpr_admin %}
 <div class="split-layout">
   <section class="panel create-panel">
     <h2>DGPR Settings — {{ site.name }} ({{ month_name }})</h2>
