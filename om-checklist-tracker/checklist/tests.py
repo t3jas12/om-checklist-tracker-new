@@ -1426,6 +1426,36 @@ class PreviewBackAndDeleteUserTests(TestCase):
         self.client.force_login(op2)
         self.assertEqual(self.client.post(f"/manage/users/{op2.pk}/delete/").status_code, 302)
 
+    def test_fill_as_last_day_tickbox_provides_previous_day_readings(self):
+        self.client.force_login(self.operator)
+
+        # Without any previous submission, checkbox is disabled
+        resp_empty = self.client.get(f"/checklist/?template_id={self.template.pk}")
+        self.assertEqual(resp_empty.status_code, 200)
+        self.assertContains(resp_empty, 'id="fill-last-day-cb"')
+        self.assertContains(resp_empty, "No previous submission available")
+        self.assertNotContains(resp_empty, 'id="prev-day-values"')
+
+        # Create a previous day's submission
+        prev_day = timezone.localdate() - timezone.timedelta(days=1)
+        prev_sub = Submission.objects.create(
+            site=self.site,
+            template=self.template,
+            submitted_by=self.operator,
+            checklist_date=prev_day,
+        )
+        Answer.objects.create(submission=prev_sub, item=self.cp_bool, value="YES", comment="Old note")
+        Answer.objects.create(submission=prev_sub, item=self.cp_choice, value="Spare")
+
+        resp_with_prev = self.client.get(f"/checklist/?template_id={self.template.pk}")
+        self.assertEqual(resp_with_prev.status_code, 200)
+        self.assertContains(resp_with_prev, "Fill as last day")
+        self.assertContains(resp_with_prev, 'id="prev-day-values"')
+        self.assertEqual(resp_with_prev.context["prev_values"], {
+            str(self.cp_bool.pk): "YES",
+            str(self.cp_choice.pk): "Spare",
+        })
+
 
 
 

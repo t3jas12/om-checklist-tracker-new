@@ -202,12 +202,23 @@ class DgprSystemTests(TestCase):
         self.assertEqual(gen_tab.status_code, 200)
         self.assertContains(gen_tab, "PR Main Meter")
         self.assertContains(gen_tab, "73.19%")
+        expected_extremes = {
+            "Difference Vs Average": ("E6", "E3"),
+            "KWH-KWPDC": ("E6", "E3"),
+            "Gen Loss Vs Average": ("E2", "E3"),
+            "Gen. Loss Vs Top Performing Inv": ("E6", "E5"),
+            "Daily CUF": ("E6", "E3"),
+        }
         for sname in wb_na.sheetnames[1:6]:
             ws_sec = wb_na[sname]
             self.assertEqual(ws_sec["E1"].value, "=GENERATION!F1")
             self.assertEqual(ws_sec["E1"].number_format, r"d\-mmm\-yy")
             self.assertEqual(ws_sec["D2"].value, "=GENERATION!E2")
             self.assertTrue(str(ws_sec["E2"].value).startswith("="))
+            best_cell, worst_cell = expected_extremes[sname]
+            self.assertTrue(str(ws_sec[best_cell].fill.start_color.rgb).endswith("E2EFDA"))
+            self.assertTrue(str(ws_sec[worst_cell].fill.start_color.rgb).endswith("FEE2E2"))
+            self.assertGreater(len(ws_sec.conditional_formatting), 0)
 
         ws_sum = wb_na["Summary"]
         self.assertEqual(ws_sum["A4"].value, "Best Performing Inverter (CUF)")
@@ -605,10 +616,16 @@ class DgprSystemTests(TestCase):
         gs.deadline = time(17, 0)
         gs.save()
 
-        # Operator sees DGPR in nav once site has inverters, and can only access their own site
+        # Operator sees Checklist -> DGPR -> History in nav once site has inverters, and can only access their own site
         self.client.force_login(self.operator)
         dash = self.client.get("/")
         self.assertContains(dash, 'href="/dgpr/"')
+        dash_html = dash.content.decode()
+        nav_chunk = dash_html[dash_html.index("<nav>"):dash_html.index("</nav>")]
+        self.assertIn(">Checklist<", nav_chunk)
+        self.assertNotIn(">Dashboard<", nav_chunk)
+        self.assertLess(nav_chunk.index(">Checklist<"), nav_chunk.index(">DGPR<"))
+        self.assertLess(nav_chunk.index(">DGPR<"), nav_chunk.index(">History<"))
         self.assertEqual(self.client.get(f"/dgpr/?site={self.jhatikara.pk}").status_code, 403)
         self.assertEqual(self.client.get("/dgpr/setup/").status_code, 403)
         self.assertEqual(self.client.post("/dgpr/settings/save/", {"site": self.dhansa.pk}).status_code, 403)

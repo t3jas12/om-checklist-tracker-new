@@ -452,12 +452,27 @@ def checklist_form(request):
     display_values = {key: record.get("value", "") for key, record in values.items() if key != "remarks" and isinstance(record, dict)}
     display_comments = {key: record.get("comment", "") for key, record in values.items() if key != "remarks" and isinstance(record, dict)}
 
+    prev_submission = (
+        Submission.objects.filter(site=site, template=template, checklist_date__lt=today)
+        .prefetch_related("answers")
+        .order_by("-checklist_date", "-submitted_at")
+        .first()
+    )
+    prev_values = {}
+    if prev_submission:
+        prev_ans_map = {str(a.item_id): a.value for a in prev_submission.answers.all()}
+        for item in items:
+            if str(item.id) in prev_ans_map:
+                prev_values[str(item.id)] = prev_ans_map[str(item.id)]
+
     ctx = {
         "site": site, "template": template, "template_id": template.pk, "items": items, "today": today,
         "deadline": GlobalSettings.get_solo().deadline,
         "equipment_label": resolve_equipment_label(site, template),
         "checklist_progress": checklist_progress, "current_index": current_index,
         "total_checklists": len(all_templates),
+        "prev_submission": prev_submission,
+        "prev_values": prev_values,
     }
     if request.method == "POST":
         if not GlobalSettings.is_open():
