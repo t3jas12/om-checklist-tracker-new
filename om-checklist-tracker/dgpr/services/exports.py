@@ -672,7 +672,7 @@ def build_dgpr_excel_bytes(site, year, month):
         (2, "Inverter No."),
         (3, "Inverter Cap (kW)"),
         (4, "DC Capacity (kWp)"),
-        (5, "Total Generation (kWh)"),
+        (5, "Inverter Generation (kWh)"),
         (6, "Avg CUF"),
         (7, "CUF Rank"),
         (8, "Remark"),
@@ -746,7 +746,7 @@ def build_dgpr_excel_bytes(site, year, month):
         "Inverter No.",
         "Inverter Capacity (kW)",
         "DC Capacity (kWp)",
-        "Total Generation (kWh)",
+        "Inverter Generation (kWh)",
         "Avg CUF",
         "CUF Rank",
         "Remark",
@@ -923,10 +923,10 @@ def build_dgpr_excel_bytes(site, year, month):
 
     ws7.row_dimensions[cmp_hdr].height = 28
     cmp_headers = [
-        "Performance Summary (Until Filled Date)",
+        "Performance Summary (MTD)",
         "Full Month (Settings)",
-        "Target (Till Filled)",
-        "Actual (Till Filled)",
+        "Target (MTD)",
+        "Actual (MTD)",
         "Difference (Actual - Target)",
         "Variance %",
     ]
@@ -947,7 +947,7 @@ def build_dgpr_excel_bytes(site, year, month):
         ),
         (
             r_net,
-            "Target vs Actual Net Billed (kWh)",
+            "Target vs Actual Meter Generation (kWh)",
             f"=B{r_dyn}",
             f"=C{r_dyn}",
             f"=GENERATION!{tot_cl}{net_row}",
@@ -1029,7 +1029,7 @@ def build_dgpr_excel_bytes(site, year, month):
         "Daily Generation Extremes",
         "Date",
         "Inverter Generation (kWh)",
-        "Net Billed (kWh)",
+        "Meter Generation (kWh)",
         "Irradiation (kWh/m²)",
         "PR Main Meter",
     ]

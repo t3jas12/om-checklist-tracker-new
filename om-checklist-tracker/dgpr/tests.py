@@ -290,14 +290,18 @@ class DgprSystemTests(TestCase):
         self.assertNotContains(dhansa_sum_tab, "🥇")
         self.assertNotContains(dhansa_sum_tab, "🥈")
         self.assertNotContains(dhansa_sum_tab, "💀")
-        self.assertContains(dhansa_sum_tab, "Total Generation (Till Filled)")
+        self.assertContains(dhansa_sum_tab, "Inverter Generation (MTD)")
         self.assertContains(dhansa_sum_tab, "Target vs Actual Inverter Generation")
+        self.assertContains(dhansa_sum_tab, "Target vs Actual Meter Generation")
+        self.assertContains(dhansa_sum_tab, "Target / Projected (MTD)")
+        self.assertContains(dhansa_sum_tab, "Actual (MTD)")
         self.assertContains(dhansa_sum_tab, "Projected vs Actual PR (Main Meter)")
         self.assertContains(dhansa_sum_tab, "Projected vs Actual GII (Irradiation)")
         self.assertContains(dhansa_sum_tab, "Targeted vs Actual Revenue (Targeted Gen × Tariff)")
         self.assertContains(dhansa_sum_tab, "Daily Generation Extremes")
         self.assertContains(dhansa_sum_tab, "Maximum Generation Day")
         self.assertContains(dhansa_sum_tab, "Minimum Generation Day")
+        self.assertContains(dhansa_sum_tab, "Meter Generation (kWh)")
         self.assertContains(dhansa_sum_tab, "10000.0 kWh")  # 310000 * 1/31
         self.assertContains(dhansa_sum_tab, "5.000 kWh/m²")  # 155 * 1/31
         self.assertContains(dhansa_sum_tab, "2127995.00")   # 310000 * 6.8645
@@ -331,8 +335,18 @@ class DgprSystemTests(TestCase):
                     self.assertNotIn("#REF!", text)
                     if sname == "Summary":
                         self.assertNotIn("Dynamic", text)
+                        self.assertNotIn("Till Filled", text)
+                        self.assertNotIn("Total Generation", text)
+                        self.assertNotIn("Net Billed", text)
                         for em in ("💎", "🥇", "🥈", "💀"):
                             self.assertNotIn(em, text)
+        ws_sum_t = wb_t["Summary"]
+        self.assertEqual(ws_sum_t["E3"].value, "Inverter Generation (kWh)")
+        self.assertEqual(ws_sum_t["E7"].value, "Inverter Generation (kWh)")
+        self.assertEqual(ws_sum_t["C23"].value, "Target (MTD)")
+        self.assertEqual(ws_sum_t["D23"].value, "Actual (MTD)")
+        self.assertEqual(ws_sum_t["A25"].value, "Target vs Actual Meter Generation (kWh)")
+        self.assertEqual(ws_sum_t["D30"].value, "Meter Generation (kWh)")
         wb_t.close()
 
         # Optional LibreOffice formula evaluation check when soffice is installed
