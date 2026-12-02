@@ -4,7 +4,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
+from html.parser import HTMLParser
 from pathlib import Path
 
 from django.db import transaction
@@ -110,6 +112,7 @@ def _answer_type(description, standard):
             "working condtion",
             "functional ok",
             "funtional ok",
+            "check ok",
         )
     ):
         return ChecklistItem.AnswerType.BOOLEAN
@@ -714,6 +717,35 @@ def _convert_via_libreoffice(file_bytes, src_ext):
     return None
 
 
+def _read_file_bytes(file_obj):
+    if hasattr(file_obj, "read"):
+        raw = file_obj.read()
+        if hasattr(file_obj, "seek"):
+            file_obj.seek(0)
+        return raw
+    with open(file_obj, "rb") as fp:
+        return fp.read()
+
+
+def _detect_csv_delimiter(text):
+    """Detect comma, tab, or semicolon CSV delimiter reliably."""
+    sample_lines = [ln for ln in text.splitlines() if ln.strip()][:25]
+    if not sample_lines:
+        return ","
+    counts = {d: sum(ln.count(d) for ln in sample_lines) for d in ("\t", ";", ",")}
+    if counts["\t"] > max(counts[","], counts[";"]):
+        return "\t"
+    if counts[";"] > counts[","] and counts[";"] >= len(sample_lines):
+        return ";"
+    try:
+        dialect = csv.Sniffer().sniff("\n".join(sample_lines), delimiters=",\t;")
+        if dialect.delimiter in {",", "\t", ";"}:
+            return dialect.delimiter
+    except csv.Error:
+        pass
+    return ","
+
+
 def _looks_like_text_csv(file_bytes):
     """Return True if bytes look like plain-text CSV/TSV rather than binary or XML/HTML."""
     head = file_bytes[:4096]
@@ -727,33 +759,150 @@ def _looks_like_text_csv(file_bytes):
             stripped = text.lstrip()
             if stripped.startswith("<"):
                 return False  # XML / HTML table
-            if "\n" in text and ("," in text or "\t" in text):
+            if "\n" in text and ("," in text or "\t" in text or ";" in text):
                 return True
         except UnicodeDecodeError:
             continue
     return False
 
 
+def _xls_bytes_to_workbook(file_bytes):
+    """Convert legacy OLE2 .xls bytes into an in-memory openpyxl Workbook via xlrd."""
+    import xlrd
+
+    book = xlrd.open_workbook(file_contents=file_bytes)
+    wb = Workbook()
+    default_ws = wb.active
+    for s_idx in range(book.nsheets):
+        xl_sheet = book.sheet_by_index(s_idx)
+        ws = wb.create_sheet(title=(xl_sheet.name or f"Sheet{s_idx + 1}")[:31])
+        for r in range(xl_sheet.nrows):
+            row_vals = []
+            for c in range(xl_sheet.ncols):
+                cell = xl_sheet.cell(r, c)
+                ctype = cell.ctype
+                val = cell.value
+                if ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK, xlrd.XL_CELL_ERROR):
+                    row_vals.append(None)
+                elif ctype == xlrd.XL_CELL_DATE:
+                    try:
+                        row_vals.append(xlrd.xldate_as_datetime(val, book.datemode))
+                    except Exception:
+                        row_vals.append(val)
+                elif ctype == xlrd.XL_CELL_BOOLEAN:
+                    row_vals.append(bool(val))
+                else:
+                    row_vals.append(val)
+            ws.append(row_vals)
+    if len(wb.sheetnames) > 1 and default_ws in wb.worksheets:
+        wb.remove(default_ws)
+    return wb
+
+
+def _xml_bytes_to_workbook(file_bytes):
+    """Convert SpreadsheetML 2003 XML (<Workbook>) into an in-memory openpyxl Workbook."""
+    root = ET.fromstring(file_bytes)
+    ns_ss = "{urn:schemas-microsoft-com:office:spreadsheet}"
+    wb = Workbook()
+    default_ws = wb.active
+
+    def _local(tag):
+        return tag.split("}", 1)[-1].lower()
+
+    for elem in root.iter():
+        if _local(elem.tag) != "worksheet":
+            continue
+        name = elem.attrib.get(f"{ns_ss}Name") or elem.attrib.get("Name") or f"Sheet{len(wb.sheetnames) + 1}"
+        ws = wb.create_sheet(title=name[:31])
+        for row_el in elem.iter():
+            if _local(row_el.tag) != "row":
+                continue
+            row_vals = []
+            for cell_el in row_el:
+                if _local(cell_el.tag) != "cell":
+                    continue
+                idx_attr = cell_el.attrib.get(f"{ns_ss}Index") or cell_el.attrib.get("Index")
+                if idx_attr and idx_attr.isdigit():
+                    target_idx = int(idx_attr) - 1
+                    while len(row_vals) < target_idx:
+                        row_vals.append(None)
+                data_txt = ""
+                for child in cell_el:
+                    if _local(child.tag) == "data":
+                        data_txt = "".join(child.itertext()).strip()
+                        break
+                row_vals.append(data_txt or None)
+            if row_vals:
+                ws.append(row_vals)
+    if len(wb.sheetnames) > 1 and default_ws in wb.worksheets:
+        wb.remove(default_ws)
+    return wb
+
+
+class _HtmlTableParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.rows = []
+        self._in_row = False
+        self._in_cell = False
+        self._cur_row = []
+        self._cur_cell = []
+
+    def handle_starttag(self, tag, attrs):
+        t = tag.lower()
+        if t == "tr":
+            self._in_row = True
+            self._cur_row = []
+        elif t in ("td", "th") and self._in_row:
+            self._in_cell = True
+            self._cur_cell = []
+        elif t == "br" and self._in_cell:
+            self._cur_cell.append("\n")
+
+    def handle_endtag(self, tag):
+        t = tag.lower()
+        if t in ("td", "th") and self._in_cell:
+            self._in_cell = False
+            self._cur_row.append("".join(self._cur_cell).strip())
+        elif t == "tr" and self._in_row:
+            self._in_row = False
+            if any(c for c in self._cur_row):
+                self.rows.append(self._cur_row)
+
+    def handle_data(self, data):
+        if self._in_cell:
+            self._cur_cell.append(data)
+
+
+def _html_bytes_to_workbook(file_bytes):
+    """Convert an HTML <table> exported as .xls/.xlx into an in-memory openpyxl Workbook."""
+    try:
+        html_text = file_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        html_text = file_bytes.decode("latin-1", errors="replace")
+    parser = _HtmlTableParser()
+    parser.feed(html_text)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Sheet1"
+    for row in parser.rows:
+        ws.append(row)
+    return wb
+
+
 def import_uploaded_excel(file_obj, template_name):
     """
     Parse an uploaded Excel / spreadsheet file into a new ChecklistTemplate.
-    Supports .xlsx, .xlsm, .xlx, legacy .xls, .xlsb, .ods (converted/repaired
-    via LibreOffice when needed while preserving dropdown validations),
-    XML/HTML spreadsheets, and CSV/TSV files saved with an Excel extension.
+    Supports .xlsx, .xlsm, .xlx, legacy .xls (via LibreOffice or xlrd fallback),
+    .xlsb, .ods, XML/HTML spreadsheets, and CSV/TSV files saved with an Excel extension.
     Returns (template, items_created).
     """
-    if hasattr(file_obj, "read"):
-        file_bytes = file_obj.read()
-        if hasattr(file_obj, "seek"):
-            file_obj.seek(0)
-    else:
-        with open(file_obj, "rb") as fp:
-            file_bytes = fp.read()
-
+    file_bytes = _read_file_bytes(file_obj)
     if not file_bytes:
         raise ValueError("The uploaded file is empty.")
 
     orig_name = (getattr(file_obj, "name", "") or str(file_obj)).lower()
+    direct_wb = None
 
     if not file_bytes.startswith(_ZIP_MAGICS):
         # 1. Check for encrypted OLE2 Excel workbook
@@ -764,7 +913,7 @@ def import_uploaded_excel(file_obj, template_name):
         if not file_bytes.startswith(_OLE2_MAGIC) and _looks_like_text_csv(file_bytes):
             return import_uploaded_csv(io.BytesIO(file_bytes), template_name)
 
-        # 3. Convert legacy .xls / XML / HTML / XLX to .xlsx via LibreOffice
+        # 3. Convert legacy .xls / XML / HTML / XLX to .xlsx via LibreOffice, or parse natively
         head_low = file_bytes[:512].lstrip().lower()
         if file_bytes.startswith(_OLE2_MAGIC):
             src_ext = ".xls"
@@ -778,6 +927,27 @@ def import_uploaded_excel(file_obj, template_name):
         converted = _convert_via_libreoffice(file_bytes, src_ext)
         if converted:
             file_bytes = converted
+        elif file_bytes.startswith(_OLE2_MAGIC):
+            try:
+                direct_wb = _xls_bytes_to_workbook(file_bytes)
+            except Exception as exc:
+                raise ValueError(
+                    "Could not open this legacy .xls file. Please re-save it as '.xlsx' or '.csv' and upload again."
+                ) from exc
+        elif src_ext == ".xml":
+            try:
+                direct_wb = _xml_bytes_to_workbook(file_bytes)
+            except Exception as exc:
+                raise ValueError(
+                    "Could not parse this XML spreadsheet. Please re-save it as '.xlsx' or '.csv' and upload again."
+                ) from exc
+        elif src_ext == ".html":
+            try:
+                direct_wb = _html_bytes_to_workbook(file_bytes)
+            except Exception as exc:
+                raise ValueError(
+                    "Could not parse this HTML table spreadsheet. Please re-save it as '.xlsx' or '.csv' and upload again."
+                ) from exc
         else:
             raise ValueError(
                 "Could not open this Excel file (it is not a standard .xlsx ZIP workbook). "
@@ -794,6 +964,12 @@ def import_uploaded_excel(file_obj, template_name):
             if converted:
                 file_bytes = converted
 
+    if direct_wb is not None:
+        try:
+            return _import_workbook_pair(direct_wb, None, template_name)
+        finally:
+            direct_wb.close()
+
     try:
         wb_data = load_workbook(io.BytesIO(file_bytes), data_only=True)
     except Exception as exc:
@@ -808,14 +984,20 @@ def import_uploaded_excel(file_obj, template_name):
                     "Invalid or corrupted Excel file. Please open and re-save it as '.xlsx' or '.csv' and upload again."
                 ) from exc2
         else:
-            raise ValueError(
-                "Invalid or corrupted Excel file. Please open and re-save it as '.xlsx' or '.csv' and upload again."
-            ) from exc
+            try:
+                wb_data = load_workbook(io.BytesIO(file_bytes), data_only=True, read_only=True)
+            except Exception:
+                raise ValueError(
+                    "Invalid or corrupted Excel file. Please open and re-save it as '.xlsx' or '.csv' and upload again."
+                ) from exc
 
-    try:
-        wb_val = load_workbook(io.BytesIO(file_bytes), data_only=False)
-    except Exception:
+    if getattr(wb_data, "read_only", False):
         wb_val = None
+    else:
+        try:
+            wb_val = load_workbook(io.BytesIO(file_bytes), data_only=False)
+        except Exception:
+            wb_val = None
 
     try:
         return _import_workbook_pair(wb_data, wb_val, template_name)
@@ -830,13 +1012,9 @@ def import_uploaded_csv(file_obj, template_name):
     Parse an uploaded CSV file (such as an exported Excel sheet) into a new ChecklistTemplate
     by converting it to an in-memory Workbook and delegating to _import_workbook_pair.
     """
-    if hasattr(file_obj, "read"):
-        raw = file_obj.read()
-        if hasattr(file_obj, "seek"):
-            file_obj.seek(0)
-    else:
-        with open(file_obj, "rb") as fp:
-            raw = fp.read()
+    raw = _read_file_bytes(file_obj)
+    if not raw:
+        raise ValueError("The uploaded CSV file is empty.")
 
     if isinstance(raw, bytes):
         if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
@@ -849,7 +1027,7 @@ def import_uploaded_csv(file_obj, template_name):
     else:
         text = raw
 
-    delimiter = "\t" if ("\t" in text and text.count("\t") > text.count(",")) else ","
+    delimiter = _detect_csv_delimiter(text)
 
     wb = Workbook()
     ws = wb.active
@@ -866,17 +1044,21 @@ def import_uploaded_csv(file_obj, template_name):
 
 def import_uploaded_pdf(file_obj, template_name):
     """
-    Parse an uploaded PDF into a ChecklistTemplate using pdfplumber if available,
-    falling back to a single placeholder item with instructions.
+    Parse an uploaded PDF into a ChecklistTemplate using pdfplumber,
+    extracting tables cleanly through the shared Strategy 1/2 workbook parser
+    and falling back to a placeholder item when the PDF has no readable table text.
     Returns (template, items_created).
     """
-    existing = ChecklistTemplate.objects.filter(name=template_name).order_by("-version").first()
-    version = (existing.version + 1) if existing else 1
-    template = ChecklistTemplate.objects.create(name=template_name, version=version)
+    raw = _read_file_bytes(file_obj)
+    if not raw:
+        raise ValueError("The uploaded PDF file is empty.")
 
     try:
         import pdfplumber  # optional dependency
     except ImportError:
+        existing = ChecklistTemplate.objects.filter(name=template_name).order_by("-version").first()
+        version = (existing.version + 1) if existing else 1
+        template = ChecklistTemplate.objects.create(name=template_name, version=version)
         ChecklistItem.objects.create(
             template=template,
             checkpoint_no=1,
@@ -886,43 +1068,70 @@ def import_uploaded_pdf(file_obj, template_name):
         )
         return template, 1
 
-    created = 0
-    checkpoint_counter = 0
-    current_section = ""
+    def _tables_to_workbook(table_rows, meta_lines):
+        wb_pdf = Workbook()
+        ws_pdf = wb_pdf.active
+        ws_pdf.title = template_name[:31] or "Checklist"
+        for line in meta_lines:
+            ws_pdf.append([line])
+        for r in table_rows:
+            ws_pdf.append(r)
+        return wb_pdf
 
-    with pdfplumber.open(file_obj) as pdf:
-        for page in pdf.pages:
-            tables = page.extract_tables()
-            for table in tables:
+    extracted_rows = []
+    text_table_rows = []
+    meta_lines = []
+
+    with pdfplumber.open(io.BytesIO(raw)) as pdf:
+        for p_idx, page in enumerate(pdf.pages):
+            if p_idx == 0:
+                page_txt = page.extract_text() or ""
+                for line in page_txt.splitlines()[:10]:
+                    clean_line = line.strip()
+                    low = clean_line.lower()
+                    if clean_line and (
+                        low.startswith(("document no", "equipment name"))
+                        or any(tok in low for tok in ("energy india", "pvt ltd", "private limited", "pvt. ltd"))
+                    ):
+                        meta_lines.append(clean_line)
+
+            for table in page.extract_tables() or []:
                 for row in table:
                     if not row:
                         continue
-                    row = [_cell_text(c) for c in row]
-                    desc = row[1] if len(row) > 1 else row[0]
-                    if not desc or desc.lower() in ("description", "observation", "job description"):
-                        continue
-                    checkpoint_counter += 1
-                    standard = row[2] if len(row) > 2 else ""
-                    kind = _answer_type(desc, standard)
-                    ChecklistItem.objects.create(
-                        template=template,
-                        section=current_section,
-                        checkpoint_no=checkpoint_counter,
-                        description=desc,
-                        standard=standard,
-                        answer_type=kind,
-                        position=checkpoint_counter,
-                    )
-                    created += 1
+                    cleaned = [_cell_text(c) for c in row]
+                    if any(cleaned):
+                        extracted_rows.append(cleaned)
 
-    if created == 0:
-        ChecklistItem.objects.create(
-            template=template,
-            checkpoint_no=1,
-            description="[No table rows found in PDF — please re-upload as Excel for best results]",
-            answer_type=ChecklistItem.AnswerType.TEXT,
-            position=1,
-        )
-        created = 1
+            if not extracted_rows:
+                for table in page.extract_tables({"vertical_strategy": "text", "horizontal_strategy": "text"}) or []:
+                    for row in table:
+                        if not row:
+                            continue
+                        cleaned = [_cell_text(c) for c in row]
+                        if any(cleaned):
+                            text_table_rows.append(cleaned)
 
-    return template, created
+    candidate_rows = extracted_rows or text_table_rows
+    if candidate_rows:
+        wb_pdf = _tables_to_workbook(candidate_rows, meta_lines)
+        try:
+            if _detect_strategy1_columns(wb_pdf.active)[0] is not None or len(candidate_rows) >= 2:
+                template, count = _import_workbook_pair(wb_pdf, None, template_name)
+                if count > 0:
+                    return template, count
+                template.delete()
+        finally:
+            wb_pdf.close()
+
+    existing = ChecklistTemplate.objects.filter(name=template_name).order_by("-version").first()
+    version = (existing.version + 1) if existing else 1
+    template = ChecklistTemplate.objects.create(name=template_name, version=version)
+    ChecklistItem.objects.create(
+        template=template,
+        checkpoint_no=1,
+        description="[No table rows found in PDF — please re-upload as Excel (.xlsx) or CSV for best results]",
+        answer_type=ChecklistItem.AnswerType.TEXT,
+        position=1,
+    )
+    return template, 1

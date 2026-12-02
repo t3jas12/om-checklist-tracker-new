@@ -708,6 +708,8 @@ Legends:,,,Signature,check & done by,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
         cp2 = tmpl.items.get(checkpoint_no=2)
         self.assertEqual(cp2.answer_type, ChecklistItem.AnswerType.BOOLEAN)
         self.assertEqual(cp2.unit, "")
+        cp4 = tmpl.items.get(checkpoint_no=4)
+        self.assertEqual(cp4.answer_type, ChecklistItem.AnswerType.BOOLEAN)
 
     def test_wms_excel_detects_cell_and_cross_sheet_dropdowns_and_exports_daily_and_monthly(self):
         self.client.force_login(self.admin)
@@ -880,6 +882,114 @@ Legends:,,,Signature,check & done by,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
         tmpl_xlsm = ChecklistTemplate.objects.get(name="WMS XLSM")
         self.assertRedirects(resp_xlsm, f"/manage/checklists/{tmpl_xlsm.pk}/preview/")
         self.assertEqual(tmpl_xlsm.items.count(), 14)
+
+    def test_upload_semicolon_csv_pdf_table_xml_html_and_xls_fallback_without_libreoffice(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import letter
+        from reportlab.platypus import SimpleDocTemplate, Table, TableStyle
+        import xlrd
+
+        self.client.force_login(self.admin)
+
+        # 1. Semicolon-separated CSV
+        semi_csv = (
+            "Document No.;WMS/SEMI\n"
+            "Section;Check point no.;Job Description;Standard;Method/Tool\n"
+            "WMS;1;Cleaning of Pyranometer;It should be clean;Visual\n"
+            "Cleaning of Module;2;Module cleaning cycle;clean date (check ok only when cleaning done);Visual\n"
+        )
+        resp_semi = self.client.post("/manage/checklists/", {
+            "template_name": "WMS Semicolon CSV",
+            "file": SimpleUploadedFile("wms_semi.csv", semi_csv.encode("utf-8"), content_type="text/csv"),
+        })
+        tmpl_semi = ChecklistTemplate.objects.get(name="WMS Semicolon CSV")
+        self.assertRedirects(resp_semi, f"/manage/checklists/{tmpl_semi.pk}/preview/")
+        self.assertEqual(tmpl_semi.items.count(), 2)
+        self.assertEqual(tmpl_semi.items.get(checkpoint_no=2).answer_type, ChecklistItem.AnswerType.BOOLEAN)
+
+        # 2. PDF with structured table extracted via pdfplumber
+        pdf_buf = BytesIO()
+        doc = SimpleDocTemplate(pdf_buf, pagesize=letter)
+        tbl = Table([
+            ["Section", "Check point no.", "Job Description", "Standard", "Method/Tool"],
+            ["WMS", "1", "Cleaning of Pyranometer", "It should be clean", "Visual"],
+            ["SCADA", "2", "Inverter AC/DC KW Communication", "Values must be visible", "SCADA"],
+        ])
+        tbl.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.black)]))
+        doc.build([tbl])
+        resp_pdf = self.client.post("/manage/checklists/", {
+            "template_name": "WMS PDF Table",
+            "file": SimpleUploadedFile("wms_table.pdf", pdf_buf.getvalue(), content_type="application/pdf"),
+        })
+        tmpl_pdf = ChecklistTemplate.objects.get(name="WMS PDF Table")
+        self.assertRedirects(resp_pdf, f"/manage/checklists/{tmpl_pdf.pk}/preview/")
+        self.assertEqual(tmpl_pdf.items.count(), 2)
+        self.assertEqual(tmpl_pdf.items.get(checkpoint_no=1).description, "Cleaning of Pyranometer")
+
+        # 3. HTML table saved with .xls extension when LibreOffice is absent
+        html_xls = (
+            "<html><body><table>"
+            "<tr><td>Document No. WMS/HTML</td></tr>"
+            "<tr><th>Section</th><th>Check point no.</th><th>Job Description</th><th>Standard</th></tr>"
+            "<tr><td>WMS</td><td>1</td><td>Cleaning of Pyranometer</td><td>It should be clean</td></tr>"
+            "</table></body></html>"
+        ).encode("utf-8")
+        with patch("checklist.services.workbook_import._convert_via_libreoffice", return_value=None):
+            resp_html = self.client.post("/manage/checklists/", {
+                "template_name": "WMS HTML XLS",
+                "file": SimpleUploadedFile("wms_html.xls", html_xls, content_type="application/vnd.ms-excel"),
+            })
+            tmpl_html = ChecklistTemplate.objects.get(name="WMS HTML XLS")
+            self.assertRedirects(resp_html, f"/manage/checklists/{tmpl_html.pk}/preview/")
+            self.assertEqual(tmpl_html.items.count(), 1)
+
+            # 4. Native binary OLE2 .xls parsed via xlrd fallback when LibreOffice is absent
+            fake_rows = [
+                ["Section", "Check point no.", "Job Description", "Standard"],
+                ["WMS", 1.0, "Cleaning of Pyranometer", "It should be clean"],
+            ]
+
+            class _FakeSheet:
+                name = "WMS"
+                nrows = len(fake_rows)
+                ncols = 4
+
+                def cell(self, r, c):
+                    val = fake_rows[r][c]
+                    ctype = xlrd.XL_CELL_NUMBER if isinstance(val, float) else xlrd.XL_CELL_TEXT
+                    return SimpleNamespace(ctype=ctype, value=val)
+
+            fake_book = SimpleNamespace(nsheets=1, datemode=0, sheet_by_index=lambda idx: _FakeSheet())
+            ole2_bytes = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64
+            with patch("xlrd.open_workbook", return_value=fake_book):
+                resp_xlrd = self.client.post("/manage/checklists/", {
+                    "template_name": "WMS XLRD XLS",
+                    "file": SimpleUploadedFile("wms_binary.xlx", ole2_bytes, content_type="application/octet-stream"),
+                })
+            tmpl_xlrd = ChecklistTemplate.objects.get(name="WMS XLRD XLS")
+            self.assertRedirects(resp_xlrd, f"/manage/checklists/{tmpl_xlrd.pk}/preview/")
+            self.assertEqual(tmpl_xlrd.items.count(), 1)
+            self.assertEqual(tmpl_xlrd.items.get(checkpoint_no=1).description, "Cleaning of Pyranometer")
+
+            # 5. XLSX read_only=True fallback when standard load_workbook fails
+            real_xlsx = self._build_wms_workbook_bytes()
+            from openpyxl import load_workbook as _real_load_wb
+
+            def _load_side_effect(*args, **kwargs):
+                if not kwargs.get("read_only"):
+                    raise ValueError("Simulated XML style error")
+                return _real_load_wb(*args, **kwargs)
+
+            with patch("checklist.services.workbook_import.load_workbook", side_effect=_load_side_effect):
+                resp_ro = self.client.post("/manage/checklists/", {
+                    "template_name": "WMS ReadOnly XLSX",
+                    "file": SimpleUploadedFile("wms_ro.xlsx", real_xlsx, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+                })
+            tmpl_ro = ChecklistTemplate.objects.get(name="WMS ReadOnly XLSX")
+            self.assertRedirects(resp_ro, f"/manage/checklists/{tmpl_ro.pk}/preview/")
+            self.assertEqual(tmpl_ro.items.count(), 14)
 
 
 class InverterStringSummaryTests(TestCase):
