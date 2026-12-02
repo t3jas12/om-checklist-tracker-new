@@ -503,10 +503,10 @@
   </section>
 
   <section class="panel" style="padding:16px 18px;margin:0;border-left:4px solid #123b32;">
-    <div style="font-size:11px;font-weight:700;color:#123b32;text-transform:uppercase;letter-spacing:.04em;">Total Generation (Till Filled)</div>
+    <div style="font-size:11px;font-weight:700;color:#123b32;text-transform:uppercase;letter-spacing:.04em;">Inverter Generation (MTD)</div>
     {% if report.logged_days_count > 0 %}
     <div style="font-size:21px;font-weight:800;color:var(--ink);margin:4px 0;">{{ report.total_plant_gen|floatformat:1 }} kWh</div>
-    <div style="font-size:13px;color:var(--muted);">Net Billed: <strong>{{ report.total_net_billed|floatformat:1 }} kWh</strong> · {{ report.logged_days_count }}/{{ report.days_in_month }} days (till {{ report.last_logged_date|date:"d M Y" }})</div>
+    <div style="font-size:13px;color:var(--muted);">Meter Generation: <strong>{{ report.total_net_billed|floatformat:1 }} kWh</strong> · {{ report.logged_days_count }}/{{ report.days_in_month }} days (till {{ report.last_logged_date|date:"d M Y" }})</div>
     {% else %}
     <div style="font-size:15px;color:var(--muted);margin-top:6px;">No days filed yet</div>
     {% endif %}
@@ -536,8 +536,8 @@
         <tr>
           <th>Section / Comparison</th>
           <th>Full Month (Settings)</th>
-          <th>Target / Projected (Till Filled)</th>
-          <th>Actual (Till Filled)</th>
+          <th>Target / Projected (MTD)</th>
+          <th>Actual (MTD)</th>
           <th>Difference (Actual − Target)</th>
           <th>Variance %</th>
         </tr>
@@ -552,7 +552,7 @@
           <td>{{ report.gen_vs_target_diff_pct|as_pct }}</td>
         </tr>
         <tr>
-          <td><strong>Target vs Actual Net Billed Generation</strong></td>
+          <td><strong>Target vs Actual Meter Generation</strong></td>
           <td>{% if report.projected_generation_kwh is not None %}{{ report.projected_generation_kwh|floatformat:1 }} kWh{% else %}N/A{% endif %}</td>
           <td>{% if report.dynamic_target_generation_kwh is not None %}{{ report.dynamic_target_generation_kwh|floatformat:1 }} kWh{% else %}N/A{% endif %}</td>
           <td><strong>{% if report.total_net_billed is not None %}{{ report.total_net_billed|floatformat:1 }} kWh{% else %}—{% endif %}</strong></td>
@@ -595,7 +595,7 @@
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Category</th><th>Date</th><th>Inverter Generation (kWh)</th><th>Net Billed (kWh)</th><th>Irradiation (kWh/m²)</th><th>PR Main Meter</th></tr>
+        <tr><th>Category</th><th>Date</th><th>Inverter Generation (kWh)</th><th>Meter Generation (kWh)</th><th>Irradiation (kWh/m²)</th><th>PR Main Meter</th></tr>
       </thead>
       <tbody>
         {% if report.max_gen_day %}
@@ -630,7 +630,7 @@
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Rank</th><th>S.R.</th><th>Inverter No.</th><th>AC (KW)</th><th>DC Cap</th><th>Total Gen (kWh)</th><th>Avg CUF</th><th>Avg PR</th><th>Status</th></tr>
+        <tr><th>Rank</th><th>S.R.</th><th>Inverter No.</th><th>AC (KW)</th><th>DC Cap</th><th>Inverter Gen (kWh)</th><th>Avg CUF</th><th>Avg PR</th><th>Status</th></tr>
       </thead>
       <tbody>
         {% for item in report.inv_cuf_ranking %}
