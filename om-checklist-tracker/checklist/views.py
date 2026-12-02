@@ -730,6 +730,62 @@ def history(request):
         sub.category = site_cat_map.get((sub.site_id, sub.template_id), sub.template.resolved_category())
         sub.choice_summary = summarize_submission_choices(sub, list(sub.answers.all()))
 
+    site_overview_rows = []
+    if is_admin(request.user):
+        dates_by_site_template = {}
+        template_map_by_site = {}
+        for s_id, t_id, c_date, t_name, t_created in (
+            Submission.objects.values_list(
+                "site_id", "template_id", "checklist_date", "template__name", "template__created_at"
+            ).order_by("-checklist_date")
+        ):
+            dates_by_site_template.setdefault((s_id, t_id), []).append(c_date)
+            template_map_by_site.setdefault(s_id, {})[t_id] = (t_name, t_created)
+
+        overview_sites = list(
+            Site.objects.prefetch_related("user_assignment__user", "checklists__template").order_by("name")
+        )
+        for s in overview_sites:
+            try:
+                assignment = s.user_assignment
+            except UserSite.DoesNotExist:
+                assignment = None
+            assigned_user = assignment.user if assignment else None
+
+            checklist_entries = []
+            seen_tids = set()
+            for sc in sorted(s.checklists.all(), key=lambda item: (item.position, item.template.name.lower())):
+                seen_tids.add(sc.template_id)
+                dates = sorted(set(dates_by_site_template.get((s.id, sc.template_id), [])), reverse=True)
+                checklist_entries.append({
+                    "name": sc.template.name,
+                    "assigned": True,
+                    "active": sc.active,
+                    "dates": dates,
+                    "latest_date": dates[0] if dates else None,
+                    "created_at": sc.template.created_at,
+                })
+            for tid, (t_name, t_created) in sorted(template_map_by_site.get(s.id, {}).items(), key=lambda kv: kv[1][0].lower()):
+                if tid in seen_tids:
+                    continue
+                dates = sorted(set(dates_by_site_template.get((s.id, tid), [])), reverse=True)
+                checklist_entries.append({
+                    "name": t_name,
+                    "assigned": False,
+                    "active": False,
+                    "dates": dates,
+                    "latest_date": dates[0] if dates else None,
+                    "created_at": t_created,
+                })
+            all_site_dates = sorted({d for entry in checklist_entries for d in entry["dates"]}, reverse=True)
+            site_overview_rows.append({
+                "site": s,
+                "assigned_user": assigned_user,
+                "checklists": checklist_entries,
+                "all_dates": all_site_dates,
+                "latest_date": all_site_dates[0] if all_site_dates else None,
+            })
+
     return render(request, "checklist/history.html", {
         "submissions": submissions_list,
         "sites": sites,
@@ -741,7 +797,43 @@ def history(request):
         "selected_category": selected_category,
         "selected_month": selected_month,
         "export_month": selected_month or today.strftime("%Y-%m"),
+        "current_query": request.GET.urlencode(),
+        "site_overview_rows": site_overview_rows,
     })
+
+
+@login_required
+@user_passes_test(is_admin)
+def delete_history_submissions(request):
+    if request.method != "POST":
+        return HttpResponseForbidden("Action must be submitted via POST.")
+    raw_ids = request.POST.getlist("submission_ids")
+    valid_ids = []
+    for raw_id in raw_ids:
+        try:
+            parsed = int(str(raw_id).strip())
+        except (TypeError, ValueError):
+            continue
+        if parsed > 0:
+            valid_ids.append(parsed)
+
+    return_query = request.POST.get("return_query", "").strip().lstrip("?")
+    target_url = reverse("history") + (f"?{return_query}" if return_query else "")
+
+    if not valid_ids:
+        messages.warning(request, "No checklist submissions were selected.")
+        return redirect(target_url)
+
+    qs = Submission.objects.filter(pk__in=valid_ids)
+    deleted_count = qs.count()
+    if deleted_count == 0:
+        messages.info(request, "The selected checklist submissions were already removed.")
+        return redirect(target_url)
+
+    with transaction.atomic():
+        qs.delete()
+    messages.success(request, f"Deleted {deleted_count} checklist submission(s) from the database.")
+    return redirect(target_url)
 
 
 @login_required
@@ -904,6 +996,33 @@ def manage_sites(request):
         form = SiteForm()
     sites = Site.objects.prefetch_related("user_assignment__user", "equipment").order_by("name")
     return render(request, "checklist/manage_sites.html", {"form": form, "sites": sites})
+
+
+@login_required
+@user_passes_test(is_admin)
+def delete_site(request, site_id):
+    if request.method != "POST":
+        return HttpResponseForbidden("Action must be submitted via POST.")
+    site = get_object_or_404(Site, pk=site_id)
+    sub_count = Submission.objects.filter(site=site).count()
+    if sub_count > 0:
+        messages.error(
+            request,
+            f"Cannot delete '{site.name}' because it has {sub_count} recorded checklist submission(s). Delete those submissions in History first or mark the site Inactive.",
+        )
+        return redirect("manage-sites")
+    site_name = site.name
+    try:
+        with transaction.atomic():
+            site.delete()
+    except ProtectedError:
+        messages.error(
+            request,
+            f"Cannot delete '{site_name}' because existing records reference this site. Mark it Inactive instead.",
+        )
+        return redirect("manage-sites")
+    messages.success(request, f"Site '{site_name}' was deleted.")
+    return redirect("manage-sites")
 
 
 @login_required

@@ -1456,6 +1456,96 @@ class PreviewBackAndDeleteUserTests(TestCase):
             str(self.cp_choice.pk): "Spare",
         })
 
+    def test_admin_delete_site_and_protection(self):
+        self.client.force_login(self.admin)
+
+        unused_site = Site.objects.create(name="Temp Junk Site", company="O&M", location="Delhi")
+        used_site = Site.objects.create(name="Active Site With History", company="O&M", location="Noida")
+        sub = Submission.objects.create(
+            site=used_site,
+            template=self.template,
+            submitted_by=self.admin,
+            checklist_date=date(2026, 11, 20),
+        )
+        Answer.objects.create(submission=sub, item=self.cp_bool, value="YES")
+
+        sites_page = self.client.get("/manage/sites/")
+        self.assertEqual(sites_page.status_code, 200)
+        self.assertContains(sites_page, f"/manage/sites/{unused_site.pk}/delete/")
+        self.assertContains(sites_page, "Delete")
+
+        # Site with submissions is protected until submissions are cleared
+        resp_protected = self.client.post(f"/manage/sites/{used_site.pk}/delete/", follow=True)
+        self.assertEqual(resp_protected.status_code, 200)
+        self.assertTrue(Site.objects.filter(pk=used_site.pk).exists())
+        self.assertContains(resp_protected, "Cannot delete")
+
+        # Unused site can be deleted cleanly
+        resp_deleted = self.client.post(f"/manage/sites/{unused_site.pk}/delete/", follow=True)
+        self.assertEqual(resp_deleted.status_code, 200)
+        self.assertFalse(Site.objects.filter(pk=unused_site.pk).exists())
+        self.assertContains(resp_deleted, "was deleted")
+
+        # Operator cannot delete a site
+        self.client.force_login(self.operator)
+        self.assertEqual(self.client.post(f"/manage/sites/{used_site.pk}/delete/").status_code, 302)
+        self.assertTrue(Site.objects.filter(pk=used_site.pk).exists())
+
+    def test_history_admin_bulk_delete_and_site_assignments_overview(self):
+        other_site = Site.objects.create(name="Beta Plant", location="Jaipur")
+        other_user = User.objects.create_user(username="op_beta", password="secure-test-password")
+        UserSite.objects.create(user=other_user, site=other_site)
+        SiteChecklist.objects.create(site=other_site, template=self.template, position=1, active=True)
+
+        sub1 = Submission.objects.create(
+            site=self.site,
+            template=self.template,
+            submitted_by=self.operator,
+            checklist_date=date(2026, 11, 10),
+        )
+        Answer.objects.create(submission=sub1, item=self.cp_bool, value="YES")
+        sub2 = Submission.objects.create(
+            site=other_site,
+            template=self.template,
+            submitted_by=other_user,
+            checklist_date=date(2026, 11, 11),
+        )
+        Answer.objects.create(submission=sub2, item=self.cp_bool, value="NO")
+
+        # Operator should not see admin bulk delete controls or multi-site assignment matrix
+        self.client.force_login(self.operator)
+        op_hist = self.client.get("/history/")
+        self.assertEqual(op_hist.status_code, 200)
+        self.assertNotContains(op_hist, "history-delete-selected-btn")
+        self.assertNotContains(op_hist, "Site assignments &amp; checklist dates")
+        self.assertNotContains(op_hist, "op_beta")
+        # Operator cannot POST to history bulk delete
+        self.assertEqual(self.client.post("/history/delete/", {"submission_ids": [sub1.pk]}).status_code, 302)
+        self.assertTrue(Submission.objects.filter(pk=sub1.pk).exists())
+
+        # Admin sees bulk delete modals + site assignments & checklist dates section
+        self.client.force_login(self.admin)
+        admin_hist = self.client.get("/history/")
+        self.assertEqual(admin_hist.status_code, 200)
+        self.assertContains(admin_hist, "history-delete-selected-btn")
+        self.assertContains(admin_hist, "history-page-delete-modal")
+        self.assertContains(admin_hist, "history-db-delete-modal")
+        self.assertContains(admin_hist, "Site assignments &amp; checklist dates")
+        self.assertContains(admin_hist, "Beta Plant")
+        self.assertContains(admin_hist, "op_beta")
+        self.assertContains(admin_hist, "10 Nov 2026")
+        self.assertContains(admin_hist, "11 Nov 2026")
+
+        # Admin deletes selected submission permanently from database while preserving query filter
+        del_resp = self.client.post(
+            "/history/delete/",
+            {"submission_ids": [sub1.pk], "return_query": f"site={other_site.pk}"},
+        )
+        self.assertRedirects(del_resp, f"/history/?site={other_site.pk}")
+        self.assertFalse(Submission.objects.filter(pk=sub1.pk).exists())
+        self.assertFalse(Answer.objects.filter(submission_id=sub1.pk).exists())
+        self.assertTrue(Submission.objects.filter(pk=sub2.pk).exists())
+
 
 
 

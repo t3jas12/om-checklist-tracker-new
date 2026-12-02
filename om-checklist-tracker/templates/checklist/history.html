@@ -49,4 +49,285 @@
   </div>
 </section>
 
-<section class="panel"><div class="table-wrap"><table><thead><tr><th>Date</th><th>Checklist</th>{% if request.user.is_staff %}<th>Site</th><th>Submitted by</th>{% endif %}<th>Status Summary</th><th>Time</th><th>Exports</th></tr></thead><tbody>{% for submission in submissions %}<tr><td><strong>{{ submission.checklist_date|date:'d M Y' }}</strong></td><td><strong>{{ submission.template.name }}</strong><small>{{ submission.category }}</small></td>{% if request.user.is_staff %}<td>{{ submission.site.name }}</td><td>{{ submission.submitted_by.get_full_name|default:submission.submitted_by.username }}</td>{% endif %}<td>{% if submission.choice_summary %}<div style="display:flex;gap:0.35rem;flex-wrap:wrap;"><span class="badge" style="{% if submission.choice_summary.non_operational_count > 0 %}background:#fee2e2;color:#a43d31;{% else %}background:#e8f5ef;color:#18835e;{% endif %}">{{ submission.choice_summary.non_operational_count }} Non-Op / {{ submission.choice_summary.total_items }}</span>{% if submission.choice_summary.spare_count %}<span class="badge" style="background:#fef3c7;color:#92400e;">{{ submission.choice_summary.spare_count }} Spare</span>{% endif %}</div>{% else %}<span class="muted">—</span>{% endif %}</td><td>{{ submission.submitted_at|date:'H:i' }} IST</td><td>{% if request.user.is_staff %}<div class="download-links"><a href="{% url 'export-submission' submission.id 'xlsx' %}">Excel</a><a href="{% url 'export-submission' submission.id 'pdf' %}">PDF</a></div>{% elif submission.submitted_by_id == request.user.id %}<div class="download-links"><a href="{% url 'submission-review' submission.id %}">Review</a><a href="{% url 'operator-excel-review' submission.id %}">Excel</a></div>{% else %}<span class="muted">—</span>{% endif %}</td></tr>{% empty %}<tr><td colspan="7" class="empty">No checklists found.</td></tr>{% endfor %}</tbody></table></div></section>{% endblock %}
+<section class="panel">
+  {% if request.user.is_staff %}
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;margin-bottom:0.85rem;padding-bottom:0.75rem;border-bottom:1px solid var(--line);">
+      <div style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap;">
+        <span style="font-size:0.82rem;font-weight:700;color:var(--ink);">Admin cleanup:</span>
+        <span id="history-selected-count" class="badge" style="background:#f1f5f3;color:#334e45;">0 selected</span>
+      </div>
+      <button type="button" id="history-delete-selected-btn" class="button secondary" style="padding:0.4rem 0.85rem;font-size:0.82rem;color:#a43d31;border-color:#f3d5cd;background:#fff1ed;opacity:0.55;cursor:not-allowed;" disabled>Delete selected</button>
+    </div>
+    <div id="history-page-removed-note" class="message info" style="display:none;margin-bottom:0.85rem;"></div>
+  {% endif %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          {% if request.user.is_staff %}<th style="width:36px;"><input type="checkbox" id="history-select-all" aria-label="Select all checklist rows"></th>{% endif %}
+          <th>Date</th>
+          <th>Checklist</th>
+          {% if request.user.is_staff %}<th>Site</th><th>Submitted by</th>{% endif %}
+          <th>Status Summary</th>
+          <th>Time</th>
+          <th>Exports</th>
+        </tr>
+      </thead>
+      <tbody id="history-table-body">
+        {% for submission in submissions %}
+        <tr data-submission-id="{{ submission.id }}">
+          {% if request.user.is_staff %}
+          <td>
+            <input type="checkbox" class="history-row-cb" value="{{ submission.id }}" data-label="{{ submission.checklist_date|date:'d M Y' }} · {{ submission.site.name }} · {{ submission.template.name }}" aria-label="Select checklist {{ submission.id }}">
+          </td>
+          {% endif %}
+          <td><strong>{{ submission.checklist_date|date:'d M Y' }}</strong></td>
+          <td><strong>{{ submission.template.name }}</strong><small>{{ submission.category }}</small></td>
+          {% if request.user.is_staff %}
+            <td>{{ submission.site.name }}</td>
+            <td>{{ submission.submitted_by.get_full_name|default:submission.submitted_by.username }}</td>
+          {% endif %}
+          <td>{% if submission.choice_summary %}<div style="display:flex;gap:0.35rem;flex-wrap:wrap;"><span class="badge" style="{% if submission.choice_summary.non_operational_count > 0 %}background:#fee2e2;color:#a43d31;{% else %}background:#e8f5ef;color:#18835e;{% endif %}">{{ submission.choice_summary.non_operational_count }} Non-Op / {{ submission.choice_summary.total_items }}</span>{% if submission.choice_summary.spare_count %}<span class="badge" style="background:#fef3c7;color:#92400e;">{{ submission.choice_summary.spare_count }} Spare</span>{% endif %}</div>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>{{ submission.submitted_at|date:'H:i' }} IST</td>
+          <td>{% if request.user.is_staff %}<div class="download-links"><a href="{% url 'export-submission' submission.id 'xlsx' %}">Excel</a><a href="{% url 'export-submission' submission.id 'pdf' %}">PDF</a></div>{% elif submission.submitted_by_id == request.user.id %}<div class="download-links"><a href="{% url 'submission-review' submission.id %}">Review</a><a href="{% url 'operator-excel-review' submission.id %}">Excel</a></div>{% else %}<span class="muted">—</span>{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="{% if request.user.is_staff %}8{% else %}7{% endif %}" class="empty">No checklists found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if request.user.is_staff %}
+<section class="panel" style="padding:1rem 1.25rem;">
+  <div class="panel-head" style="padding-bottom:0.75rem;">
+    <div>
+      <h2 style="font-size:15px;">Site assignments &amp; checklist dates</h2>
+      <p>Assigned users, configured checklists, and recorded submission dates across sites.</p>
+    </div>
+    <span class="badge" style="background:#f1f5f3;color:#334e45;">{{ site_overview_rows|length }} site{{ site_overview_rows|length|pluralize }}</span>
+  </div>
+  <div class="table-wrap" style="max-height:360px;overflow-y:auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>Site</th>
+          <th>Assigned user</th>
+          <th>Checklists &amp; dates</th>
+          <th>Latest date</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in site_overview_rows %}
+        <tr>
+          <td>
+            <strong>{{ row.site.name }}</strong>
+            <small>{% if row.site.active %}<span style="color:#18835e;font-weight:700;">Active</span>{% else %}<span style="color:#a67721;font-weight:700;">Inactive</span>{% endif %}{% if row.site.location %} · {{ row.site.location }}{% endif %}</small>
+          </td>
+          <td>
+            {% if row.assigned_user %}
+              <strong>{{ row.assigned_user.get_full_name|default:row.assigned_user.username }}</strong>
+              <small>{{ row.assigned_user.username }}{% if not row.assigned_user.is_active %} · Disabled{% endif %}</small>
+            {% else %}
+              <span class="muted">Unassigned</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if row.checklists %}
+              <div style="display:grid;gap:0.45rem;">
+                {% for cl in row.checklists %}
+                  <div style="font-size:11px;line-height:1.4;">
+                    <strong>{{ cl.name }}</strong>{% if not cl.assigned %} <span class="muted">(unassigned)</span>{% elif not cl.active %} <span class="muted">(paused)</span>{% endif %}:
+                    {% if cl.dates %}
+                      <span style="display:inline-flex;flex-wrap:wrap;gap:0.25rem;vertical-align:middle;margin-left:0.25rem;">
+                        {% for dt in cl.dates|slice:":5" %}
+                          <span class="badge" style="padding:2px 7px;font-size:10px;background:#e8f5ef;color:#18835e;">{{ dt|date:'d M Y' }}</span>
+                        {% endfor %}
+                      </span>
+                      {% if cl.dates|length > 5 %}
+                        <details style="display:inline-block;margin-left:0.35rem;">
+                          <summary style="cursor:pointer;color:var(--green);font-weight:700;font-size:10px;">+{{ cl.dates|length|add:"-5" }} more ({{ cl.dates|length }} total)</summary>
+                          <div style="display:flex;flex-wrap:wrap;gap:0.25rem;margin-top:0.3rem;">
+                            {% for dt in cl.dates|slice:"5:" %}
+                              <span class="badge" style="padding:2px 7px;font-size:10px;background:#f4f7f5;color:#334e45;">{{ dt|date:'d M Y' }}</span>
+                            {% endfor %}
+                          </div>
+                        </details>
+                      {% endif %}
+                    {% else %}
+                      <span class="muted">No submissions yet (added {{ cl.created_at|date:'d M Y' }})</span>
+                    {% endif %}
+                  </div>
+                {% endfor %}
+              </div>
+            {% else %}
+              <span class="muted">No checklists assigned</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if row.latest_date %}
+              <strong>{{ row.latest_date|date:'d M Y' }}</strong>
+              <small>{{ row.all_dates|length }} day{{ row.all_dates|length|pluralize }}</small>
+            {% else %}
+              <span class="muted">—</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4" class="empty">No sites configured yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Popup 1: Confirm removing selected rows from History page -->
+<div id="history-page-delete-modal" role="dialog" aria-modal="true" aria-labelledby="history-page-modal-title" style="display:none;position:fixed;inset:0;background:rgba(15,35,29,0.48);z-index:1000;align-items:center;justify-content:center;padding:1rem;">
+  <div style="background:#fff;border:1px solid var(--line);border-radius:12px;max-width:460px;width:100%;padding:1.35rem 1.5rem;box-shadow:0 18px 40px rgba(15,35,29,0.2);">
+    <h2 id="history-page-modal-title" style="margin:0 0 0.45rem;font:700 17px Manrope,sans-serif;color:var(--ink);">Remove selected checklists from this page?</h2>
+    <p id="history-page-modal-desc" style="margin:0 0 0.75rem;font-size:13px;color:var(--muted);"></p>
+    <ul id="history-page-modal-list" style="margin:0 0 1.1rem;padding-left:1.15rem;font-size:12px;color:var(--ink-2);max-height:140px;overflow-y:auto;"></ul>
+    <div style="display:flex;justify-content:flex-end;gap:0.6rem;flex-wrap:wrap;">
+      <button type="button" id="history-page-cancel-btn" class="button secondary">Cancel</button>
+      <button type="button" id="history-page-confirm-btn" class="button primary" style="background:#b5473d;border-color:#b5473d;">Delete from page</button>
+    </div>
+  </div>
+</div>
+
+<!-- Popup 2: Ask whether to also permanently delete selected checklists from the database -->
+<div id="history-db-delete-modal" role="dialog" aria-modal="true" aria-labelledby="history-db-modal-title" style="display:none;position:fixed;inset:0;background:rgba(15,35,29,0.48);z-index:1010;align-items:center;justify-content:center;padding:1rem;">
+  <div style="background:#fff;border:1px solid var(--line);border-radius:12px;max-width:480px;width:100%;padding:1.35rem 1.5rem;box-shadow:0 18px 40px rgba(15,35,29,0.2);">
+    <h2 id="history-db-modal-title" style="margin:0 0 0.45rem;font:700 17px Manrope,sans-serif;color:#a43d31;">Also delete from database?</h2>
+    <p id="history-db-modal-desc" style="margin:0 0 1.1rem;font-size:13px;color:var(--ink-2);"></p>
+    <div style="display:flex;justify-content:flex-end;gap:0.6rem;flex-wrap:wrap;">
+      <button type="button" id="history-db-keep-btn" class="button secondary">Keep in database (Page only)</button>
+      <form method="post" action="{% url 'delete-history-submissions' %}" id="history-db-delete-form" style="margin:0;display:inline;">
+        {% csrf_token %}
+        <input type="hidden" name="return_query" value="{{ current_query }}">
+        <div id="history-db-hidden-ids"></div>
+        <button type="submit" class="button primary" style="background:#b5473d;border-color:#b5473d;">Delete from database</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const selectAll = document.getElementById('history-select-all');
+  const deleteBtn = document.getElementById('history-delete-selected-btn');
+  const countBadge = document.getElementById('history-selected-count');
+  const removedNote = document.getElementById('history-page-removed-note');
+  const pageModal = document.getElementById('history-page-delete-modal');
+  const pageDesc = document.getElementById('history-page-modal-desc');
+  const pageList = document.getElementById('history-page-modal-list');
+  const pageCancelBtn = document.getElementById('history-page-cancel-btn');
+  const pageConfirmBtn = document.getElementById('history-page-confirm-btn');
+  const dbModal = document.getElementById('history-db-delete-modal');
+  const dbDesc = document.getElementById('history-db-modal-desc');
+  const dbKeepBtn = document.getElementById('history-db-keep-btn');
+  const dbHiddenIds = document.getElementById('history-db-hidden-ids');
+
+  if (!deleteBtn || !pageModal || !dbModal) return;
+
+  let stagedSelection = [];
+
+  function visibleCheckboxes() {
+    return [...document.querySelectorAll('.history-row-cb')].filter(cb => {
+      const tr = cb.closest('tr');
+      return tr && tr.style.display !== 'none';
+    });
+  }
+
+  function updateSelectionUI() {
+    const visible = visibleCheckboxes();
+    const checked = visible.filter(cb => cb.checked);
+    countBadge.textContent = checked.length + ' selected';
+    deleteBtn.disabled = checked.length === 0;
+    deleteBtn.style.opacity = checked.length === 0 ? '0.55' : '1';
+    deleteBtn.style.cursor = checked.length === 0 ? 'not-allowed' : 'pointer';
+    if (selectAll) {
+      selectAll.checked = visible.length > 0 && checked.length === visible.length;
+      selectAll.indeterminate = checked.length > 0 && checked.length < visible.length;
+    }
+  }
+
+  selectAll?.addEventListener('change', function () {
+    visibleCheckboxes().forEach(cb => { cb.checked = selectAll.checked; });
+    updateSelectionUI();
+  });
+
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.classList && e.target.classList.contains('history-row-cb')) {
+      updateSelectionUI();
+    }
+  });
+
+  deleteBtn.addEventListener('click', function () {
+    const checked = visibleCheckboxes().filter(cb => cb.checked);
+    if (!checked.length) return;
+    stagedSelection = checked.map(cb => ({
+      id: cb.value,
+      label: cb.getAttribute('data-label') || ('Submission #' + cb.value),
+      cb: cb,
+      row: cb.closest('tr'),
+    }));
+    pageDesc.textContent = 'You selected ' + stagedSelection.length + ' checklist submission(s). Remove them from this History page?';
+    pageList.replaceChildren();
+    stagedSelection.slice(0, 6).forEach(item => {
+      const li = document.createElement('li');
+      li.textContent = item.label;
+      pageList.appendChild(li);
+    });
+    if (stagedSelection.length > 6) {
+      const li = document.createElement('li');
+      li.textContent = '...and ' + (stagedSelection.length - 6) + ' more';
+      pageList.appendChild(li);
+    }
+    pageModal.style.display = 'flex';
+  });
+
+  pageCancelBtn.addEventListener('click', function () {
+    pageModal.style.display = 'none';
+    stagedSelection = [];
+  });
+
+  pageConfirmBtn.addEventListener('click', function () {
+    if (!stagedSelection.length) return;
+    stagedSelection.forEach(item => {
+      item.cb.checked = false;
+      if (item.row) item.row.style.display = 'none';
+    });
+    updateSelectionUI();
+    pageModal.style.display = 'none';
+
+    dbDesc.textContent =
+      'Removed ' + stagedSelection.length +
+      ' checklist submission(s) from the page. Do you also want to permanently delete them from the database to clear out junk? This cannot be undone.';
+    dbHiddenIds.replaceChildren();
+    stagedSelection.forEach(item => {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = 'submission_ids';
+      input.value = item.id;
+      dbHiddenIds.appendChild(input);
+    });
+    dbModal.style.display = 'flex';
+  });
+
+  dbKeepBtn.addEventListener('click', function () {
+    dbModal.style.display = 'none';
+    if (removedNote && stagedSelection.length) {
+      removedNote.textContent =
+        'Removed ' + stagedSelection.length +
+        ' checklist submission(s) from this page view only (still stored in the database). Refresh the page to display them again.';
+      removedNote.style.display = 'block';
+    }
+    stagedSelection = [];
+  });
+
+  updateSelectionUI();
+})();
+</script>
+{% endif %}
+{% endblock %}
