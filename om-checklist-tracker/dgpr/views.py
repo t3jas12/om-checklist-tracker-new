@@ -126,8 +126,9 @@ def dashboard(request):
     report = compute_monthly_dgpr(site, year, month) if site else None
     now = timezone.localtime()
     today = now.date()
-    deadline = GlobalSettings.get_solo().deadline
-    is_cutoff_open = GlobalSettings.is_open(now=now)
+    cutoff_info = GlobalSettings.cutoff_summary(now=now)
+    deadline = cutoff_info["deadline"]
+    is_cutoff_open = cutoff_info["is_open"]
     default_date = today if (today.year == year and today.month == month) else date(year, month, 1)
 
     selected_date = default_date
@@ -202,6 +203,27 @@ def dashboard(request):
         }
     )
 
+    total_modules = sum(inv.total_modules for inv in report["inverters"]) if report else 0
+    total_cleaned_month = (
+        sum((report["inv_totals"][inv.id]["cleaned_total"] or 0) for inv in report["inverters"])
+        if report
+        else 0
+    )
+    cleaning_pct = (
+        round((total_cleaned_month / total_modules) * 100, 1)
+        if total_modules > 0
+        else None
+    )
+    solar_pulse = {
+        "total_plant_gen": report["total_plant_gen"] if report else None,
+        "total_net_billed": report["total_net_billed"] if report else None,
+        "total_irradiation": report["total_irradiation"] if report else None,
+        "total_net_pr": report["total_net_pr"] if report else None,
+        "total_cleaned_month": total_cleaned_month,
+        "total_modules": total_modules,
+        "cleaning_pct": cleaning_pct,
+    }
+
     return render(request, "dgpr/dashboard.html", {
         "sites": sites,
         "site": site,
@@ -214,6 +236,7 @@ def dashboard(request):
         "report": report,
         "today": today,
         "deadline": deadline,
+        "cutoff_info": cutoff_info,
         "is_cutoff_open": is_cutoff_open,
         "selected_date": selected_date,
         "can_edit_selected_date": can_edit_selected_date,
@@ -224,6 +247,7 @@ def dashboard(request):
         "active_permissions": active_permissions,
         "permission_form": DgprDatePermissionForm(),
         "settings_form": settings_form,
+        "solar_pulse": solar_pulse,
     })
 
 

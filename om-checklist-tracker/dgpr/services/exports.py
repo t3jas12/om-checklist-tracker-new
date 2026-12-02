@@ -16,15 +16,19 @@ _YELLOW_FILL = PatternFill("solid", fgColor="FFFF00")
 _CLEAR_FILL = PatternFill(fill_type=None)
 _DAY_BEST_FILL = PatternFill("solid", fgColor="E2EFDA")
 _DAY_WORST_FILL = PatternFill("solid", fgColor="FEE2E2")
+_NEGATIVE_FILL = PatternFill("solid", fgColor="FFF2CC")
 
 
-def _highlight_daily_best_worst(ws, metric_key, data, inverters, dates, inv_start, first_day_col):
+def _highlight_daily_best_worst(
+    ws, metric_key, data, inverters, dates, inv_start, first_day_col, *, highlight_negative=False
+):
     """
     Highlight each day's best (light green) and worst (light red) inverter cell
     via both static fill for filed days and Excel Conditional Formatting rules.
+    When highlight_negative=True, non-extreme cells with values < 0 are filled light yellow.
     """
     n_inv = len(inverters)
-    if n_inv < 2:
+    if n_inv == 0:
         return
     inv_end = inv_start + n_inv - 1
     for di, d in enumerate(dates):
@@ -32,20 +36,31 @@ def _highlight_daily_best_worst(ws, metric_key, data, inverters, dates, inv_star
         cl = get_column_letter(col)
         rng = f"{cl}{inv_start}:{cl}{inv_end}"
         col_range = f"{cl}${inv_start}:{cl}${inv_end}"
-        ws.conditional_formatting.add(
-            rng,
-            FormulaRule(
-                formula=[f"AND(ISNUMBER({cl}{inv_start}),COUNT({col_range})>=2,{cl}{inv_start}=MAX({col_range}),MAX({col_range})<>MIN({col_range}))"],
-                fill=_DAY_BEST_FILL,
-            ),
-        )
-        ws.conditional_formatting.add(
-            rng,
-            FormulaRule(
-                formula=[f"AND(ISNUMBER({cl}{inv_start}),COUNT({col_range})>=2,{cl}{inv_start}=MIN({col_range}),MAX({col_range})<>MIN({col_range}))"],
-                fill=_DAY_WORST_FILL,
-            ),
-        )
+        if n_inv >= 2:
+            ws.conditional_formatting.add(
+                rng,
+                FormulaRule(
+                    formula=[f"AND(ISNUMBER({cl}{inv_start}),COUNT({col_range})>=2,{cl}{inv_start}=MAX({col_range}),MAX({col_range})<>MIN({col_range}))"],
+                    stopIfTrue=True,
+                    fill=_DAY_BEST_FILL,
+                ),
+            )
+            ws.conditional_formatting.add(
+                rng,
+                FormulaRule(
+                    formula=[f"AND(ISNUMBER({cl}{inv_start}),COUNT({col_range})>=2,{cl}{inv_start}=MIN({col_range}),MAX({col_range})<>MIN({col_range}))"],
+                    stopIfTrue=True,
+                    fill=_DAY_WORST_FILL,
+                ),
+            )
+        if highlight_negative:
+            ws.conditional_formatting.add(
+                rng,
+                FormulaRule(
+                    formula=[f"AND(ISNUMBER({cl}{inv_start}),{cl}{inv_start}<0)"],
+                    fill=_NEGATIVE_FILL,
+                ),
+            )
 
         day_inv = data["daily"][d]["inverters"]
         numeric = [
@@ -53,17 +68,20 @@ def _highlight_daily_best_worst(ws, metric_key, data, inverters, dates, inv_star
             for idx, inv in enumerate(inverters)
             if day_inv[inv.id][metric_key] is not None
         ]
-        if len(numeric) < 2:
+        if not numeric:
             continue
+        has_distinct_extremes = False
         max_v = max(v for _, v in numeric)
         min_v = min(v for _, v in numeric)
-        if abs(max_v - min_v) <= 1e-9:
-            continue
+        if len(numeric) >= 2 and abs(max_v - min_v) > 1e-9:
+            has_distinct_extremes = True
         for row_idx, val in numeric:
-            if abs(val - max_v) <= 1e-9:
+            if has_distinct_extremes and abs(val - max_v) <= 1e-9:
                 ws.cell(row_idx, col).fill = _DAY_BEST_FILL
-            elif abs(val - min_v) <= 1e-9:
+            elif has_distinct_extremes and abs(val - min_v) <= 1e-9:
                 ws.cell(row_idx, col).fill = _DAY_WORST_FILL
+            elif highlight_negative and val < -1e-12:
+                ws.cell(row_idx, col).fill = _NEGATIVE_FILL
 
 _META_HDR_FONT = Font(name="Calibri", bold=True, size=12, color="000000")
 _DATE_HDR_FONT = Font(name="Calibri", bold=True, size=11, color="000000")
@@ -416,7 +434,9 @@ def build_dgpr_excel_bytes(site, year, month):
             c.number_format = "0.00%"
     if n_inv > 0:
         _apply_grid_borders(ws2, 1, 1, inv_end, s_last_day)
-        _highlight_daily_best_worst(ws2, "diff_vs_avg_pct", data, inverters, dates, inv_start, s_first_day)
+        _highlight_daily_best_worst(
+            ws2, "diff_vs_avg_pct", data, inverters, dates, inv_start, s_first_day, highlight_negative=True
+        )
 
     # =========================================================
     # Sheet 3: KWH-KWPDC
@@ -556,7 +576,9 @@ def build_dgpr_excel_bytes(site, year, month):
     if n_inv > 0:
         max_c4 = tariff_col if tariff is not None else rev_daily_col
         _apply_grid_borders(ws4, 1, 1, inv_end, max_c4)
-        _highlight_daily_best_worst(ws4, "loss_vs_avg_kwh", data, inverters, dates, inv_start, s_first_day)
+        _highlight_daily_best_worst(
+            ws4, "loss_vs_avg_kwh", data, inverters, dates, inv_start, s_first_day, highlight_negative=True
+        )
 
     # =========================================================
     # Sheet 5: Gen. Loss Vs Top Performing Inv

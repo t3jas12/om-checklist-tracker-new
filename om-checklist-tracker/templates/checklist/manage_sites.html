@@ -1,1 +1,126 @@
-{% extends 'base.html' %}{% block title %}Sites · O&amp;M{% endblock %}{% block content %}<div class="page-heading"><div><div class="eyebrow">ADMINISTRATION</div><h1>Solar sites</h1><p>Each active site has one assigned operations user. Equipment is managed separately from the checklist template.</p></div></div><div class="admin-tabs"><a class="admin-tab" href="{% url 'manage-users' %}">Users</a><a class="admin-tab active" href="{% url 'manage-sites' %}">Sites</a><a class="admin-tab" href="{% url 'manage-checklists' %}">Checklists</a><a class="admin-tab" href="{% url 'admin-settings' %}">Settings</a></div><div class="split-layout"><section class="panel"><div class="table-wrap"><table><thead><tr><th>Site</th><th>Equipment / location</th><th>Assigned user</th><th>Status</th><th>Actions</th></tr></thead><tbody>{% for site in sites %}<tr><td><strong>{{ site.name }}</strong><small>{{ site.company }}</small></td><td>{% for equipment in site.equipment.all %}{{ equipment.name }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">No equipment</span>{% endfor %}<small>{{ site.location }}</small></td><td>{% if site.user_assignment %}{{ site.user_assignment.user.get_full_name|default:site.user_assignment.user.username }}{% else %}<span class="muted">Unassigned</span>{% endif %}</td><td>{% if site.active %}<span class="badge success">Active</span>{% else %}<span class="badge pending">Inactive</span>{% endif %}</td><td><div style="display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap;"><a class="table-action" href="{% url 'edit-site' site.id %}">Edit</a><form method="post" action="{% url 'delete-site' site.id %}" onsubmit="return confirm('Delete site {{ site.name|escapejs }}? This also removes its equipment, assignments, and DGPR records.');" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="link-button danger-link" style="font-size:11px;">Delete</button></form></div></td></tr>{% empty %}<tr><td colspan="5" class="empty">No sites yet.</td></tr>{% endfor %}</tbody></table></div></section><section class="panel create-panel"><h2>Add site</h2><form method="post">{% csrf_token %}{% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for error in field.errors %}<small class="field-error">{{ error }}</small>{% endfor %}{% endfor %}<button class="button primary full">Save site</button></form></section></div>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Sites · O&amp;M{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">ADMINISTRATION · FLEET INFRASTRUCTURE</div>
+    <h1>Solar sites portfolio</h1>
+    <p>Admin-only portfolio overview across all solar plants. Each active site pairs with one operator, assigned checklists, and DGPR inverter capacity.</p>
+  </div>
+</div>
+
+<div class="admin-tabs">
+  <a class="admin-tab" href="{% url 'manage-users' %}">Users</a>
+  <a class="admin-tab active" href="{% url 'manage-sites' %}">Sites</a>
+  <a class="admin-tab" href="{% url 'manage-checklists' %}">Checklists</a>
+  <a class="admin-tab" href="{% url 'admin-settings' %}">Settings</a>
+</div>
+
+<div class="split-layout">
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>Configured solar plants ({{ site_cards|length }})</h2>
+        <p>Live plant capacity, operator coverage, and today's record status per site</p>
+      </div>
+    </div>
+    {% if site_cards %}
+      <div class="site-card-grid">
+        {% for card in site_cards %}
+          <article class="site-card {% if not card.site.active %}inactive{% endif %}">
+            <div class="site-card-head">
+              <div>
+                <h3 class="site-card-title">{{ card.site.name }}</h3>
+                <div class="site-card-sub">
+                  {% if card.site.location %}{{ card.site.location }}{% endif %}
+                  {% if card.site.location and card.site.company %} · {% endif %}
+                  {% if card.site.company %}{{ card.site.company }}{% endif %}
+                  {% if not card.site.location and not card.site.company %}Location not specified{% endif %}
+                </div>
+              </div>
+              {% if card.site.active %}
+                <span class="badge success">Active</span>
+              {% else %}
+                <span class="badge pending">Inactive</span>
+              {% endif %}
+            </div>
+
+            <div class="site-metrics-row">
+              <div class="site-metric">
+                <span>DC Capacity</span>
+                <strong>{% if card.dc_kwp %}{{ card.dc_kwp|floatformat:1 }} kWp{% else %}—{% endif %}</strong>
+              </div>
+              <div class="site-metric">
+                <span>Inverters</span>
+                <strong>{{ card.inverter_count }}</strong>
+              </div>
+              <div class="site-metric">
+                <span>Checklists</span>
+                <strong>{{ card.checklist_count }}</strong>
+              </div>
+            </div>
+
+            <div style="font-size:11px;color:var(--ink-2);display:grid;gap:4px;">
+              <div>
+                <strong>Operator:</strong>
+                {% if card.site.user_assignment %}
+                  {{ card.site.user_assignment.user.get_full_name|default:card.site.user_assignment.user.username }}
+                {% else %}
+                  <span class="muted">Unassigned</span>
+                {% endif %}
+              </div>
+              <div>
+                <strong>Equipment:</strong>
+                {% for equipment in card.site.equipment.all %}
+                  {{ equipment.name }}{% if not forloop.last %}, {% endif %}
+                {% empty %}
+                  <span class="muted">No equipment</span>
+                {% endfor %}
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:2px;">
+                <span class="badge {% if card.today_subs > 0 %}success{% else %}neutral{% endif %}">
+                  {{ card.today_subs }} submission{{ card.today_subs|pluralize }} today
+                </span>
+                {% if card.inverter_count > 0 %}
+                  <span class="badge {% if card.today_dgpr %}success{% else %}warn{% endif %}">
+                    {% if card.today_dgpr %}DGPR filed today{% else %}DGPR pending{% endif %}
+                  </span>
+                {% endif %}
+              </div>
+            </div>
+
+            <div class="site-card-foot">
+              <div style="display:flex;gap:0.65rem;align-items:center;">
+                <a class="table-action" href="{% url 'edit-site' card.site.id %}">Edit</a>
+                {% if card.inverter_count > 0 %}
+                  <a class="table-action" href="{% url 'dgpr:dashboard' %}?site={{ card.site.id }}">DGPR →</a>
+                {% endif %}
+              </div>
+              <form method="post" action="{% url 'delete-site' card.site.id %}" onsubmit="return confirm('Delete site {{ card.site.name|escapejs }}? This also removes its equipment, assignments, and DGPR records.');" style="display:inline;margin:0;">
+                {% csrf_token %}
+                <button type="submit" class="link-button danger-link" style="font-size:11px;">Delete</button>
+              </form>
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="empty">No sites yet. Create your first solar plant on the right.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel create-panel">
+    <h2>Add solar site</h2>
+    <p>Provision a new plant and later assign its operator, checklists, and inverters.</p>
+    <form method="post">
+      {% csrf_token %}
+      {% for field in form %}
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        {% for error in field.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+      {% endfor %}
+      <button class="button primary full">Save site</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

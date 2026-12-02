@@ -248,5 +248,39 @@ class GlobalSettings(models.Model):
         now = timezone.localtime(now) if now is not None else timezone.localtime()
         return now.time().replace(tzinfo=None) < cls.get_solo().deadline
 
+    @classmethod
+    def cutoff_summary(cls, now=None):
+        now_local = timezone.localtime(now) if now is not None else timezone.localtime()
+        deadline = cls.get_solo().deadline
+        now_mins = now_local.hour * 60 + now_local.minute
+        dl_mins = deadline.hour * 60 + deadline.minute
+        sunrise_mins = 6 * 60
+        is_open = now_local.time().replace(tzinfo=None) < deadline
+        if not is_open:
+            return {
+                "deadline": deadline,
+                "is_open": False,
+                "is_urgent": False,
+                "minutes_left": 0,
+                "status_label": "Locked for today",
+                "day_progress_pct": 100,
+            }
+        mins_left = max(0, dl_mins - now_mins)
+        hours, mins = divmod(mins_left, 60)
+        label = f"{hours}h {mins}m left" if hours else f"{mins}m left"
+        if mins_left <= 60:
+            label = f"Closing soon · {label}"
+        span = max(60, dl_mins - sunrise_mins)
+        elapsed = max(0, min(span, now_mins - sunrise_mins))
+        pct = int(round((elapsed / span) * 100)) if now_mins >= sunrise_mins else 0
+        return {
+            "deadline": deadline,
+            "is_open": True,
+            "is_urgent": mins_left <= 60,
+            "minutes_left": mins_left,
+            "status_label": label,
+            "day_progress_pct": pct,
+        }
+
     def __str__(self):
         return f"Daily deadline: {self.deadline:%H:%M} IST"

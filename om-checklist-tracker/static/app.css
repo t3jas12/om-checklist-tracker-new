@@ -40,3 +40,104 @@
 @keyframes solar-sheen{0%{transform:translateX(-45%)}100%{transform:translateX(45%)}}
 @media(max-width:620px){.login-aside{padding-bottom:46px}.solar-3d-stage{margin:10px auto 4px;height:158px;transform:scale(.88)}}
 @media(prefers-reduced-motion:reduce){.solar-sun,.solar-3d-panel,.solar-3d-shadow,.solar-glass::after{animation:none}.solar-3d-panel{transform:rotateX(22deg) rotateY(0deg)}}
+
+/* --- Unified Solar O&M Shell & UI Components (v5) --- */
+.topbar{gap:28px;padding:0 max(calc((100vw - 1220px)/2),24px)}
+.container{max-width:1220px;padding:34px 24px 80px}
+.brand-logo{width:40px;height:40px;border-radius:50%;object-fit:contain;flex:0 0 auto;box-shadow:0 2px 8px rgba(8,120,94,.16)}
+.topbar nav{gap:18px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.topbar nav::-webkit-scrollbar{display:none}
+.nav-sep{width:1px;height:18px;background:var(--line);flex:0 0 auto}
+.role-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.03em;white-space:nowrap}
+.role-chip.role-admin{background:#e6f4ee;color:#0b6b53;border:1px solid #c4e4d6}
+.role-chip.role-operator{background:#fef7e6;color:#9a6715;border:1px solid #f4deb0}
+
+/* Solar Cutoff Progress Meter */
+.cutoff-card{display:flex;flex-direction:column;gap:5px;min-width:215px;padding:9px 14px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow)}
+.cutoff-card.urgent{border-color:#f6c87a;background:#fffaf0}
+.cutoff-card.locked{border-color:#f0c7c2;background:#fff6f5}
+.cutoff-top{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11px;color:var(--muted)}
+.cutoff-top strong{color:var(--ink);font-size:12px}
+.cutoff-track{height:5px;border-radius:999px;background:#e9efec;overflow:hidden}
+.cutoff-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,#18835e,#e6ae46);transition:width .3s ease}
+.cutoff-card.urgent .cutoff-fill{background:linear-gradient(90deg,#d97706,#f59e0b)}
+.cutoff-card.locked .cutoff-fill{background:#b5473d}
+.cutoff-sub{font-size:10px;font-weight:700;color:#18835e}
+.cutoff-card.urgent .cutoff-sub{color:#b45309}
+.cutoff-card.locked .cutoff-sub{color:#a43d31}
+
+/* Solar Telemetry & KPI Strips */
+.solar-pulse-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:20px}
+.pulse-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:15px 18px;box-shadow:var(--shadow);border-top:3px solid var(--green)}
+.pulse-card.amber{border-top-color:var(--sun)}
+.pulse-card.fault{border-top-color:#dc2626;background:#fffafa}
+.pulse-card span{display:block;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.pulse-card strong{display:block;margin:4px 0 2px;font:800 24px/1.15 Manrope,sans-serif;color:var(--ink)}
+.pulse-card.fault strong{color:#b91c1c}
+.pulse-card small{font-size:11px;color:#7a8983}
+
+/* Clean Unified Filter Panel */
+.filter-panel{background:#fff;border:1px solid var(--line);border-radius:11px;padding:14px 18px;margin-bottom:18px;box-shadow:var(--shadow)}
+.filter-form{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:0}
+.filter-field{display:flex;flex-direction:column;gap:4px;min-width:150px;flex:1}
+.filter-field.compact{flex:0 0 145px;min-width:135px}
+.filter-field label{font-size:11px;font-weight:700;color:var(--muted)}
+.filter-field select,.filter-field input{width:100%;padding:7px 10px;border:1px solid #d7e1dc;border-radius:7px;background:#fff;color:var(--ink);font-size:12px;outline:none}
+.filter-field select:focus,.filter-field input:focus{border-color:#64a88e;box-shadow:0 0 0 3px #e9f5ef}
+
+/* Compact Action / Export Dropdown */
+.export-dropdown{position:relative;display:inline-block}
+.export-dropdown summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border:1px solid #dce9e3;border-radius:6px;background:#f7fbf9;color:#14765f;font-size:11px;font-weight:700;user-select:none}
+.export-dropdown summary::-webkit-details-marker{display:none}
+.export-dropdown[open] summary{background:#e3f3ed;border-color:#9dd0be}
+.export-menu{position:absolute;right:0;top:calc(100% + 4px);min-width:155px;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 28px rgba(15,35,29,.14);padding:5px;z-index:40;display:grid;gap:2px}
+.export-menu a{display:block;padding:6px 10px;border-radius:5px;font-size:11px;font-weight:600;color:var(--ink)}
+.export-menu a:hover{background:#edf6f2;color:var(--green)}
+
+/* Admin Site Telemetry Cards */
+.site-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+.site-card{background:#fff;border:1px solid var(--line);border-left:4px solid var(--green);border-radius:11px;padding:15px 16px;display:flex;flex-direction:column;gap:10px;transition:border-color .15s ease,box-shadow .15s ease}
+.site-card:hover{box-shadow:0 8px 22px rgba(25,53,47,.07)}
+.site-card.inactive{border-left-color:#d1d5db;opacity:.82}
+.site-card.has-fault{border-left-color:#b5473d}
+.site-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.site-card-title{font:800 15px/1.25 Manrope,sans-serif;color:var(--ink);margin:0}
+.site-card-sub{font-size:11px;color:var(--muted);margin-top:2px}
+.site-metrics-row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:8px 10px;border-radius:8px;background:#f7faf8;border:1px solid #eaf0ec}
+.site-metric span{display:block;font-size:9.5px;font-weight:700;color:#7a8983;text-transform:uppercase;letter-spacing:.04em}
+.site-metric strong{font:700 13px Manrope,sans-serif;color:var(--ink)}
+.site-card-foot{display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid #eef2f0;gap:8px;flex-wrap:wrap}
+
+/* Operator Shift Hero & Dual Hub */
+.plant-hero{display:flex;justify-content:space-between;align-items:center;gap:20px;background:linear-gradient(120deg,#0b654c 0%,#0f8261 60%,#13946e 100%);border-radius:14px;padding:24px 28px;color:#fff;margin-bottom:20px;position:relative;overflow:hidden;box-shadow:0 12px 30px rgba(11,101,76,.16)}
+.plant-hero::after{content:"";position:absolute;right:-40px;top:-40px;width:180px;height:180px;border-radius:50%;background:radial-gradient(circle,rgba(254,240,138,.22),transparent 70%);pointer-events:none}
+.plant-hero h2{margin:4px 0;font:800 23px/1.2 Manrope,sans-serif}
+.plant-hero-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.hero-stat-pill{padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);font-size:11px;font-weight:700;color:#fff}
+.operator-hub-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:16px;margin-bottom:20px}
+.hub-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px 20px;box-shadow:var(--shadow);display:flex;flex-direction:column;justify-content:space-between;gap:12px}
+.progress-bar-wrap{height:8px;border-radius:999px;background:#ebf1ee;overflow:hidden;margin:6px 0}
+.progress-bar-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,#08785e,#22a378);transition:width .25s ease}
+
+/* Sticky Checklist Progress Bar & DGPR Grouped Tabs */
+.sticky-fill-bar{position:sticky;top:10px;z-index:25;background:rgba(255,255,255,.96);backdrop-filter:blur(6px);border:1px solid #d5e2dc;border-radius:10px;padding:10px 16px;margin-bottom:14px;box-shadow:0 6px 18px rgba(15,35,29,.08);display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.sticky-fill-bar .progress-bar-wrap{flex:1;min-width:140px;max-width:260px;margin:0}
+.dgpr-tab-groups{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:18px;align-items:center}
+.dgpr-tab-cluster{display:flex;flex-wrap:wrap;gap:5px;padding:4px;background:#eef3f0;border:1px solid #dde6e1;border-radius:10px}
+.dgpr-tab-cluster-label{font-size:9.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#6f8079;padding:6px 8px;align-self:center}
+.dgpr-tab-cluster .admin-tab{padding:6px 11px;font-size:11.5px;border-radius:7px;margin:0}
+
+/* Operator Monthly Logbook Strip */
+.logbook-strip{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.log-dot{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;font-size:10px;font-weight:700;border:1px solid #dde6e1;background:#f8faf9;color:#7a8983}
+.log-dot.logged{background:#e3f3ed;border-color:#a5d8c5;color:#08785e}
+.log-dot.today{outline:2px solid #08785e;outline-offset:-1px}
+.log-dot.future{opacity:.45}
+
+/* Clean Badges */
+.badge.fault{background:#fee2e2;color:#a43d31}
+.badge.warn{background:#fef3c7;color:#92400e}
+.badge.neutral{background:#f1f5f3;color:#334e45}
+
+@media(max-width:920px){.solar-pulse-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.operator-hub-grid{grid-template-columns:1fr}}
+@media(max-width:620px){.solar-pulse-grid{grid-template-columns:1fr}.plant-hero{flex-direction:column;align-items:flex-start}}

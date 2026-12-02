@@ -1,34 +1,51 @@
-{% extends 'base.html' %}{% block title %}History · O&amp;M{% endblock %}{% block content %}<div class="page-heading"><div><div class="eyebrow">RECORDS &amp; SUBMISSIONS</div><h1>Checklist history</h1><p>{% if request.user.is_staff %}Review submissions across your solar sites and download monthly reports.{% else %}Your site's submitted checklists and monthly report exports.{% endif %}</p></div></div>
+{% extends 'base.html' %}{% block title %}History · O&amp;M{% endblock %}{% block content %}<div class="page-heading"><div><div class="eyebrow">{% if request.user.is_staff %}FLEET AUDIT LOGBOOK{% else %}PLANT SHIFT LOGBOOK · {{ operator_site.name }}{% endif %}</div><h1>Checklist history</h1><p>{% if request.user.is_staff %}Audit submissions across all solar sites, clean up junk records, and inspect site assignments.{% else %}Your plant's daily checklist coverage, past submissions, and monthly report exports.{% endif %}</p></div></div>
 
-<section class="panel" style="margin-bottom: 1.25rem; padding: 1rem 1.25rem;">
+{% if not request.user.is_staff and operator_logbook %}
+<section class="panel" style="padding:14px 18px;margin-bottom:16px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+    <div>
+      <strong style="font-size:13px;color:var(--ink);">Monthly Plant Logbook Coverage · {{ operator_logbook.month_label }}</strong>
+      <small class="muted" style="display:block;">{{ operator_logbook.logged_days_count }} / {{ operator_logbook.days_in_month }} day(s) recorded for {{ operator_site.name }}</small>
+    </div>
+    <span class="badge success">{{ operator_logbook.logged_days_count }} days logged</span>
+  </div>
+  <div class="logbook-strip">
+    {% for dp in operator_logbook.day_pills %}
+      <span class="log-dot {% if dp.logged %}logged{% endif %} {% if dp.is_today %}today{% endif %} {% if dp.is_future %}future{% endif %}" title="Day {{ dp.day }}{% if dp.logged %} · Submitted{% endif %}">{{ dp.day }}</span>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section class="filter-panel">
   <div style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem;">
-    <form class="filter-bar" method="get" style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: flex-end; margin: 0;">
+    <form class="filter-form" method="get">
       {% if request.user.is_staff %}
-      <div>
-        <label for="site" style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.25rem;">Site</label>
+      <div class="filter-field">
+        <label for="site">Site</label>
         <select name="site" id="site">
           <option value="">All sites</option>
           {% for site in sites %}<option value="{{ site.id }}" {% if selected_site == site.id|stringformat:'s' %}selected{% endif %}>{{ site.name }}</option>{% endfor %}
         </select>
       </div>
       {% endif %}
-      <div>
-        <label for="category" style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.25rem;">Group</label>
+      <div class="filter-field">
+        <label for="category">Group</label>
         <select name="category" id="category">
           <option value="">All groups</option>
           {% for cat in all_categories %}<option value="{{ cat }}" {% if selected_category == cat %}selected{% endif %}>{{ cat }}</option>{% endfor %}
         </select>
       </div>
-      <div>
-        <label for="template" style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.25rem;">Checklist</label>
+      <div class="filter-field">
+        <label for="template">Checklist</label>
         <select name="template" id="template">
           <option value="">All checklists</option>
           {% for tmpl in templates %}<option value="{{ tmpl.id }}" {% if selected_template == tmpl.id|stringformat:'s' %}selected{% endif %}>{{ tmpl.name }} (v{{ tmpl.version }})</option>{% endfor %}
         </select>
       </div>
-      <div>
-        <label for="month" style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.25rem;">Month</label>
-        <input type="month" name="month" id="month" value="{{ selected_month }}" style="padding: 0.42rem 0.6rem; border-radius: 6px; border: 1px solid #cbd5d1;">
+      <div class="filter-field compact">
+        <label for="month">Month</label>
+        <input type="month" name="month" id="month" value="{{ selected_month }}">
       </div>
       <button class="button secondary" type="submit">Filter</button>
       {% if selected_site or selected_category or selected_template or selected_month %}

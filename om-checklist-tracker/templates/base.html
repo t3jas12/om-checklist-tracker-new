@@ -3,28 +3,37 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>{% block title %}O and M Checklist Tracker{% endblock %}</title>
-  <link rel="stylesheet" href="{% static 'app.css' %}?v=4">
+  <link rel="stylesheet" href="{% static 'app.css' %}?v=5">
 </head>
 <body>
-  <header class="topbar"><a class="brand" href="{% url 'dashboard' %}"><span class="brand-mark">O&amp;M</span><span>Checklist tracker<small>Solar operations &amp; maintenance</small></span></a>
+  <header class="topbar"><a class="brand" href="{% url 'dashboard' %}"><img src="{% static 'company-logo-sunburst.png' %}" alt="Talf Energy logo" class="brand-logo"><span>O&amp;M Tracker<small>Solar operations &amp; daily records</small></span></a>
     {% if request.user.is_authenticated %}
       <nav>
         {% if request.user.is_staff %}
           <a href="{% url 'dashboard' %}" {% if request.resolver_match.url_name == 'dashboard' %}style="color:var(--green)"{% endif %}>Dashboard</a>
           <a href="{% url 'executive-summary' %}" {% if request.resolver_match.url_name == 'executive-summary' %}style="color:var(--green)"{% endif %}>Executive Summary</a>
           <a href="{% url 'history' %}" {% if request.resolver_match.url_name == 'history' %}style="color:var(--green)"{% endif %}>History</a>
-          <a href="{% url 'manage-users' %}" {% if request.resolver_match.url_name == 'manage-users' %}style="color:var(--green)"{% endif %}>Users</a>
-          <a href="{% url 'manage-sites' %}" {% if request.resolver_match.url_name == 'manage-sites' %}style="color:var(--green)"{% endif %}>Sites</a>
-          <a href="{% url 'manage-checklists' %}" {% if request.resolver_match.url_name == 'manage-checklists' %}style="color:var(--green)"{% endif %}>Checklists</a>
+          <span class="nav-sep" aria-hidden="true"></span>
+          <a href="{% url 'manage-users' %}" {% if request.resolver_match.url_name == 'manage-users' or request.resolver_match.url_name == 'edit-user' %}style="color:var(--green)"{% endif %}>Users</a>
+          <a href="{% url 'manage-sites' %}" {% if request.resolver_match.url_name == 'manage-sites' or request.resolver_match.url_name == 'edit-site' %}style="color:var(--green)"{% endif %}>Sites</a>
+          <a href="{% url 'manage-checklists' %}" {% if request.resolver_match.url_name == 'manage-checklists' or request.resolver_match.url_name == 'edit-checklist-template' or request.resolver_match.url_name == 'preview-checklist-template' %}style="color:var(--green)"{% endif %}>Checklists</a>
           <a href="{% url 'admin-settings' %}" {% if request.resolver_match.url_name == 'admin-settings' %}style="color:var(--green)"{% endif %}>Settings</a>
-          {% if request.user|has_dgpr_access %}<a href="{% url 'dgpr:dashboard' %}" class="dgpr-nav-btn {% if request.resolver_match.app_name == 'dgpr' %}active{% endif %}">DGPR</a>{% endif %}
+          {% if request.user|has_dgpr_access %}<span class="nav-sep" aria-hidden="true"></span><a href="{% url 'dgpr:dashboard' %}" class="dgpr-nav-btn {% if request.resolver_match.app_name == 'dgpr' %}active{% endif %}">DGPR</a>{% endif %}
         {% else %}
           <a href="{% url 'dashboard' %}" {% if request.resolver_match.url_name == 'dashboard' or request.resolver_match.url_name == 'checklist-form' or request.resolver_match.url_name == 'finalize-checklist' %}style="color:var(--green)"{% endif %}>Checklist</a>
           {% if request.user|has_dgpr_access %}<a href="{% url 'dgpr:dashboard' %}" class="dgpr-nav-btn {% if request.resolver_match.app_name == 'dgpr' %}active{% endif %}">DGPR</a>{% endif %}
           <a href="{% url 'history' %}" {% if request.resolver_match.url_name == 'history' %}style="color:var(--green)"{% endif %}>History</a>
         {% endif %}
       </nav>
-      <div class="account"><span>{{ request.user.get_full_name|default:request.user.username }}</span><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link-button">Sign out</button></form></div>
+      <div class="account">
+        {% if request.user.is_staff %}
+          <span class="role-chip role-admin">Fleet Admin</span>
+        {% else %}
+          <span class="role-chip role-operator">Site Operator</span>
+        {% endif %}
+        <span>{{ request.user.get_full_name|default:request.user.username }}</span>
+        <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link-button">Sign out</button></form>
+      </div>
     {% endif %}
   </header>
   <main class="container">

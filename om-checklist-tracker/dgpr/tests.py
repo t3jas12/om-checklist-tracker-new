@@ -220,6 +220,14 @@ class DgprSystemTests(TestCase):
             self.assertTrue(str(ws_sec[worst_cell].fill.start_color.rgb).endswith("FEE2E2"))
             self.assertGreater(len(ws_sec.conditional_formatting), 0)
 
+        # Negative (< 0) non-extreme cells on Difference Vs Average & Gen Loss Vs Average are light yellow (FFF2CC)
+        self.assertTrue(str(wb_na["Difference Vs Average"]["E5"].fill.start_color.rgb).endswith("FFF2CC"))
+        self.assertTrue(str(wb_na["Gen Loss Vs Average"]["E5"].fill.start_color.rgb).endswith("FFF2CC"))
+        # Positive non-extreme cells on those two sheets are NOT light yellow
+        self.assertFalse(str(wb_na["Difference Vs Average"]["E2"].fill.start_color.rgb).endswith("FFF2CC"))
+        # Gen. Loss Vs Top Performing Inv uses only best/worst highlights (not negative light yellow)
+        self.assertFalse(str(wb_na["Gen. Loss Vs Top Performing Inv"]["E3"].fill.start_color.rgb).endswith("FFF2CC"))
+
         ws_sum = wb_na["Summary"]
         self.assertEqual(ws_sum["A4"].value, "Best Performing Inverter (CUF)")
         self.assertEqual(ws_sum["A5"].value, "Worst Performing Inverter (CUF)")

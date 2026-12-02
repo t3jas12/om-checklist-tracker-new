@@ -3,18 +3,23 @@
 {% block content %}
 <div class="page-heading">
   <div>
-    <div class="eyebrow">OPERATIONS · {{ today|date:'l, d F Y' }}</div>
-    <h1>Daily site checklist</h1>
-    <p>Record and submit daily observations for your assigned solar site.</p>
+    <div class="eyebrow">PLANT SHIFT OPERATIONS · {{ today|date:'l, d F Y' }}</div>
+    <h1>My solar plant today</h1>
+    <p>Complete today's safety checklists and daily solar generation log before cutoff.</p>
   </div>
-  <div class="deadline-chip">
-    <span class="pulse"></span> Due by <strong>{{ deadline|time:'H:i' }} IST</strong>
+  <div class="cutoff-card {% if not cutoff_info.is_open %}locked{% elif cutoff_info.is_urgent %}urgent{% endif %}">
+    <div class="cutoff-top">
+      <span>Due by</span>
+      <strong>{{ deadline|time:'H:i' }} IST</strong>
+    </div>
+    <div class="cutoff-track"><div class="cutoff-fill" style="width:{{ cutoff_info.day_progress_pct }}%;"></div></div>
+    <span class="cutoff-sub">{{ cutoff_info.status_label }}</span>
   </div>
 </div>
 
-<section class="site-banner">
+<section class="site-banner plant-hero">
   <div>
-    <div class="eyebrow light">YOUR ASSIGNED SITE</div>
+    <div class="eyebrow light">YOUR ASSIGNED SOLAR PLANT</div>
     <h2>{{ site.name }}</h2>
     <p>
       {% for equipment in site.equipment.all %}
@@ -24,50 +29,118 @@
       {% endfor %}
       {% if site.location %} <span>·</span> {{ site.location }}{% endif %}
     </p>
+    <div class="plant-hero-meta">
+      {% if site_dc_kwp %}
+        <span class="hero-stat-pill">⚡ {{ site_dc_kwp|floatformat:1 }} kWp DC</span>
+        <span class="hero-stat-pill">{{ site_inverter_count }} Inverter{{ site_inverter_count|pluralize }}</span>
+        <span class="hero-stat-pill">{{ site_total_modules }} Modules</span>
+      {% endif %}
+      <span class="hero-stat-pill">✓ {{ checklist_submitted_count }} / {{ checklist_total_count }} Checklists Today</span>
+    </div>
   </div>
   <div class="sun-icon">☼</div>
 </section>
 
-{% if all_done %}
-  <section class="panel submitted-panel">
-    <div class="submitted-check">✓</div>
+<div class="operator-hub-grid">
+  <section class="hub-card">
     <div>
-      <span class="badge success">Complete</span>
-      <h2>All today's checklists are submitted</h2>
-      <p>All required daily checklists for {{ site.name }} have been locked and submitted for today. Submissions are read-only.</p>
-    </div>
-  </section>
-{% elif open %}
-  {% if eligible_count == 1 and next_template %}
-    <section class="panel start-panel">
-      <div>
-        <span class="badge pending" style="margin-bottom: 0.5rem;">Ready to fill</span>
-        <h2>Ready for: {{ next_template.name }}</h2>
-        <p>Complete observations before {{ deadline|time:'H:i' }} IST.</p>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <span class="eyebrow">1 · DAILY CHECKLIST PROGRESS</span>
+        <strong style="font-size:12px;color:var(--green);">{{ checklist_progress_pct }}% complete</strong>
       </div>
-      <a class="button primary" href="{% url 'checklist-form' %}?template_id={{ next_template.id }}">
-        Fill checklist <span>→</span>
+      <h2 style="margin:6px 0 4px;">
+        {% if all_done %}
+          All today's checklists submitted
+        {% elif not open %}
+          Submission cutoff has passed
+        {% elif eligible_count == 1 and next_template %}
+          Next up: {{ next_template.name }}
+        {% elif eligible_count > 1 %}
+          {{ eligible_count }} checklists ready to fill
+        {% else %}
+          Pending scheduled checklists
+        {% endif %}
+      </h2>
+      <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:{{ checklist_progress_pct }}%;"></div></div>
+      <p class="muted small" style="margin:4px 0 0;">
+        {% if all_done %}
+          All {{ checklist_total_count }} daily checklist{{ checklist_total_count|pluralize }} for {{ site.name }} are locked for today.
+        {% elif open %}
+          {{ checklist_submitted_count }} of {{ checklist_total_count }} completed · Submit before {{ deadline|time:'H:i' }} IST.
+        {% else %}
+          Today's checklist entry is locked. Contact your administrator if you need help.
+        {% endif %}
+      </p>
+    </div>
+    {% if open and eligible_count == 1 and next_template %}
+      <div>
+        <a class="button primary" href="{% url 'checklist-form' %}?template_id={{ next_template.id }}">
+          Fill checklist <span>→</span>
+        </a>
+      </div>
+    {% endif %}
+  </section>
+
+  {% if has_dgpr_access %}
+  <section class="hub-card" style="border-top:3px solid var(--sun);">
+    <div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="eyebrow">2 · DAILY GENERATION &amp; CLEANING (DGPR)</span>
+        {% if today_dgpr %}
+          <span class="badge success">● Filed today</span>
+        {% elif open %}
+          <span class="badge pending">Due today</span>
+        {% else %}
+          <span class="badge neutral">Locked</span>
+        {% endif %}
+      </div>
+      {% if today_dgpr %}
+        <div class="site-metrics-row" style="margin-top:10px;">
+          <div class="site-metric">
+            <span>Total Gen</span>
+            <strong>{{ today_dgpr.gen_kwh|floatformat:1 }} kWh</strong>
+          </div>
+          <div class="site-metric">
+            <span>Irradiation</span>
+            <strong>{{ today_dgpr.irradiation|floatformat:3 }}</strong>
+          </div>
+          <div class="site-metric">
+            <span>Net PR</span>
+            <strong>{% if today_dgpr.pr_pct %}{{ today_dgpr.pr_pct }}%{% else %}—{% endif %}</strong>
+          </div>
+        </div>
+        <p class="muted small" style="margin:8px 0 0;">
+          Net Billed: <strong>{{ today_dgpr.net_billed|floatformat:1 }} kWh</strong> · Modules Cleaned: <strong>{{ today_dgpr.cleaned_modules }}</strong>
+        </p>
+      {% else %}
+        <h2 style="margin:6px 0 4px;">Log today's inverter &amp; cleaning readings</h2>
+        <p class="muted small" style="margin:0;">Enter daily generation (kWh), modules cleaned, irradiation, and net billed for {{ site.name }}.</p>
+      {% endif %}
+      {% if active_dgpr_grants_count > 0 %}
+        <div style="margin-top:8px;">
+          <span class="badge warn">{{ active_dgpr_grants_count }} missed-date permission{{ active_dgpr_grants_count|pluralize }} unlocked by admin</span>
+        </div>
+      {% endif %}
+    </div>
+    <div>
+      <a class="button {% if today_dgpr %}secondary{% else %}primary{% endif %}" href="{% url 'dgpr:dashboard' %}">
+        {% if today_dgpr %}View / Edit Today's DGPR{% else %}Open DGPR Entry{% endif %} <span>→</span>
       </a>
-    </section>
-  {% elif eligible_count > 1 %}
-    <section class="panel start-panel">
-      <div>
-        <span class="badge pending" style="margin-bottom: 0.5rem;">{{ eligible_count }} checklists ready</span>
-        <h2>Choose a checklist to fill</h2>
-        <p>Use the “Fill now” action beside any available checklist below. Submit all checklists before {{ deadline|time:'H:i' }} IST.</p>
-      </div>
-    </section>
-  {% endif %}
-{% else %}
-  <section class="panel locked-panel">
-    <div class="lock-icon">⌑</div>
-    <div>
-      <span class="badge pending">Submission locked</span>
-      <h2>Today's cutoff has passed</h2>
-      <p>The daily checklist can no longer be submitted. Contact your administrator if you need help.</p>
     </div>
   </section>
-{% endif %}
+  {% else %}
+  <section class="hub-card">
+    <div>
+      <span class="eyebrow">PLANT RECORD SUMMARY</span>
+      <h2 style="margin:6px 0 4px;">{{ site.name }} Logbook</h2>
+      <p class="muted small" style="margin:0;">Review past submissions or download monthly Excel/PDF records for your assigned solar site.</p>
+    </div>
+    <div>
+      <a class="button secondary" href="{% url 'history' %}">Open Plant History <span>→</span></a>
+    </div>
+  </section>
+  {% endif %}
+</div>
 
 <!-- Today's Checklists Grouped by Equipment Category -->
 <section class="panel">

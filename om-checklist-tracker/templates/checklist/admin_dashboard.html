@@ -3,30 +3,40 @@
 {% block content %}
 <div class="page-heading">
   <div>
-    <div class="eyebrow">OVERVIEW · {{ today|date:'l, d F Y' }}</div>
+    <div class="eyebrow">SOLAR FLEET CONTROL · {{ today|date:'l, d F Y' }}</div>
     <h1>Good day, {{ request.user.first_name|default:request.user.username }}</h1>
-    <p>Track site submissions, review observations inline, and spot anything outstanding.</p>
+    <p>Monitor live checklist compliance, solar generation output, and active fault alerts across all plants.</p>
   </div>
-  <div class="deadline-chip">
-    <span class="pulse"></span> Daily cutoff <strong>{{ deadline|time:'H:i' }} IST</strong>
+  <div class="cutoff-card {% if not cutoff_info.is_open %}locked{% elif cutoff_info.is_urgent %}urgent{% endif %}">
+    <div class="cutoff-top">
+      <span>Daily cutoff</span>
+      <strong>{{ deadline|time:'H:i' }} IST</strong>
+    </div>
+    <div class="cutoff-track"><div class="cutoff-fill" style="width:{{ cutoff_info.day_progress_pct }}%;"></div></div>
+    <span class="cutoff-sub">{{ cutoff_info.status_label }}</span>
   </div>
 </div>
 
-<div class="stats-grid">
-  <article class="stat-card">
-    <span>Active sites</span>
-    <strong>{{ rows|length }}</strong>
-    <small>Assigned operations coverage</small>
+<div class="solar-pulse-grid">
+  <article class="pulse-card">
+    <span>Fleet DC Capacity</span>
+    <strong>{{ fleet_summary.dc_kwp|floatformat:1 }} kWp</strong>
+    <small>{{ fleet_summary.inverters }} inverters · {{ rows|length }} active site{{ rows|length|pluralize }}</small>
   </article>
-  <article class="stat-card">
-    <span>Completed sites</span>
-    <strong><span id="submitted-count">0</span></strong>
-    <small>All checklists received today</small>
+  <article class="pulse-card">
+    <span>Checklist Compliance Today</span>
+    <strong><span id="submitted-count">{{ fleet_summary.completed_sites }}</span> / {{ rows|length }}</strong>
+    <small><span id="pending-count">{{ fleet_summary.pending_sites }}</span> site{{ fleet_summary.pending_sites|pluralize }} awaiting completion</small>
   </article>
-  <article class="stat-card">
-    <span>Awaiting submission</span>
-    <strong id="pending-count">0</strong>
-    <small>Sites to follow up</small>
+  <article class="pulse-card amber">
+    <span>Today's Solar Generation</span>
+    <strong>{{ fleet_summary.today_gen_kwh|floatformat:1 }} kWh</strong>
+    <small>{{ fleet_summary.dgpr_logged }} / {{ rows|length }} DGPR filed{% if fleet_summary.avg_pr_pct %} · Avg Net PR {{ fleet_summary.avg_pr_pct }}%{% endif %}</small>
+  </article>
+  <article class="pulse-card {% if fleet_summary.non_op_total > 0 %}fault{% endif %}">
+    <span>Inverter &amp; Asset Alerts</span>
+    <strong>{% if fleet_summary.non_op_total > 0 %}{{ fleet_summary.non_op_total }} Non-Op{% else %}All Clear{% endif %}</strong>
+    <small>{% if fleet_summary.non_op_total > 0 %}Requires maintenance review{% else %}Zero non-operational alerts today{% endif %}</small>
   </article>
 </div>
 
@@ -248,28 +258,32 @@
     {% endif %}
 
   {% else %}
-    <!-- Today's Status Tab (Standard overview) -->
+    <!-- Today's Status Tab (Fleet Solar & Checklist Overview) -->
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>Site / equipment</th>
+            <th>Solar site &amp; capacity</th>
             <th>Assigned user</th>
-            <th>Checklists status</th>
-            <th>Latest submission</th>
+            <th>Checklist &amp; DGPR status</th>
+            <th>Latest filing</th>
             <th>Actions</th>
           </tr>
         </thead>
         <tbody>
           {% for row in rows %}
-            <tr data-is-complete="{% if row.is_complete %}true{% else %}false{% endif %}">
+            <tr data-is-complete="{% if row.is_complete %}true{% else %}false{% endif %}" {% if row.non_op_today > 0 %}style="background:#fffafa;"{% endif %}>
               <td>
                 <strong>{{ row.site.name }}</strong>
                 <small>
+                  {% if row.dgpr_dc_kwp %}
+                    <strong>{{ row.dgpr_dc_kwp|floatformat:1 }} kWp</strong> · {{ row.dgpr_inverter_count }} inverter{{ row.dgpr_inverter_count|pluralize }}
+                    {% if row.site.equipment.all %} · {% endif %}
+                  {% endif %}
                   {% for equipment in row.site.equipment.all %}
                     {{ equipment.name }}{% if not forloop.last %}, {% endif %}
                   {% empty %}
-                    Equipment not specified
+                    {% if not row.dgpr_dc_kwp %}Equipment not specified{% endif %}
                   {% endfor %}
                 </small>
               </td>
@@ -285,13 +299,20 @@
                 {% endif %}
               </td>
               <td>
-                {% if row.is_complete %}
-                  <span class="badge success">● Submitted ({{ row.completed_count }}/{{ row.total_required }})</span>
-                {% elif row.completed_count > 0 %}
-                  <span class="badge pending">● In progress ({{ row.completed_count }}/{{ row.total_required }})</span>
-                {% else %}
-                  <span class="badge pending">● Pending (0/{{ row.total_required }})</span>
-                {% endif %}
+                <div style="display:flex;gap:0.35rem;flex-wrap:wrap;align-items:center;">
+                  {% if row.is_complete %}
+                    <span class="badge success">● Submitted ({{ row.completed_count }}/{{ row.total_required }})</span>
+                  {% elif row.completed_count > 0 %}
+                    <span class="badge pending">● In progress ({{ row.completed_count }}/{{ row.total_required }})</span>
+                  {% else %}
+                    <span class="badge pending">● Pending (0/{{ row.total_required }})</span>
+                  {% endif %}
+                  {% if row.dgpr_today_rec %}
+                    <span class="badge success">DGPR: {{ row.dgpr_today_gen|floatformat:0 }} kWh{% if row.dgpr_today_pr_pct %} · PR {{ row.dgpr_today_pr_pct }}%{% endif %}</span>
+                  {% elif row.dgpr_inverter_count > 0 %}
+                    <span class="badge neutral">DGPR pending</span>
+                  {% endif %}
+                </div>
                 {% if row.group_progress %}
                   <div style="display:flex;gap:0.35rem;flex-wrap:wrap;margin-top:0.3rem;">
                     {% for gp in row.group_progress %}
@@ -299,11 +320,11 @@
                     {% endfor %}
                   </div>
                 {% endif %}
-                {% if row.choice_subs %}
-                  <div style="display:flex;gap:0.35rem;flex-wrap:wrap;margin-top:0.35rem;">
-                    {% for cs in row.choice_subs %}
-                      <a href="?tab=review&site={{ row.site.id }}&template={{ cs.template.id }}&start_date={{ today|date:'Y-m-d' }}&end_date={{ today|date:'Y-m-d' }}" class="badge" style="{% if cs.choice_summary.non_operational_count > 0 %}background:#fee2e2;color:#a43d31;{% else %}background:#e8f5ef;color:#18835e;{% endif %}">
-                        {{ cs.template.name }}: {{ cs.choice_summary.non_operational_count }} Non-Op / {{ cs.choice_summary.total_items }}
+                {% if row.alert_choice_subs %}
+                  <div style="display:flex;gap:0.35rem;flex-wrap:wrap;margin-top:0.3rem;">
+                    {% for cs in row.alert_choice_subs %}
+                      <a href="?tab=review&site={{ row.site.id }}&template={{ cs.template.id }}&start_date={{ today|date:'Y-m-d' }}&end_date={{ today|date:'Y-m-d' }}" class="badge fault">
+                        ⚠ {{ cs.template.name }}: {{ cs.choice_summary.non_operational_count }} Non-Op / {{ cs.choice_summary.total_items }}
                       </a>
                     {% endfor %}
                   </div>
@@ -317,14 +338,24 @@
                 {% endif %}
               </td>
               <td>
-                <div class="download-links">
+                <div style="display:flex;gap:0.45rem;align-items:center;flex-wrap:wrap;">
                   {% if row.submissions %}
-                    <a class="table-action" href="?tab=review&site={{ row.site.id }}&start_date={{ today|date:'Y-m-d' }}&end_date={{ today|date:'Y-m-d' }}">Inline review</a>
-                    <a href="{% url 'export-submission' row.first_submission.id 'xlsx' %}">Today Excel</a>
-                    <a href="{% url 'export-submission' row.first_submission.id 'pdf' %}">Today PDF</a>
+                    <a class="table-action" href="?tab=review&site={{ row.site.id }}&start_date={{ today|date:'Y-m-d' }}&end_date={{ today|date:'Y-m-d' }}">Review</a>
                   {% endif %}
-                  <a href="{% url 'export-monthly' 'xlsx' %}?site={{ row.site.id }}&month={{ current_month_str }}">Month Excel</a>
-                  <a href="{% url 'export-monthly' 'pdf' %}?site={{ row.site.id }}&month={{ current_month_str }}">Month PDF</a>
+                  <details class="export-dropdown">
+                    <summary>Export ▾</summary>
+                    <div class="export-menu">
+                      {% if row.submissions %}
+                        <a href="{% url 'export-submission' row.first_submission.id 'xlsx' %}">Today Excel (.xlsx)</a>
+                        <a href="{% url 'export-submission' row.first_submission.id 'pdf' %}">Today PDF (.pdf)</a>
+                      {% endif %}
+                      <a href="{% url 'export-monthly' 'xlsx' %}?site={{ row.site.id }}&month={{ current_month_str }}">Month Excel (.xlsx)</a>
+                      <a href="{% url 'export-monthly' 'pdf' %}?site={{ row.site.id }}&month={{ current_month_str }}">Month PDF (.pdf)</a>
+                      {% if row.dgpr_inverter_count > 0 %}
+                        <a href="{% url 'dgpr:dashboard' %}?site={{ row.site.id }}">Open Site DGPR →</a>
+                      {% endif %}
+                    </div>
+                  </details>
                 </div>
               </td>
             </tr>

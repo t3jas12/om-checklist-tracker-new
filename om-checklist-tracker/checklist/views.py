@@ -42,6 +42,8 @@ from .services.exports import excel_response, pdf_response, range_excel_response
 from .services.summary import build_executive_summary, summarize_submission_choices
 from .services.workbook_import import import_uploaded_csv, import_uploaded_excel, import_uploaded_pdf
 
+from dgpr.models import DgprDailyRecord, DgprInverter, active_dgpr_permissions_for_site, can_access_dgpr
+
 User = get_user_model()
 
 
@@ -204,10 +206,16 @@ def executive_summary(request):
 
 @login_required
 def dashboard(request):
+    now_local = timezone.localtime()
     today = timezone.localdate()
+    cutoff_info = GlobalSettings.cutoff_summary(now=now_local)
     if is_admin(request.user):
         active_tab = request.GET.get("tab", "status")
-        all_sites = Site.objects.filter(active=True).prefetch_related("checklists__template", "equipment", "user_assignment__user").order_by("name")
+        all_sites = list(
+            Site.objects.filter(active=True)
+            .prefetch_related("checklists__template", "equipment", "user_assignment__user", "dgpr_inverters")
+            .order_by("name")
+        )
 
         # Today's status tab data
         today_submissions = list(
@@ -220,8 +228,22 @@ def dashboard(request):
             s.choice_summary = summarize_submission_choices(s, list(s.answers.all()))
             site_submissions.setdefault(s.site_id, []).append(s)
 
+        today_dgpr_records = {
+            rec.site_id: rec
+            for rec in DgprDailyRecord.objects.filter(date=today).prefetch_related("inverter_generations")
+        }
+
         site_cat_map = _site_category_map()
         rows = []
+        fleet_dc_kwp = 0.0
+        fleet_inverters = 0
+        fleet_today_gen_kwh = 0.0
+        fleet_today_net_kwh = 0.0
+        fleet_dgpr_logged = 0
+        fleet_non_op_total = 0
+        fleet_pr_samples = []
+        completed_sites_count = 0
+
         for site in all_sites:
             assigned_checklists = list(site.checklists.filter(active=True).select_related("template").order_by("position"))
             subs = site_submissions.get(site.id, [])
@@ -229,8 +251,30 @@ def dashboard(request):
             total_req = len(assigned_checklists) if assigned_checklists else 1
             completed_count = len(subs)
             is_complete = completed_count >= total_req if assigned_checklists else (completed_count > 0)
+            if is_complete:
+                completed_sites_count += 1
             choice_subs = [s for s in subs if s.choice_summary]
             non_op_today = sum(s.choice_summary["non_operational_count"] for s in choice_subs)
+            alert_choice_subs = [s for s in choice_subs if s.choice_summary["non_operational_count"] > 0]
+            fleet_non_op_total += non_op_today
+
+            active_invs = [inv for inv in site.dgpr_inverters.all() if inv.is_active]
+            site_dc_kwp = round(sum(inv.dc_capacity for inv in active_invs), 1)
+            fleet_dc_kwp += site_dc_kwp
+            fleet_inverters += len(active_invs)
+
+            dgpr_rec = today_dgpr_records.get(site.id)
+            dgpr_today_gen = None
+            dgpr_today_pr_pct = None
+            if dgpr_rec is not None:
+                fleet_dgpr_logged += 1
+                inv_gens = [ig.generation_kwh for ig in dgpr_rec.inverter_generations.all() if ig.generation_kwh is not None]
+                dgpr_today_gen = round(sum(inv_gens), 1) if inv_gens else 0.0
+                fleet_today_gen_kwh += dgpr_today_gen
+                fleet_today_net_kwh += float(dgpr_rec.net_billed or 0.0)
+                if site_dc_kwp > 0 and dgpr_rec.irradiation and dgpr_rec.irradiation > 0:
+                    dgpr_today_pr_pct = round((float(dgpr_rec.net_billed or 0.0) / (site_dc_kwp * dgpr_rec.irradiation)) * 100, 1)
+                    fleet_pr_samples.append(dgpr_today_pr_pct)
 
             group_counts = {}
             for sc in assigned_checklists:
@@ -254,8 +298,27 @@ def dashboard(request):
                 "total_required": total_req,
                 "is_complete": is_complete,
                 "choice_subs": choice_subs,
+                "alert_choice_subs": alert_choice_subs,
                 "non_op_today": non_op_today,
+                "dgpr_inverter_count": len(active_invs),
+                "dgpr_dc_kwp": site_dc_kwp,
+                "dgpr_today_rec": dgpr_rec,
+                "dgpr_today_gen": dgpr_today_gen,
+                "dgpr_today_pr_pct": dgpr_today_pr_pct,
             })
+
+        fleet_summary = {
+            "total_sites": len(rows),
+            "completed_sites": completed_sites_count,
+            "pending_sites": max(0, len(rows) - completed_sites_count),
+            "dc_kwp": round(fleet_dc_kwp, 1),
+            "inverters": fleet_inverters,
+            "today_gen_kwh": round(fleet_today_gen_kwh, 1),
+            "today_net_kwh": round(fleet_today_net_kwh, 1),
+            "avg_pr_pct": round(sum(fleet_pr_samples) / len(fleet_pr_samples), 1) if fleet_pr_samples else None,
+            "dgpr_logged": fleet_dgpr_logged,
+            "non_op_total": fleet_non_op_total,
+        }
 
         # Inline review tab data
         review_site_id = request.GET.get("site", "")
@@ -286,8 +349,10 @@ def dashboard(request):
 
         return render(request, "checklist/admin_dashboard.html", {
             "rows": rows,
+            "fleet_summary": fleet_summary,
             "today": today,
-            "deadline": GlobalSettings.get_solo().deadline,
+            "deadline": cutoff_info["deadline"],
+            "cutoff_info": cutoff_info,
             "active_tab": active_tab,
             "all_sites": all_sites,
             "all_templates": all_templates,
@@ -320,6 +385,33 @@ def dashboard(request):
     has_any = any(item["submission"] is not None for item in checklist_status_list)
     first_submission = next((item["submission"] for item in checklist_status_list if item["submission"]), None)
 
+    checklist_total_count = len(checklist_status_list)
+    checklist_submitted_count = sum(1 for item in checklist_status_list if item.get("submission") is not None)
+    checklist_progress_pct = int(round((checklist_submitted_count / checklist_total_count) * 100)) if checklist_total_count else 0
+
+    site_invs = list(DgprInverter.objects.filter(site=site, is_active=True))
+    site_dc_kwp = round(sum(inv.dc_capacity for inv in site_invs), 1)
+    site_total_modules = sum(inv.total_modules for inv in site_invs)
+    today_dgpr_rec = DgprDailyRecord.objects.filter(site=site, date=today).prefetch_related("inverter_generations").first()
+    today_dgpr = None
+    if today_dgpr_rec:
+        ig_list = list(today_dgpr_rec.inverter_generations.all())
+        tot_gen = round(sum(ig.generation_kwh or 0.0 for ig in ig_list), 1)
+        tot_clean = sum(ig.modules_cleaned or 0 for ig in ig_list)
+        net_pr_pct = (
+            round((float(today_dgpr_rec.net_billed or 0.0) / (site_dc_kwp * today_dgpr_rec.irradiation)) * 100, 1)
+            if (site_dc_kwp > 0 and today_dgpr_rec.irradiation and today_dgpr_rec.irradiation > 0)
+            else None
+        )
+        today_dgpr = {
+            "gen_kwh": tot_gen,
+            "irradiation": today_dgpr_rec.irradiation,
+            "net_billed": today_dgpr_rec.net_billed,
+            "pr_pct": net_pr_pct,
+            "cleaned_modules": tot_clean,
+        }
+    active_dgpr_grants = active_dgpr_permissions_for_site(site, now=now_local) if site_invs else []
+
     return render(request, "checklist/user_dashboard.html", {
         "site": site,
         "submission": first_submission,
@@ -330,8 +422,18 @@ def dashboard(request):
         "all_done": all_done,
         "has_any": has_any,
         "today": today,
-        "deadline": GlobalSettings.get_solo().deadline,
-        "open": GlobalSettings.is_open(),
+        "deadline": cutoff_info["deadline"],
+        "cutoff_info": cutoff_info,
+        "open": cutoff_info["is_open"],
+        "checklist_total_count": checklist_total_count,
+        "checklist_submitted_count": checklist_submitted_count,
+        "checklist_progress_pct": checklist_progress_pct,
+        "site_dc_kwp": site_dc_kwp,
+        "site_inverter_count": len(site_invs),
+        "site_total_modules": site_total_modules,
+        "today_dgpr": today_dgpr,
+        "has_dgpr_access": can_access_dgpr(request.user, site=site),
+        "active_dgpr_grants_count": len(active_dgpr_grants),
     })
 
 
@@ -786,6 +888,37 @@ def history(request):
                 "latest_date": all_site_dates[0] if all_site_dates else None,
             })
 
+    operator_logbook = None
+    if not is_admin(request.user) and operator_site is not None:
+        log_month_str = selected_month or today.strftime("%Y-%m")
+        try:
+            lm_dt = datetime.strptime(log_month_str, "%Y-%m").date()
+        except ValueError:
+            lm_dt = today.replace(day=1)
+        lm_days = calendar.monthrange(lm_dt.year, lm_dt.month)[1]
+        lm_start = lm_dt.replace(day=1)
+        lm_end = lm_dt.replace(day=lm_days)
+        logged_dates = set(
+            Submission.objects.filter(
+                site=operator_site, checklist_date__range=[lm_start, lm_end]
+            ).values_list("checklist_date", flat=True)
+        )
+        day_pills = []
+        for d_num in range(1, lm_days + 1):
+            d_obj = date(lm_dt.year, lm_dt.month, d_num)
+            day_pills.append({
+                "day": d_num,
+                "logged": d_obj in logged_dates,
+                "is_today": d_obj == today,
+                "is_future": d_obj > today,
+            })
+        operator_logbook = {
+            "month_label": lm_start.strftime("%B %Y"),
+            "days_in_month": lm_days,
+            "logged_days_count": len(logged_dates),
+            "day_pills": day_pills,
+        }
+
     return render(request, "checklist/history.html", {
         "submissions": submissions_list,
         "sites": sites,
@@ -799,6 +932,7 @@ def history(request):
         "export_month": selected_month or today.strftime("%Y-%m"),
         "current_query": request.GET.urlencode(),
         "site_overview_rows": site_overview_rows,
+        "operator_logbook": operator_logbook,
     })
 
 
@@ -994,8 +1128,33 @@ def manage_sites(request):
             return redirect("manage-sites")
     else:
         form = SiteForm()
-    sites = Site.objects.prefetch_related("user_assignment__user", "equipment").order_by("name")
-    return render(request, "checklist/manage_sites.html", {"form": form, "sites": sites})
+    today = timezone.localdate()
+    sites = list(
+        Site.objects.prefetch_related("user_assignment__user", "equipment", "checklists__template", "dgpr_inverters")
+        .order_by("name")
+    )
+    today_sub_counts = {
+        row["site_id"]: row["cnt"]
+        for row in Submission.objects.filter(checklist_date=today).values("site_id").annotate(cnt=Count("id"))
+    }
+    today_dgpr_ids = set(DgprDailyRecord.objects.filter(date=today).values_list("site_id", flat=True))
+    site_cards = []
+    for s in sites:
+        active_invs = [inv for inv in s.dgpr_inverters.all() if inv.is_active]
+        active_checklists = [sc for sc in s.checklists.all() if sc.active]
+        site_cards.append({
+            "site": s,
+            "inverter_count": len(active_invs),
+            "dc_kwp": round(sum(inv.dc_capacity for inv in active_invs), 1),
+            "checklist_count": len(active_checklists),
+            "today_subs": today_sub_counts.get(s.id, 0),
+            "today_dgpr": s.id in today_dgpr_ids,
+        })
+    return render(request, "checklist/manage_sites.html", {
+        "form": form,
+        "sites": sites,
+        "site_cards": site_cards,
+    })
 
 
 @login_required

@@ -14,41 +14,41 @@
 </div>
 
 <div class="stats-grid">
-  <article class="stat-card">
+  <article class="pulse-card">
     <span>Sites reviewed</span>
     <strong>{{ executive_summaries|length }}</strong>
     <small>{{ start_date|date:'d M Y' }} – {{ end_date|date:'d M Y' }}</small>
   </article>
-  <article class="stat-card" style="{% if sites_with_issues > 0 %}border-color:#fca5a5;background:#fff5f5;{% endif %}">
-    <span style="{% if sites_with_issues > 0 %}color:#991b1b;{% endif %}">Sites with non-operational assets</span>
-    <strong style="{% if sites_with_issues > 0 %}color:#dc2626;{% endif %}">{{ sites_with_issues }}</strong>
+  <article class="pulse-card {% if sites_with_issues > 0 %}fault{% endif %}">
+    <span>Sites with non-operational assets</span>
+    <strong>{{ sites_with_issues }}</strong>
     <small>Sites requiring maintenance attention</small>
   </article>
-  <article class="stat-card" style="{% if total_non_op > 0 %}border-color:#fca5a5;background:#fff5f5;{% endif %}">
-    <span style="{% if total_non_op > 0 %}color:#991b1b;{% endif %}">Total non-operational assets</span>
-    <strong style="{% if total_non_op > 0 %}color:#dc2626;{% endif %}">{{ total_non_op }}</strong>
+  <article class="pulse-card {% if total_non_op > 0 %}fault{% endif %}">
+    <span>Total non-operational assets</span>
+    <strong>{{ total_non_op }}</strong>
     <small>Highlighted in red below per day</small>
   </article>
 </div>
 
-<section class="panel" style="margin-bottom: 1.5rem; background: #fef2f2; border: 1px solid #fecaca;">
-  <form method="get" style="display: flex; flex-wrap: wrap; gap: 0.85rem; align-items: flex-end;">
-    <div style="flex: 1; min-width: 190px;">
-      <label style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.35rem;">Site</label>
-      <select name="site" style="width: 100%; padding: 0.5rem; border-radius: 6px; border: 1px solid #cbd5d1; background: #fff;">
+<section class="filter-panel">
+  <form method="get" class="filter-form">
+    <div class="filter-field">
+      <label>Site</label>
+      <select name="site">
         <option value="">All active sites</option>
         {% for site in all_sites %}
           <option value="{{ site.id }}" {% if selected_site == site.id|stringformat:'s' %}selected{% endif %}>{{ site.name }}</option>
         {% endfor %}
       </select>
     </div>
-    <div style="min-width: 145px;">
-      <label style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.35rem;">From date</label>
-      <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" style="width: 100%; padding: 0.45rem; border-radius: 6px; border: 1px solid #cbd5d1; background: #fff;">
+    <div class="filter-field compact">
+      <label>From date</label>
+      <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}">
     </div>
-    <div style="min-width: 145px;">
-      <label style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.35rem;">To date</label>
-      <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" style="width: 100%; padding: 0.45rem; border-radius: 6px; border: 1px solid #cbd5d1; background: #fff;">
+    <div class="filter-field compact">
+      <label>To date</label>
+      <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}">
     </div>
     <div>
       <button class="button primary" style="padding: 0.5rem 1.15rem;" type="submit">Filter</button>

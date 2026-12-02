@@ -1656,6 +1656,61 @@ class PreviewBackAndDeleteUserTests(TestCase):
         self.assertFalse(Answer.objects.filter(submission_id=sub1.pk).exists())
         self.assertTrue(Submission.objects.filter(pk=sub2.pk).exists())
 
+    def test_site_status_hides_zero_non_op_badge_and_shows_role_disparity(self):
+        today = timezone.localdate()
+        self.template.category = "Inverters"
+        self.template.save(update_fields=["category"])
+
+        # 1. Submission with 0 Non-Operational items -> Admin Site Status must NOT display Non-Op badge
+        sub_ok = Submission.objects.create(
+            site=self.site,
+            template=self.template,
+            submitted_by=self.operator,
+            checklist_date=today,
+        )
+        Answer.objects.create(submission=sub_ok, item=self.cp_bool, value="YES")
+        Answer.objects.create(submission=sub_ok, item=self.cp_choice, value="Operational")
+
+        self.client.force_login(self.admin)
+        admin_dash_ok = self.client.get("/")
+        self.assertEqual(admin_dash_ok.status_code, 200)
+        self.assertContains(admin_dash_ok, "Fleet Admin")
+        self.assertContains(admin_dash_ok, "All Clear")
+        self.assertNotContains(admin_dash_ok, "0 Non-Op /")
+
+        # Admin Sites tab shows solar site telemetry cards
+        sites_resp = self.client.get("/manage/sites/")
+        self.assertEqual(sites_resp.status_code, 200)
+        self.assertContains(sites_resp, "Solar sites portfolio")
+        self.assertContains(sites_resp, "DC Capacity")
+
+        # 2. Switch answer to Non-Operational -> Non-Op alert badge MUST appear in Admin Site Status
+        ans_choice = Answer.objects.get(submission=sub_ok, item=self.cp_choice)
+        ans_choice.value = "Non-Operational"
+        ans_choice.save(update_fields=["value"])
+
+        admin_dash_alert = self.client.get("/")
+        self.assertContains(admin_dash_alert, "1 Non-Op / 1")
+
+        # 3. Operator sees Plant Shift Operations hub, logbook coverage, and sticky checklist fill bar
+        self.client.force_login(self.operator)
+        op_dash = self.client.get("/")
+        self.assertEqual(op_dash.status_code, 200)
+        self.assertContains(op_dash, "Site Operator")
+        self.assertContains(op_dash, "My solar plant today")
+        self.assertNotContains(op_dash, "Solar sites portfolio")
+
+        op_hist = self.client.get("/history/")
+        self.assertEqual(op_hist.status_code, 200)
+        self.assertContains(op_hist, "Monthly Plant Logbook Coverage")
+
+        second_tmpl = ChecklistTemplate.objects.create(name="Inv 2", version=1)
+        ChecklistItem.objects.create(template=second_tmpl, checkpoint_no=1, description="Check", answer_type="boolean", position=1)
+        SiteChecklist.objects.create(site=self.site, template=second_tmpl, position=0, active=True)
+        form_resp = self.client.get(f"/checklist/?template_id={second_tmpl.pk}")
+        self.assertEqual(form_resp.status_code, 200)
+        self.assertContains(form_resp, "fill-progress-bar")
+
 
 
 
