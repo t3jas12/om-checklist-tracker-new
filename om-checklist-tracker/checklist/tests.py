@@ -1711,6 +1711,157 @@ class PreviewBackAndDeleteUserTests(TestCase):
         self.assertEqual(form_resp.status_code, 200)
         self.assertContains(form_resp, "fill-progress-bar")
 
+    def test_permissions_tab_calendar_random_dates_and_checklist_refill(self):
+        from datetime import datetime
+        from unittest.mock import patch
+        from checklist.models import ChecklistDatePermission
+        from dgpr.models import DgprDatePermission
+
+        gs = GlobalSettings.get_solo()
+        gs.deadline = time(17, 0)
+        gs.save()
+
+        before_cutoff = timezone.make_aware(datetime(2026, 11, 30, 14, 0))
+        after_cutoff = timezone.make_aware(datetime(2026, 11, 30, 17, 5))
+
+        # Operator cannot access /manage/permissions/
+        self.client.force_login(self.operator)
+        self.assertEqual(self.client.get("/manage/permissions/").status_code, 302)
+
+        # Admin sees Permissions tab and random-date calendar UI
+        self.client.force_login(self.admin)
+        with patch("django.utils.timezone.localtime", return_value=before_cutoff), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            perm_page = self.client.get("/manage/permissions/")
+            self.assertEqual(perm_page.status_code, 200)
+            self.assertContains(perm_page, 'href="/manage/permissions/"')
+            self.assertContains(perm_page, "perm-cal-grid")
+            self.assertContains(perm_page, "Grant permission for")
+
+            # Existing submission on 2026-11-28 (to verify Refill)
+            existing_sub = Submission.objects.create(
+                site=self.site,
+                template=self.template,
+                submitted_by=self.operator,
+                checklist_date=date(2026, 11, 28),
+                remarks="Original entry",
+            )
+            Answer.objects.create(submission=existing_sub, item=self.cp_bool, value="NO")
+            Answer.objects.create(submission=existing_sub, item=self.cp_choice, value="Non Operational")
+
+            # Grant Checklist permission for two random calendar dates (2026-11-26 & 2026-11-28)
+            g_resp = self.client.post("/manage/permissions/", {
+                "site": self.site.pk,
+                "permission_for": "checklist",
+                "selected_dates": "2026-11-26,2026-11-28",
+                "note": "Random dates audit",
+            })
+            self.assertRedirects(g_resp, "/manage/permissions/")
+            cl_perm = ChecklistDatePermission.objects.get(site=self.site)
+            self.assertEqual(cl_perm.selected_dates, ["2026-11-26", "2026-11-28"])
+            self.assertEqual(cl_perm.active_until_date, date(2026, 11, 30))
+
+        # Operator can now fill missed 2026-11-26 and refill 2026-11-28 before 17:00 cutoff
+        self.client.force_login(self.operator)
+        with patch("django.utils.timezone.localtime", return_value=before_cutoff), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            op_dash = self.client.get("/?date=2026-11-28")
+            self.assertEqual(op_dash.status_code, 200)
+            self.assertContains(op_dash, "Unlocked Missed / Refill Checklist Dates")
+            self.assertContains(op_dash, "26 Nov 2026")
+            self.assertContains(op_dash, "Refill")
+
+            # Fill missed date 2026-11-26
+            self.client.post("/checklist/", {
+                "template_id": self.template.pk,
+                "checklist_date": "2026-11-26",
+                f"item_{self.cp_bool.pk}": "YES",
+                f"item_{self.cp_choice.pk}": "Operational",
+                "remarks": "Missed date filled",
+            })
+            fin_missed = self.client.post("/checklist/finalize/", {
+                "template_id": self.template.pk,
+                "checklist_date": "2026-11-26",
+                "confirm_lockin": "yes",
+            })
+            self.assertEqual(fin_missed.status_code, 302)
+            self.assertTrue(Submission.objects.filter(site=self.site, checklist_date=date(2026, 11, 26)).exists())
+
+            # Refill already-submitted date 2026-11-28
+            self.client.post("/checklist/", {
+                "template_id": self.template.pk,
+                "checklist_date": "2026-11-28",
+                f"item_{self.cp_bool.pk}": "YES",
+                f"item_{self.cp_choice.pk}": "Operational",
+                "remarks": "Refilled entry",
+            })
+            self.client.post("/checklist/finalize/", {
+                "template_id": self.template.pk,
+                "checklist_date": "2026-11-28",
+                "confirm_lockin": "yes",
+            })
+            existing_sub.refresh_from_db()
+            self.assertEqual(existing_sub.remarks, "Refilled entry")
+            self.assertEqual(Answer.objects.get(submission=existing_sub, item=self.cp_choice).value, "Operational")
+
+            # Unlisted random date 2026-11-27 stays blocked
+            blocked = self.client.get(f"/checklist/?template_id={self.template.pk}&date=2026-11-27")
+            self.assertRedirects(blocked, "/")
+
+        # After 17:00 cutoff passes, grant auto-expires
+        with patch("django.utils.timezone.localtime", return_value=after_cutoff), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            expired_get = self.client.get(f"/checklist/?template_id={self.template.pk}&date=2026-11-26")
+            self.assertRedirects(expired_get, "/")
+
+        # Admin can grant for Both (Checklist & DGPR) with allow_all_past and revoke from Permissions tab
+        self.client.force_login(self.admin)
+        with patch("django.utils.timezone.localtime", return_value=before_cutoff), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            self.client.post("/manage/permissions/", {
+                "site": self.site.pk,
+                "permission_for": "both",
+                "allow_all_past": "on",
+                "note": "Full backfill window",
+            })
+            self.assertEqual(ChecklistDatePermission.objects.filter(site=self.site, allow_all_past=True).count(), 1)
+            dgpr_perm = DgprDatePermission.objects.get(site=self.site, allow_all_past=True)
+            self.client.post(f"/manage/permissions/dgpr/{dgpr_perm.pk}/revoke/")
+            dgpr_perm.refresh_from_db()
+            self.assertIsNotNone(dgpr_perm.revoked_at)
+
+            # Sitewise permission record shows active and revoked entries per site & supports filters
+            rec_page = self.client.get(f"/manage/permissions/?filter_site={self.site.pk}")
+            self.assertEqual(rec_page.status_code, 200)
+            self.assertContains(rec_page, "Sitewise permission record")
+            self.assertContains(rec_page, "Random dates audit")
+            self.assertContains(rec_page, "Full backfill window")
+            self.assertContains(rec_page, "Revoked")
+
+            revoked_only = self.client.get(f"/manage/permissions/?filter_site={self.site.pk}&filter_module=dgpr&filter_status=revoked")
+            self.assertEqual(revoked_only.status_code, 200)
+            self.assertContains(revoked_only, "1 record")
+            self.assertContains(revoked_only, "Checklist: 0")
+            self.assertContains(revoked_only, "DGPR: 1")
+            sitewise_html = revoked_only.content.decode().split("Sitewise permission record", 1)[1]
+            self.assertIn("Full backfill window", sitewise_html)
+            self.assertNotIn("Random dates audit", sitewise_html)
+
+    def test_admin_dashboard_hides_fleet_dc_capacity_and_renders_clear_compliance_card(self):
+        self.client.force_login(self.admin)
+        resp = self.client.get("/")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode()
+        self.assertNotIn("Fleet DC Capacity", html)
+        self.assertIn("Checklist Compliance Today", html)
+        self.assertIn("0 of 1 site", html)
+        self.assertIn("0 completed · 1 pending", html)
+
+
 
 
 

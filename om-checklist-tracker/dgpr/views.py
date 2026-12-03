@@ -361,6 +361,7 @@ def grant_permission(request):
         allow_all_past=cleaned["allow_all_past"],
         start_date=cleaned["start_date"],
         end_date=cleaned["end_date"],
+        selected_dates=cleaned.get("selected_dates", []),
         active_until_date=active_until,
         note=cleaned.get("note", "").strip(),
         granted_by=request.user,

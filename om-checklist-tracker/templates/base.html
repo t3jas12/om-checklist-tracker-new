@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>{% block title %}O and M Checklist Tracker{% endblock %}</title>
-  <link rel="stylesheet" href="{% static 'app.css' %}?v=5">
+  <link rel="stylesheet" href="{% static 'app.css' %}?v=7">
 </head>
 <body>
   <header class="topbar"><a class="brand" href="{% url 'dashboard' %}"><img src="{% static 'company-logo-sunburst.png' %}" alt="Talf Energy logo" class="brand-logo"><span>O&amp;M Tracker<small>Solar operations &amp; daily records</small></span></a>
@@ -17,6 +17,7 @@
           <a href="{% url 'manage-users' %}" {% if request.resolver_match.url_name == 'manage-users' or request.resolver_match.url_name == 'edit-user' %}style="color:var(--green)"{% endif %}>Users</a>
           <a href="{% url 'manage-sites' %}" {% if request.resolver_match.url_name == 'manage-sites' or request.resolver_match.url_name == 'edit-site' %}style="color:var(--green)"{% endif %}>Sites</a>
           <a href="{% url 'manage-checklists' %}" {% if request.resolver_match.url_name == 'manage-checklists' or request.resolver_match.url_name == 'edit-checklist-template' or request.resolver_match.url_name == 'preview-checklist-template' %}style="color:var(--green)"{% endif %}>Checklists</a>
+          <a href="{% url 'manage-permissions' %}" {% if request.resolver_match.url_name == 'manage-permissions' %}style="color:var(--green)"{% endif %}>Permissions</a>
           <a href="{% url 'admin-settings' %}" {% if request.resolver_match.url_name == 'admin-settings' %}style="color:var(--green)"{% endif %}>Settings</a>
           {% if request.user|has_dgpr_access %}<span class="nav-sep" aria-hidden="true"></span><a href="{% url 'dgpr:dashboard' %}" class="dgpr-nav-btn {% if request.resolver_match.app_name == 'dgpr' %}active{% endif %}">DGPR</a>{% endif %}
         {% else %}

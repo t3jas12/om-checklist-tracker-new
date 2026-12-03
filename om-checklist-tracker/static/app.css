@@ -41,12 +41,15 @@
 @media(max-width:620px){.login-aside{padding-bottom:46px}.solar-3d-stage{margin:10px auto 4px;height:158px;transform:scale(.88)}}
 @media(prefers-reduced-motion:reduce){.solar-sun,.solar-3d-panel,.solar-3d-shadow,.solar-glass::after{animation:none}.solar-3d-panel{transform:rotateX(22deg) rotateY(0deg)}}
 
-/* --- Unified Solar O&M Shell & UI Components (v5) --- */
-.topbar{gap:28px;padding:0 max(calc((100vw - 1220px)/2),24px)}
-.container{max-width:1220px;padding:34px 24px 80px}
+/* --- Unified Solar O&M Shell & UI Components (v6) --- */
+.topbar{gap:22px;padding:0 max(calc((100vw - 1260px)/2),20px)}
+.container{max-width:1260px;padding:34px 24px 80px}
+.brand{white-space:nowrap;flex-shrink:0}
 .brand-logo{width:40px;height:40px;border-radius:50%;object-fit:contain;flex:0 0 auto;box-shadow:0 2px 8px rgba(8,120,94,.16)}
-.topbar nav{gap:18px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.topbar nav{display:flex;align-items:center;gap:14px;flex:1 1 auto;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 .topbar nav::-webkit-scrollbar{display:none}
+.topbar nav a{white-space:nowrap;flex-shrink:0}
+.account{white-space:nowrap;flex-shrink:0}
 .nav-sep{width:1px;height:18px;background:var(--line);flex:0 0 auto}
 .role-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.03em;white-space:nowrap}
 .role-chip.role-admin{background:#e6f4ee;color:#0b6b53;border:1px solid #c4e4d6}
@@ -67,11 +70,11 @@
 .cutoff-card.locked .cutoff-sub{color:#a43d31}
 
 /* Solar Telemetry & KPI Strips */
-.solar-pulse-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:20px}
+.solar-pulse-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:20px}
 .pulse-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:15px 18px;box-shadow:var(--shadow);border-top:3px solid var(--green)}
 .pulse-card.amber{border-top-color:var(--sun)}
 .pulse-card.fault{border-top-color:#dc2626;background:#fffafa}
-.pulse-card span{display:block;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.pulse-card>span{display:block;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .pulse-card strong{display:block;margin:4px 0 2px;font:800 24px/1.15 Manrope,sans-serif;color:var(--ink)}
 .pulse-card.fault strong{color:#b91c1c}
 .pulse-card small{font-size:11px;color:#7a8983}

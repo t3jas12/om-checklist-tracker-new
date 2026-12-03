@@ -161,6 +161,7 @@ class DgprDatePermission(models.Model):
     allow_all_past = models.BooleanField(default=False)
     start_date = models.DateField(null=True, blank=True)
     end_date = models.DateField(null=True, blank=True)
+    selected_dates = models.JSONField(default=list, blank=True)
     active_until_date = models.DateField(
         help_text="Grant auto-expires at GlobalSettings.deadline on this IST date.",
     )
@@ -199,9 +200,30 @@ class DgprDatePermission(models.Model):
             return False
         if self.allow_all_past:
             return True
+        if self.selected_dates and target_date.isoformat() in self.selected_dates:
+            return True
         if self.start_date and self.end_date:
             return self.start_date <= target_date <= self.end_date
         return False
+
+    def scope_display(self):
+        parts = []
+        if self.allow_all_past:
+            parts.append("All missed / past dates")
+        if self.start_date and self.end_date:
+            if self.start_date == self.end_date:
+                parts.append(f"{self.start_date:%d %b %Y}")
+            else:
+                parts.append(f"{self.start_date:%d %b %Y} – {self.end_date:%d %b %Y}")
+        if self.selected_dates:
+            formatted = []
+            for ds in self.selected_dates:
+                try:
+                    formatted.append(datetime.strptime(ds, "%Y-%m-%d").strftime("%d %b %Y"))
+                except ValueError:
+                    formatted.append(ds)
+            parts.append("Selected: " + ", ".join(formatted))
+        return " · ".join(parts) or "Custom dates"
 
     def __str__(self):
         scope = "All missed dates" if self.allow_all_past else f"{self.start_date} to {self.end_date}"

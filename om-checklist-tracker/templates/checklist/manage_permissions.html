@@ -1,0 +1,399 @@
+{% extends 'base.html' %}
+{% block title %}Permissions · O&amp;M{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">ADMINISTRATION · MISSED DATES &amp; REFILL ACCESS</div>
+    <h1>Permissions</h1>
+    <p>Grant operators temporary permission to fill missed past dates or refill checklists and DGPR entries. All grants automatically expire after the shared daily cutoff ({{ deadline|time:'H:i' }} IST).</p>
+  </div>
+  <div class="cutoff-card {% if not cutoff_info.is_open %}locked{% elif cutoff_info.is_urgent %}urgent{% endif %}">
+    <div class="cutoff-top">
+      <span>Daily cutoff</span>
+      <strong>{{ deadline|time:'H:i' }} IST</strong>
+    </div>
+    <div class="cutoff-track"><div class="cutoff-fill" style="width:{{ cutoff_info.day_progress_pct }}%;"></div></div>
+    <span class="cutoff-sub">{{ cutoff_info.status_label }}</span>
+  </div>
+</div>
+
+<div class="admin-tabs">
+  <a class="admin-tab" href="{% url 'manage-users' %}">Users</a>
+  <a class="admin-tab" href="{% url 'manage-sites' %}">Sites</a>
+  <a class="admin-tab" href="{% url 'manage-checklists' %}">Checklists</a>
+  <a class="admin-tab active" href="{% url 'manage-permissions' %}">Permissions</a>
+  <a class="admin-tab" href="{% url 'admin-settings' %}">Settings</a>
+</div>
+
+<div class="split-layout">
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>Active permissions</h2>
+        <p>{{ active_grants|length }} active missed-date / refill grant{{ active_grants|length|pluralize }}</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Site</th>
+            <th>Module</th>
+            <th>Allowed dates</th>
+            <th>Expires at cutoff</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for grant in active_grants %}
+            <tr>
+              <td>
+                <strong>{{ grant.site.name }}</strong>
+                {% if grant.note %}<small>{{ grant.note }}</small>{% endif %}
+              </td>
+              <td>
+                <span class="badge {% if grant.module == 'dgpr' %}warn{% else %}success{% endif %}">{{ grant.module_label }}</span>
+              </td>
+              <td>
+                <span style="font-size:12px;color:var(--ink-2);font-weight:600;">{{ grant.scope_display }}</span>
+              </td>
+              <td>
+                <strong>{{ grant.active_until_date|date:'d M Y' }}</strong>
+                <small>{{ deadline|time:'H:i' }} IST</small>
+              </td>
+              <td>
+                <form method="post" action="{% url 'revoke-permission' grant.module grant.id %}" onsubmit="return confirm('Revoke {{ grant.module_label }} permission for {{ grant.site.name|escapejs }}?');" style="margin:0;">
+                  {% csrf_token %}
+                  <button type="submit" class="link-button danger-link" style="font-size:11px;">Revoke</button>
+                </form>
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="5" class="empty">No active missed-date or refill permissions right now.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel create-panel">
+    <h2>Grant permission</h2>
+    <p>Choose a solar site, select <strong>Checklist</strong>, <strong>DGPR</strong>, or <strong>Both</strong>, then pick dates from a range, random days on the calendar, or all past dates.</p>
+
+    <form method="post" id="grant-permission-form">
+      {% csrf_token %}
+      {{ form.selected_dates }}
+
+      <label for="{{ form.site.id_for_label }}">{{ form.site.label }}</label>
+      {{ form.site }}
+
+      <label for="{{ form.permission_for.id_for_label }}">{{ form.permission_for.label }}</label>
+      {{ form.permission_for }}
+
+      <label class="checkbox-item" style="margin-top:6px;padding:8px 10px;border:1px solid #dfe7e2;border-radius:7px;background:#f8faf9;font-weight:700;">
+        {{ form.allow_all_past }}
+        <span>{{ form.allow_all_past.label }}</span>
+      </label>
+
+      <div id="perm-specific-dates-wrap" style="display:grid;gap:10px;margin-top:4px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div>
+            <label for="{{ form.start_date.id_for_label }}">{{ form.start_date.label }}</label>
+            {{ form.start_date }}
+          </div>
+          <div>
+            <label for="{{ form.end_date.id_for_label }}">{{ form.end_date.label }}</label>
+            {{ form.end_date }}
+          </div>
+        </div>
+
+        <div style="border:1px solid #dfe7e2;border-radius:9px;padding:10px 12px;background:#fbfcfb;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong style="font-size:11.5px;color:var(--ink);">Calendar · Select random day(s)</strong>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" id="cal-prev-btn" class="button secondary" style="padding:3px 8px;font-size:11px;" aria-label="Previous month">‹</button>
+              <span id="cal-month-label" style="font-size:11.5px;font-weight:700;color:var(--ink);min-width:96px;text-align:center;"></span>
+              <button type="button" id="cal-next-btn" class="button secondary" style="padding:3px 8px;font-size:11px;" aria-label="Next month">›</button>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center;font-size:10px;font-weight:700;color:var(--muted);margin-bottom:4px;">
+            <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+          </div>
+          <div id="perm-cal-grid" style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;"></div>
+          <div id="perm-cal-chips" style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;"></div>
+        </div>
+      </div>
+
+      <label for="{{ form.note.id_for_label }}">{{ form.note.label }}</label>
+      {{ form.note }}
+
+      <button class="button primary full" type="submit" style="margin-top:6px;">Grant Permission <span>→</span></button>
+    </form>
+  </section>
+</div>
+
+<section class="panel" style="margin-top:4px;">
+  <div class="panel-head" style="flex-wrap:wrap;gap:12px;">
+    <div>
+      <h2>Sitewise permission record</h2>
+      <p>Complete audit history of all Checklist and DGPR permissions granted per site (Active, Expired, and Revoked).</p>
+    </div>
+    <span class="badge neutral">{{ total_records_count }} record{{ total_records_count|pluralize }}</span>
+  </div>
+
+  <form method="get" class="filter-form" style="padding:12px 14px;background:#f8faf9;border:1px solid #e5ebe7;border-radius:9px;margin-bottom:14px;">
+    <div class="filter-field">
+      <label for="filter_site">Site</label>
+      <select name="filter_site" id="filter_site">
+        <option value="">All sites</option>
+        {% for s in all_sites %}
+          <option value="{{ s.id }}" {% if filter_site == s.id|stringformat:'s' %}selected{% endif %}>{{ s.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="filter-field compact">
+      <label for="filter_module">Module</label>
+      <select name="filter_module" id="filter_module">
+        <option value="">All modules</option>
+        <option value="checklist" {% if filter_module == 'checklist' %}selected{% endif %}>Checklist</option>
+        <option value="dgpr" {% if filter_module == 'dgpr' %}selected{% endif %}>DGPR</option>
+      </select>
+    </div>
+    <div class="filter-field compact">
+      <label for="filter_status">Status</label>
+      <select name="filter_status" id="filter_status">
+        <option value="">All statuses</option>
+        <option value="active" {% if filter_status == 'active' %}selected{% endif %}>Active</option>
+        <option value="expired" {% if filter_status == 'expired' %}selected{% endif %}>Expired</option>
+        <option value="revoked" {% if filter_status == 'revoked' %}selected{% endif %}>Revoked</option>
+      </select>
+    </div>
+    <button class="button secondary" type="submit">Filter</button>
+    {% if filter_site or filter_module or filter_status %}
+      <a class="button secondary" href="{% url 'manage-permissions' %}">Reset</a>
+    {% endif %}
+  </form>
+
+  <div style="display:grid;gap:12px;">
+    {% for entry in sitewise_records %}
+      <details open style="border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff;">
+        <summary style="cursor:pointer;list-style:none;padding:11px 14px;background:#f4f7f5;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:13.5px;color:var(--ink);">{{ entry.site.name }}</strong>
+            {% if entry.active_count > 0 %}
+              <span class="badge success">{{ entry.active_count }} active</span>
+            {% endif %}
+            <span class="badge neutral">{{ entry.total_count }} total</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--muted);">
+            <span class="site-tag">Checklist: {{ entry.checklist_count }}</span>
+            <span class="site-tag">DGPR: {{ entry.dgpr_count }}</span>
+          </div>
+        </summary>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Module</th>
+                <th>Allowed dates</th>
+                <th>Granted by &amp; date</th>
+                <th>Cutoff expiry</th>
+                <th>Note</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for rec in entry.records %}
+                <tr>
+                  <td><span class="badge {% if rec.module == 'dgpr' %}warn{% else %}success{% endif %}">{{ rec.module_label }}</span></td>
+                  <td><strong style="font-size:11.5px;">{{ rec.scope_display }}</strong></td>
+                  <td>
+                    <strong>{{ rec.granted_by.get_full_name|default:rec.granted_by.username|default:'Admin' }}</strong>
+                    <small>{{ rec.granted_at|date:'d M Y, H:i' }} IST</small>
+                  </td>
+                  <td>
+                    <strong>{{ rec.active_until_date|date:'d M Y' }}</strong>
+                    <small>{{ deadline|time:'H:i' }} IST</small>
+                  </td>
+                  <td>{% if rec.note %}{{ rec.note }}{% else %}<span class="muted">—</span>{% endif %}</td>
+                  <td>
+                    {% if rec.status == 'active' %}
+                      <span class="badge success">● Active</span>
+                    {% elif rec.status == 'revoked' %}
+                      <span class="badge fault">Revoked</span>
+                      <small>{{ rec.revoked_at|date:'d M Y, H:i' }} IST</small>
+                    {% else %}
+                      <span class="badge neutral">Expired</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    {% if rec.status == 'active' %}
+                      <form method="post" action="{% url 'revoke-permission' rec.module rec.id %}" onsubmit="return confirm('Revoke {{ rec.module_label }} permission for {{ entry.site.name|escapejs }}?');" style="margin:0;">
+                        {% csrf_token %}
+                        <button type="submit" class="link-button danger-link" style="font-size:11px;">Revoke</button>
+                      </form>
+                    {% else %}
+                      <span class="muted">—</span>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% empty %}
+                <tr>
+                  <td colspan="7" class="empty">No permission history recorded for {{ entry.site.name }} yet.</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    {% empty %}
+      <p class="empty">No matching site permission records found.</p>
+    {% endfor %}
+  </div>
+</section>
+
+<script>
+(function () {
+  const todayIso = "{{ today|date:'Y-m-d' }}";
+  const allPastCb = document.getElementById("id_allow_all_past");
+  const specificWrap = document.getElementById("perm-specific-dates-wrap");
+  const hiddenInput = document.getElementById("id_selected_dates");
+  const grid = document.getElementById("perm-cal-grid");
+  const chipsWrap = document.getElementById("perm-cal-chips");
+  const monthLabel = document.getElementById("cal-month-label");
+  const prevBtn = document.getElementById("cal-prev-btn");
+  const nextBtn = document.getElementById("cal-next-btn");
+
+  if (!grid || !hiddenInput) return;
+
+  const [tY, tM, tD] = todayIso.split("-").map(Number);
+  let viewYear = tY;
+  let viewMonth = tM - 1; // 0-indexed
+  const selectedSet = new Set(
+    (hiddenInput.value || "")
+      .split(",")
+      .map(s => s.trim())
+      .filter(Boolean)
+  );
+
+  const monthNames = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+
+  function pad(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function syncHiddenAndChips() {
+    const sorted = [...selectedSet].sort();
+    hiddenInput.value = sorted.join(",");
+    chipsWrap.replaceChildren();
+    if (!sorted.length) {
+      const hint = document.createElement("span");
+      hint.className = "muted small";
+      hint.textContent = "Click any past or today date on the calendar to toggle it.";
+      chipsWrap.appendChild(hint);
+      return;
+    }
+    sorted.forEach(iso => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "badge success";
+      chip.style.border = "1px solid #a5d8c5";
+      chip.style.cursor = "pointer";
+      chip.textContent = iso + " ×";
+      chip.title = "Remove " + iso;
+      chip.addEventListener("click", function () {
+        selectedSet.delete(iso);
+        syncHiddenAndChips();
+        renderCalendar();
+      });
+      chipsWrap.appendChild(chip);
+    });
+  }
+
+  function renderCalendar() {
+    monthLabel.textContent = monthNames[viewMonth] + " " + viewYear;
+    grid.replaceChildren();
+    const firstDow = new Date(viewYear, viewMonth, 1).getDay();
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+
+    for (let i = 0; i < firstDow; i++) {
+      const blank = document.createElement("span");
+      grid.appendChild(blank);
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      const iso = `${viewYear}-${pad(viewMonth + 1)}-${pad(d)}`;
+      const isFuture = iso > todayIso;
+      const isSelected = selectedSet.has(iso);
+      const isToday = iso === todayIso;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = String(d);
+      btn.disabled = isFuture;
+      btn.style.height = "27px";
+      btn.style.borderRadius = "6px";
+      btn.style.fontSize = "11px";
+      btn.style.fontWeight = "700";
+      btn.style.cursor = isFuture ? "not-allowed" : "pointer";
+      btn.style.border = isToday ? "1.5px solid #08785e" : "1px solid #dce5e0";
+      if (isFuture) {
+        btn.style.background = "#f4f6f5";
+        btn.style.color = "#b4bfba";
+      } else if (isSelected) {
+        btn.style.background = "#08785e";
+        btn.style.borderColor = "#08785e";
+        btn.style.color = "#ffffff";
+      } else {
+        btn.style.background = "#ffffff";
+        btn.style.color = "#19352f";
+      }
+      btn.addEventListener("click", function () {
+        if (allPastCb && allPastCb.checked) {
+          allPastCb.checked = false;
+          syncAllPastState();
+        }
+        if (selectedSet.has(iso)) selectedSet.delete(iso);
+        else selectedSet.add(iso);
+        syncHiddenAndChips();
+        renderCalendar();
+      });
+      grid.appendChild(btn);
+    }
+  }
+
+  function syncAllPastState() {
+    if (!specificWrap || !allPastCb) return;
+    specificWrap.style.opacity = allPastCb.checked ? "0.45" : "1";
+  }
+
+  prevBtn?.addEventListener("click", function () {
+    viewMonth -= 1;
+    if (viewMonth < 0) {
+      viewMonth = 11;
+      viewYear -= 1;
+    }
+    renderCalendar();
+  });
+
+  nextBtn?.addEventListener("click", function () {
+    viewMonth += 1;
+    if (viewMonth > 11) {
+      viewMonth = 0;
+      viewYear += 1;
+    }
+    renderCalendar();
+  });
+
+  allPastCb?.addEventListener("change", syncAllPastState);
+
+  syncHiddenAndChips();
+  renderCalendar();
+  syncAllPastState();
+})();
+</script>
+{% endblock %}

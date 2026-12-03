@@ -1,10 +1,10 @@
 {% extends 'base.html' %}
 {% block title %}Review checklist · O&amp;M{% endblock %}
 {% block content %}
-<div class="crumb"><a href="{% url 'checklist-form' %}?template_id={{ template.id }}">← Back to entry</a></div>
+<div class="crumb"><a href="{% url 'checklist-form' %}?template_id={{ template.id }}{% if is_backfill_date %}&date={{ checklist_date|date:'Y-m-d' }}{% endif %}">← Back to entry</a></div>
 <div class="page-heading compact">
   <div>
-    <div class="eyebrow">REVIEW BEFORE SUBMISSION · {{ today|date:'d F Y' }}{% if total_checklists > 1 %} · Checklist {{ current_index|add:1 }} of {{ total_checklists }}{% endif %}</div>
+    <div class="eyebrow">REVIEW BEFORE SUBMISSION · {{ checklist_date|date:'d F Y' }}{% if total_checklists > 1 %} · Checklist {{ current_index|add:1 }} of {{ total_checklists }}{% endif %}</div>
     <h1>Preview {{ template.name }}</h1>
     <p>Check every reading, choice, comment, and remark. Nothing is submitted until you confirm final lock-in.</p>
   </div>
@@ -12,7 +12,7 @@
 </div>
 
 <div class="workflow-tabs" role="tablist" aria-label="Checklist steps">
-  <a class="workflow-tab complete" href="{% url 'checklist-form' %}?template_id={{ template.id }}">← 1. Enter readings</a>
+  <a class="workflow-tab complete" href="{% url 'checklist-form' %}?template_id={{ template.id }}{% if is_backfill_date %}&date={{ checklist_date|date:'Y-m-d' }}{% endif %}">← 1. Enter readings</a>
   <span class="workflow-tab active" aria-current="step">2. Preview</span>
   <span class="workflow-tab">3. Final lock-in</span>
 </div>
@@ -20,11 +20,11 @@
 <section class="panel review-summary">
   <div>
     <strong>{{ site.name }}</strong>
-    <small>{{ today|date:'l, d F Y' }} · Submit by {{ deadline|time:'H:i' }} IST</small>
+    <small>{{ checklist_date|date:'l, d F Y' }} · Submit by {{ deadline|time:'H:i' }} IST</small>
   </div>
   <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
     <span>{{ template.name }}</span>
-    <a class="button secondary" style="padding:7px 12px;font-size:11px;" href="{% url 'checklist-form' %}?template_id={{ template.id }}">← Back &amp; Edit Choices</a>
+    <a class="button secondary" style="padding:7px 12px;font-size:11px;" href="{% url 'checklist-form' %}?template_id={{ template.id }}{% if is_backfill_date %}&date={{ checklist_date|date:'Y-m-d' }}{% endif %}">← Back &amp; Edit Choices</a>
   </div>
 </section>
 
@@ -71,8 +71,8 @@
     <p>Go back to edit any reading or choice, or open final lock-in to confirm and submit.</p>
   </div>
   <div style="display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap;">
-    <a class="button secondary" href="{% url 'checklist-form' %}?template_id={{ template.id }}">← Back &amp; Edit Choices</a>
-    <a class="button primary" href="{% url 'finalize-checklist' %}?template_id={{ template.id }}">Final lock-in <span>→</span></a>
+    <a class="button secondary" href="{% url 'checklist-form' %}?template_id={{ template.id }}{% if is_backfill_date %}&date={{ checklist_date|date:'Y-m-d' }}{% endif %}">← Back &amp; Edit Choices</a>
+    <a class="button primary" href="{% url 'finalize-checklist' %}?template_id={{ template.id }}{% if is_backfill_date %}&date={{ checklist_date|date:'Y-m-d' }}{% endif %}">Final lock-in <span>→</span></a>
   </div>
 </div>
 {% endblock %}

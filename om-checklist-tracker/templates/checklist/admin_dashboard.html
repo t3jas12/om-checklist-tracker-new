@@ -19,14 +19,9 @@
 
 <div class="solar-pulse-grid">
   <article class="pulse-card">
-    <span>Fleet DC Capacity</span>
-    <strong>{{ fleet_summary.dc_kwp|floatformat:1 }} kWp</strong>
-    <small>{{ fleet_summary.inverters }} inverters · {{ rows|length }} active site{{ rows|length|pluralize }}</small>
-  </article>
-  <article class="pulse-card">
     <span>Checklist Compliance Today</span>
-    <strong><span id="submitted-count">{{ fleet_summary.completed_sites }}</span> / {{ rows|length }}</strong>
-    <small><span id="pending-count">{{ fleet_summary.pending_sites }}</span> site{{ fleet_summary.pending_sites|pluralize }} awaiting completion</small>
+    <strong>{{ fleet_summary.completed_sites }} of {{ rows|length }} site{{ rows|length|pluralize }}</strong>
+    <small>{{ fleet_summary.completed_sites }} completed · {{ fleet_summary.pending_sites }} pending</small>
   </article>
   <article class="pulse-card amber">
     <span>Today's Solar Generation</span>
@@ -373,13 +368,4 @@
     </div>
   {% endif %}
 </section>
-
-<script>
-  const statusRows = [...document.querySelectorAll('tbody tr[data-is-complete]')];
-  const submittedCount = statusRows.filter(r => r.getAttribute('data-is-complete') === 'true').length;
-  const subEl = document.getElementById('submitted-count');
-  const pendEl = document.getElementById('pending-count');
-  if (subEl) subEl.textContent = submittedCount;
-  if (pendEl) pendEl.textContent = Math.max(0, statusRows.length - submittedCount);
-</script>
 {% endblock %}

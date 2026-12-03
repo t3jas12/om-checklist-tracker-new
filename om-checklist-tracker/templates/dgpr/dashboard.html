@@ -173,58 +173,12 @@
     </section>
 
     {% if is_dgpr_admin %}
-    <section class="panel create-panel">
-      <h2>Missed-Date Filing Permissions (Admin)</h2>
-      <p>Allow <strong>{{ site.name }}</strong>'s operator to fill missed past date(s). Grants auto-expire after the daily cutoff (<strong>{{ deadline|time:'H:i' }} IST</strong>).</p>
-      <form method="post" action="{% url 'dgpr:grant-permission' %}">
-        {% csrf_token %}
-        <input type="hidden" name="site" value="{{ site.id }}">
-        <input type="hidden" name="month" value="{{ month_str }}">
-        <input type="hidden" name="selected_date" value="{{ selected_date|date:'Y-m-d' }}">
-        <label class="checkbox-item">{{ permission_form.allow_all_past }} <span>{{ permission_form.allow_all_past.label }}</span></label>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-          <div>
-            <label>Missed date (from)</label>
-            {{ permission_form.start_date }}
-          </div>
-          <div>
-            <label>To date (optional)</label>
-            {{ permission_form.end_date }}
-          </div>
-        </div>
-        <label>Reason / note (optional)</label>
-        {{ permission_form.note }}
-        <button class="button secondary full" type="submit">Grant Missed-Date Access</button>
-      </form>
-
-      {% if active_permissions %}
-      <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px;">
-        <strong style="font-size:11px;color:var(--ink);display:block;margin-bottom:6px;">Active Grants for {{ site.name }}</strong>
-        {% for perm in active_permissions %}
-        <div class="equipment-row">
-          <div>
-            <strong>
-              {% if perm.allow_all_past %}
-                All missed dates
-              {% elif perm.start_date == perm.end_date %}
-                {{ perm.start_date|date:"d M Y" }}
-              {% else %}
-                {{ perm.start_date|date:"d M Y" }} – {{ perm.end_date|date:"d M Y" }}
-              {% endif %}
-            </strong>
-            <small class="muted" style="display:block;">
-              Auto-expires {{ perm.active_until_date|date:"d M Y" }} at {{ deadline|time:"H:i" }} IST{% if perm.note %} · {{ perm.note }}{% endif %}
-            </small>
-          </div>
-          <form method="post" action="{% url 'dgpr:revoke-permission' perm.id %}" style="margin:0;">
-            {% csrf_token %}
-            <input type="hidden" name="month" value="{{ month_str }}">
-            <button type="submit" class="link-button danger-link" style="font-size:11px;">Revoke</button>
-          </form>
-        </div>
-        {% endfor %}
+    <section class="panel" style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <div>
+        <h2 style="margin:0 0 2px;font-size:14px;">Missed-Date &amp; Refill Permissions</h2>
+        <p style="margin:0;font-size:12px;">Grant or revoke DGPR and Checklist missed-date permissions in the dedicated Permissions tab ({{ active_permissions|length }} active for {{ site.name }}).</p>
       </div>
-      {% endif %}
+      <a class="button secondary" href="{% url 'manage-permissions' %}?site={{ site.id }}&for=dgpr">Manage Permissions →</a>
     </section>
     {% endif %}
   </div>

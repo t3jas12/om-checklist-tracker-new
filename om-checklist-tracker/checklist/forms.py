@@ -1,7 +1,10 @@
+from datetime import datetime
+
 from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import UserCreationForm
 from django.db.models import Q
+from django.utils import timezone
 
 from .models import CATEGORY_CHOICES, ChecklistItem, ChecklistTemplate, GlobalSettings, Site, SiteChecklist, SiteEquipment
 
@@ -278,3 +281,98 @@ class UserEditForm(forms.ModelForm):
             if assignment and assignment.user_id != self.edit_user.pk:
                 raise forms.ValidationError("This site already has an assigned user.")
         return site
+
+
+class MissedDatePermissionForm(forms.Form):
+    TARGET_CHOICES = [
+        ("checklist", "Checklist"),
+        ("dgpr", "DGPR"),
+        ("both", "Both (Checklist & DGPR)"),
+    ]
+
+    site = forms.ModelChoiceField(
+        queryset=Site.objects.none(),
+        label="Solar site",
+    )
+    permission_for = forms.ChoiceField(
+        choices=TARGET_CHOICES,
+        label="Grant permission for",
+        initial="checklist",
+    )
+    allow_all_past = forms.BooleanField(
+        required=False,
+        label="Allow all missed / past dates",
+    )
+    start_date = forms.DateField(
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+        label="Dates from",
+    )
+    end_date = forms.DateField(
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+        label="To date (optional)",
+    )
+    selected_dates = forms.CharField(
+        required=False,
+        widget=forms.HiddenInput(),
+    )
+    note = forms.CharField(
+        required=False,
+        max_length=200,
+        widget=forms.TextInput(attrs={"placeholder": "Reason / note (optional)"}),
+        label="Reason / note (optional)",
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["site"].queryset = Site.objects.filter(active=True).order_by("name")
+
+    def clean(self):
+        cleaned = super().clean()
+        allow_all = cleaned.get("allow_all_past")
+        start_d = cleaned.get("start_date")
+        end_d = cleaned.get("end_date")
+        raw_sel = (cleaned.get("selected_dates") or "").strip()
+        today = timezone.localdate()
+
+        parsed_selected = []
+        if raw_sel:
+            for token in raw_sel.split(","):
+                tok = token.strip()
+                if not tok:
+                    continue
+                try:
+                    dt = datetime.strptime(tok, "%Y-%m-%d").date()
+                except ValueError:
+                    raise forms.ValidationError(f"Invalid calendar date selected: {tok}")
+                if dt > today:
+                    raise forms.ValidationError("Cannot grant permission for future dates.")
+                parsed_selected.append(dt)
+        parsed_selected = sorted(set(parsed_selected))
+
+        if allow_all:
+            cleaned["start_date"] = None
+            cleaned["end_date"] = None
+            cleaned["selected_dates"] = []
+            return cleaned
+
+        if not start_d and not parsed_selected:
+            raise forms.ValidationError(
+                "Select a 'Dates from' range, pick random day(s) on the calendar, or tick 'Allow all missed / past dates'."
+            )
+
+        if start_d:
+            if not end_d:
+                end_d = start_d
+            if start_d > end_d:
+                raise forms.ValidationError("'Dates from' cannot be after 'To date'.")
+            if end_d > today:
+                raise forms.ValidationError("Cannot grant permission for future dates.")
+        elif end_d:
+            raise forms.ValidationError("Enter 'Dates from' when setting a 'To date'.")
+
+        cleaned["start_date"] = start_d
+        cleaned["end_date"] = end_d
+        cleaned["selected_dates"] = [d.isoformat() for d in parsed_selected]
+        return cleaned

@@ -33,6 +33,8 @@ urlpatterns = [
     path("manage/checklists/<int:template_id>/items/add/", views.add_checklist_item, name="add-checklist-item"),
     path("manage/checklists/<int:template_id>/items/<int:item_id>/delete/", views.delete_checklist_item, name="delete-checklist-item"),
     path("manage/checklists/<int:template_id>/delete/", views.delete_checklist_template, name="delete-checklist-template"),
+    path("manage/permissions/", views.manage_permissions, name="manage-permissions"),
+    path("manage/permissions/<str:module>/<int:permission_id>/revoke/", views.revoke_permission, name="revoke-permission"),
     path("admin/export/monthly/<str:file_type>/", views.export_monthly, name="export-monthly"),
     path("admin/submissions/<int:submission_id>/<str:file_type>/", views.export_submission, name="export-submission"),
 ]

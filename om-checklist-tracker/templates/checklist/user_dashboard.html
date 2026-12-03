@@ -74,7 +74,7 @@
     </div>
     {% if open and eligible_count == 1 and next_template %}
       <div>
-        <a class="button primary" href="{% url 'checklist-form' %}?template_id={{ next_template.id }}">
+        <a class="button primary" href="{% url 'checklist-form' %}?template_id={{ next_template.id }}{% if is_backfill_date %}&date={{ selected_date|date:'Y-m-d' }}{% endif %}">
           Fill checklist <span>→</span>
         </a>
       </div>
@@ -142,14 +142,47 @@
   {% endif %}
 </div>
 
-<!-- Today's Checklists Grouped by Equipment Category -->
+{% if active_checklist_grants %}
+<section class="panel" style="padding:14px 18px;margin-bottom:16px;background:#fffbeb;border:1px solid #fde68a;">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+    <div>
+      <strong style="font-size:13px;color:#92400e;">Unlocked Missed / Refill Checklist Dates</strong>
+      <small style="display:block;font-size:11px;color:#92400e;">
+        Admin granted temporary access until {{ deadline|time:'H:i' }} IST. Select an unlocked date to fill or refill its checklists.
+      </small>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      {% if is_backfill_date %}
+        <a class="button secondary" style="padding:5px 10px;font-size:11px;" href="{% url 'dashboard' %}">← Return to Today</a>
+      {% endif %}
+      {% if has_all_past_checklist_grant %}
+        <form method="get" style="display:flex;gap:6px;align-items:center;margin:0;">
+          <input type="date" name="date" max="{{ today|date:'Y-m-d' }}" value="{{ selected_date|date:'Y-m-d' }}" style="padding:4px 8px;border:1px solid #d97706;border-radius:6px;font-size:11px;background:#fff;">
+          <button class="button primary" style="padding:5px 10px;font-size:11px;" type="submit">Open date</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+  {% if unlocked_date_pills %}
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">
+      {% for u_dt in unlocked_date_pills %}
+        <a href="?date={{ u_dt|date:'Y-m-d' }}" class="badge" style="{% if u_dt == selected_date %}background:#08785e;color:#fff;{% else %}background:#fef3c7;color:#92400e;border:1px solid #fcd34d;{% endif %}">
+          {{ u_dt|date:'d M Y' }}
+        </a>
+      {% endfor %}
+    </div>
+  {% endif %}
+</section>
+{% endif %}
+
+<!-- Selected Date Checklists Grouped by Equipment Category -->
 <section class="panel">
   <div class="panel-head">
     <div>
-      <h2>Today's checklists</h2>
-      <p>Grouped by equipment section. Complete unsequenced checks in any order; numbered checks follow the admin sequence.</p>
+      <h2>{% if is_backfill_date %}Checklists for {{ selected_date|date:'d M Y' }}{% else %}Today's checklists{% endif %}</h2>
+      <p>{% if is_backfill_date %}Unlocked missed / refill date view. Fill missing checklists or refill existing entries before cutoff.{% else %}Grouped by equipment section. Complete unsequenced checks in any order; numbered checks follow the admin sequence.{% endif %}</p>
     </div>
-    <span class="date-label">{{ today|date:'d M Y' }}</span>
+    <span class="date-label">{{ selected_date|date:'d M Y' }}</span>
   </div>
 
   {% if grouped_checklists %}
@@ -226,9 +259,12 @@
                         <div class="download-links">
                           <a class="table-action" href="{% url 'submission-review' item.submission.id %}">Review</a>
                           <a href="{% url 'operator-excel-review' item.submission.id %}">Excel</a>
+                          {% if item.can_refill and open %}
+                            <a class="table-action" style="background:#fffbeb;border-color:#fcd34d;color:#b45309;" href="{% url 'checklist-form' %}?template_id={{ item.template.id }}{% if is_backfill_date %}&date={{ selected_date|date:'Y-m-d' }}{% endif %}">Refill →</a>
+                          {% endif %}
                         </div>
                       {% elif item.available and open %}
-                        <a class="button primary" style="padding: 0.35rem 0.75rem; font-size: 0.85rem;" href="{% url 'checklist-form' %}?template_id={{ item.template.id }}">Fill now →</a>
+                        <a class="button primary" style="padding: 0.35rem 0.75rem; font-size: 0.85rem;" href="{% url 'checklist-form' %}?template_id={{ item.template.id }}{% if is_backfill_date %}&date={{ selected_date|date:'Y-m-d' }}{% endif %}">Fill now →</a>
                       {% else %}
                         <span class="muted">—</span>
                       {% endif %}

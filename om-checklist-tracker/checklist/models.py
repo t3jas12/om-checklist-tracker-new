@@ -1,5 +1,5 @@
 import re
-from datetime import time
+from datetime import datetime, time, timedelta
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -284,3 +284,119 @@ class GlobalSettings(models.Model):
 
     def __str__(self):
         return f"Daily deadline: {self.deadline:%H:%M} IST"
+
+
+def compute_permission_active_until_date(now=None):
+    """Return the IST date whose GlobalSettings.deadline will auto-expire a newly issued grant."""
+    now = timezone.localtime(now) if now is not None else timezone.localtime()
+    if GlobalSettings.is_open(now=now):
+        return now.date()
+    return now.date() + timedelta(days=1)
+
+
+class ChecklistDatePermission(models.Model):
+    """Admin-granted permission allowing a site operator to fill/refill checklists for missed or locked dates until cutoff."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="checklist_permissions")
+    allow_all_past = models.BooleanField(default=False)
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+    selected_dates = models.JSONField(default=list, blank=True)
+    active_until_date = models.DateField(
+        help_text="Grant auto-expires at GlobalSettings.deadline on this IST date.",
+    )
+    note = models.CharField(max_length=200, blank=True)
+    granted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="granted_checklist_permissions",
+    )
+    granted_at = models.DateTimeField(default=timezone.now)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-granted_at"]
+
+    def is_active(self, now=None):
+        if self.revoked_at is not None:
+            return False
+        now = timezone.localtime(now) if now is not None else timezone.localtime()
+        today = now.date()
+        if today < self.active_until_date:
+            return True
+        if today == self.active_until_date:
+            return GlobalSettings.is_open(now=now)
+        return False
+
+    def covers_date(self, target_date, today=None):
+        ref_today = today or timezone.localdate()
+        if target_date > ref_today:
+            return False
+        if self.allow_all_past:
+            return True
+        if self.selected_dates and target_date.isoformat() in self.selected_dates:
+            return True
+        if self.start_date and self.end_date and self.start_date <= target_date <= self.end_date:
+            return True
+        return False
+
+    def scope_display(self):
+        parts = []
+        if self.allow_all_past:
+            parts.append("All missed / past dates")
+        if self.start_date and self.end_date:
+            if self.start_date == self.end_date:
+                parts.append(f"{self.start_date:%d %b %Y}")
+            else:
+                parts.append(f"{self.start_date:%d %b %Y} – {self.end_date:%d %b %Y}")
+        if self.selected_dates:
+            formatted = []
+            for ds in self.selected_dates:
+                try:
+                    formatted.append(datetime.strptime(ds, "%Y-%m-%d").strftime("%d %b %Y"))
+                except ValueError:
+                    formatted.append(ds)
+            parts.append("Selected: " + ", ".join(formatted))
+        return " · ".join(parts) or "Custom dates"
+
+    def __str__(self):
+        return f"{self.site.name} · Checklist ({self.scope_display()}, until {self.active_until_date})"
+
+
+def active_checklist_permissions_for_site(site, now=None):
+    """Return all currently active (non-revoked, non-expired) checklist grants for a site."""
+    if not site:
+        return []
+    now = timezone.localtime(now) if now is not None else timezone.localtime()
+    today = now.date()
+    candidates = ChecklistDatePermission.objects.filter(
+        site=site,
+        revoked_at__isnull=True,
+        active_until_date__gte=today,
+    ).select_related("granted_by")
+    return [perm for perm in candidates if perm.is_active(now=now)]
+
+
+def has_active_checklist_permission_for_date(site, target_date, now=None):
+    if not site or target_date is None:
+        return False
+    now = timezone.localtime(now) if now is not None else timezone.localtime()
+    today = now.date()
+    if target_date > today:
+        return False
+    return any(perm.covers_date(target_date, today=today) for perm in active_checklist_permissions_for_site(site, now=now))
+
+
+def can_user_edit_checklist_date(user, site, target_date, now=None):
+    """Return True if operator can submit/refill checklists for `(site, target_date)` at `now`."""
+    if not user or not user.is_authenticated or user.is_staff or not site or not site.active or target_date is None:
+        return False
+    now = timezone.localtime(now) if now is not None else timezone.localtime()
+    today = now.date()
+    if target_date > today:
+        return False
+    if target_date == today and GlobalSettings.is_open(now=now):
+        return True
+    return has_active_checklist_permission_for_date(site, target_date, now=now)

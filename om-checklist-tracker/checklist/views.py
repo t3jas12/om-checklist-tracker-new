@@ -19,6 +19,7 @@ from .forms import (
     ChecklistUploadForm,
     DeadlineForm,
     EquipmentForm,
+    MissedDatePermissionForm,
     SiteChecklistAssignForm,
     SiteForm,
     UserEditForm,
@@ -28,6 +29,7 @@ from .models import (
     CATEGORY_CHOICES,
     CATEGORY_ORDER,
     Answer,
+    ChecklistDatePermission,
     ChecklistItem,
     ChecklistTemplate,
     GlobalSettings,
@@ -36,13 +38,17 @@ from .models import (
     SiteEquipment,
     Submission,
     UserSite,
+    active_checklist_permissions_for_site,
+    can_user_edit_checklist_date,
+    compute_permission_active_until_date,
+    has_active_checklist_permission_for_date,
     resolve_equipment_label,
 )
 from .services.exports import excel_response, pdf_response, range_excel_response, range_pdf_response
 from .services.summary import build_executive_summary, summarize_submission_choices
 from .services.workbook_import import import_uploaded_csv, import_uploaded_excel, import_uploaded_pdf
 
-from dgpr.models import DgprDailyRecord, DgprInverter, active_dgpr_permissions_for_site, can_access_dgpr
+from dgpr.models import DgprDailyRecord, DgprDatePermission, DgprInverter, active_dgpr_permissions_for_site, can_access_dgpr
 
 User = get_user_model()
 
@@ -374,14 +380,56 @@ def dashboard(request):
     site = assigned_site(request.user)
     if site is None:
         return render(request, "checklist/no_site.html")
-    checklist_status_list = _checklist_options_for_site(site, today)
+
+    active_checklist_grants = active_checklist_permissions_for_site(site, now=now_local)
+    has_all_past_checklist_grant = any(p.allow_all_past for p in active_checklist_grants)
+    discrete_dates = set()
+    for p in active_checklist_grants:
+        for ds in p.selected_dates or []:
+            try:
+                dt = datetime.strptime(ds, "%Y-%m-%d").date()
+                if dt <= today:
+                    discrete_dates.add(dt)
+            except ValueError:
+                pass
+        if p.start_date and p.end_date:
+            cur = p.start_date
+            end_cap = min(p.end_date, today)
+            steps = 0
+            while cur <= end_cap and steps < 62:
+                discrete_dates.add(cur)
+                cur += timedelta(days=1)
+                steps += 1
+    unlocked_date_pills = sorted(discrete_dates, reverse=True)
+
+    selected_date = today
+    raw_date = (request.GET.get("date") or "").strip()
+    if raw_date:
+        try:
+            parsed_d = datetime.strptime(raw_date, "%Y-%m-%d").date()
+        except ValueError:
+            parsed_d = today
+        if parsed_d != today:
+            if any(p.covers_date(parsed_d, today=today) for p in active_checklist_grants):
+                selected_date = parsed_d
+            else:
+                messages.warning(request, f"Date {parsed_d:%d %b %Y} is locked. Showing today's checklists.")
+
+    has_checklist_perm_for_date = any(p.covers_date(selected_date, today=today) for p in active_checklist_grants)
+    date_editable = can_user_edit_checklist_date(request.user, site, selected_date, now=now_local)
+
+    checklist_status_list = _checklist_options_for_site(site, selected_date, allow_refill=has_checklist_perm_for_date)
     for item in checklist_status_list:
         sub = item.get("submission")
         item["choice_summary"] = summarize_submission_choices(sub) if sub else None
     grouped_checklists = _group_checklist_items(checklist_status_list)
     eligible_templates = [item["template"] for item in checklist_status_list if item["available"]]
     next_template = eligible_templates[0] if eligible_templates else None
-    all_done = bool(checklist_status_list) and all(item["submission"] is not None for item in checklist_status_list)
+    all_done = (
+        bool(checklist_status_list)
+        and all(item["submission"] is not None for item in checklist_status_list)
+        and not has_checklist_perm_for_date
+    )
     has_any = any(item["submission"] is not None for item in checklist_status_list)
     first_submission = next((item["submission"] for item in checklist_status_list if item["submission"]), None)
 
@@ -422,9 +470,15 @@ def dashboard(request):
         "all_done": all_done,
         "has_any": has_any,
         "today": today,
+        "selected_date": selected_date,
+        "is_backfill_date": selected_date != today,
         "deadline": cutoff_info["deadline"],
         "cutoff_info": cutoff_info,
-        "open": cutoff_info["is_open"],
+        "open": date_editable,
+        "has_checklist_perm_for_date": has_checklist_perm_for_date,
+        "active_checklist_grants": active_checklist_grants,
+        "has_all_past_checklist_grant": has_all_past_checklist_grant,
+        "unlocked_date_pills": unlocked_date_pills,
         "checklist_total_count": checklist_total_count,
         "checklist_submitted_count": checklist_submitted_count,
         "checklist_progress_pct": checklist_progress_pct,
@@ -437,8 +491,18 @@ def dashboard(request):
     })
 
 
-def _checklist_options_for_site(site, today):
-    """Return each active checklist with today's submission, category, and sequence eligibility."""
+def _resolve_checklist_target_date(request, today):
+    raw = (request.GET.get("date") or request.POST.get("checklist_date") or request.POST.get("date") or "").strip()
+    if not raw:
+        return today
+    try:
+        return datetime.strptime(raw, "%Y-%m-%d").date()
+    except ValueError:
+        return today
+
+
+def _checklist_options_for_site(site, target_date, *, allow_refill=False):
+    """Return each active checklist with target_date submission, category, and sequence/refill eligibility."""
     assigned = list(
         site.checklists.filter(active=True, template__active=True)
         .select_related("template")
@@ -454,21 +518,24 @@ def _checklist_options_for_site(site, today):
         submission.template_id: submission
         for submission in Submission.objects.filter(
             site=site,
-            checklist_date=today,
+            checklist_date=target_date,
             template_id__in=[template.pk for template, _, _ in assignments],
         )
     }
-    pending_unsequenced = {
-        template.pk for template, position, _ in assignments
-        if position in (0, None) and template.pk not in submissions
-    }
-    first_pending_sequenced = next((
-        template.pk for template, position, _ in assignments
-        if position and template.pk not in submissions
-    ), None)
-    eligible_ids = pending_unsequenced
-    if first_pending_sequenced is not None:
-        eligible_ids.add(first_pending_sequenced)
+    if allow_refill:
+        eligible_ids = {template.pk for template, _, _ in assignments}
+    else:
+        pending_unsequenced = {
+            template.pk for template, position, _ in assignments
+            if position in (0, None) and template.pk not in submissions
+        }
+        first_pending_sequenced = next((
+            template.pk for template, position, _ in assignments
+            if position and template.pk not in submissions
+        ), None)
+        eligible_ids = pending_unsequenced
+        if first_pending_sequenced is not None:
+            eligible_ids.add(first_pending_sequenced)
 
     return [
         {
@@ -477,6 +544,7 @@ def _checklist_options_for_site(site, today):
             "category": category,
             "submission": submissions.get(template.pk),
             "available": template.pk in eligible_ids,
+            "can_refill": allow_refill and (template.pk in submissions),
         }
         for template, position, category in assignments
     ]
@@ -492,10 +560,14 @@ def _all_templates_for_site(site):
     return [item["template"] for item in _checklist_options_for_site(site, timezone.localdate())]
 
 
-def _selected_eligible_template(request, site, today):
+def _selected_eligible_template(request, site, target_date, *, allow_refill=False):
     """Resolve a requested checklist, or default only when exactly one is eligible."""
     requested_id = request.GET.get("template_id") or request.POST.get("template_id")
-    eligible = [item["template"] for item in _checklist_options_for_site(site, today) if item["available"]]
+    eligible = [
+        item["template"]
+        for item in _checklist_options_for_site(site, target_date, allow_refill=allow_refill)
+        if item["available"]
+    ]
     if requested_id:
         try:
             requested_id = int(requested_id)
@@ -519,30 +591,44 @@ def checklist_form(request):
     site = assigned_site(request.user)
     if site is None or not site.active:
         return render(request, "checklist/no_site.html")
-    today = timezone.localdate()
-    if not GlobalSettings.is_open():
-        messages.error(request, "The submission cutoff has passed. Today's checklist is locked.")
+    now_local = timezone.localtime()
+    today = now_local.date()
+    target_date = _resolve_checklist_target_date(request, today)
+    if target_date > today:
+        messages.error(request, "Future checklist dates cannot be submitted.")
         return redirect("dashboard")
 
-    template, selection_error = _selected_eligible_template(request, site, today)
+    allow_refill = has_active_checklist_permission_for_date(site, target_date, now=now_local)
+    if not can_user_edit_checklist_date(request.user, site, target_date, now=now_local):
+        deadline = GlobalSettings.get_solo().deadline
+        if target_date == today:
+            messages.error(request, "The submission cutoff has passed. Today's checklist is locked.")
+        else:
+            messages.error(
+                request,
+                f"Checklist entry for {target_date:%d %b %Y} is locked (cutoff: {deadline:%H:%M} IST). Ask your administrator for permission.",
+            )
+        return redirect("dashboard")
+
+    template, selection_error = _selected_eligible_template(request, site, target_date, allow_refill=allow_refill)
     if selection_error:
         messages.error(request, selection_error)
-        return redirect("dashboard")
+        return redirect("dashboard" if target_date == today else f"{reverse('dashboard')}?date={target_date:%Y-%m-%d}")
     if template is None:
-        if not _checklist_options_for_site(site, today):
+        if not _checklist_options_for_site(site, target_date, allow_refill=allow_refill):
             messages.info(request, "No active checklists are configured for this site.")
         else:
-            messages.info(request, "All checklists for today have been submitted.")
+            messages.info(request, "All checklists for this date have been submitted.")
         return redirect("dashboard")
 
-    checklist_options = _checklist_options_for_site(site, today)
+    checklist_options = _checklist_options_for_site(site, target_date, allow_refill=allow_refill)
     all_templates = [item["template"] for item in checklist_options]
     done_ids = {item["template"].pk for item in checklist_options if item["submission"]}
     checklist_progress = [{"template": t, "done": t.pk in done_ids} for t in all_templates]
     current_index = next((i for i, t in enumerate(all_templates) if t.pk == template.pk), 0)
 
     items = list(template.items.prefetch_related().all())
-    draft_key = _draft_session_key(request.user, site, today, template)
+    draft_key = _draft_session_key(request.user, site, target_date, template)
     values = request.session.get(draft_key, {})
     if not isinstance(values, dict):
         values = {}
@@ -550,12 +636,25 @@ def checklist_form(request):
     if set(values) - valid_item_ids - {"remarks"}:
         values = {}
         request.session.pop(draft_key, None)
+
+    existing_sub = None
+    if allow_refill:
+        existing_sub = (
+            Submission.objects.filter(site=site, template=template, checklist_date=target_date)
+            .prefetch_related("answers")
+            .first()
+        )
+        if not values and existing_sub:
+            for ans in existing_sub.answers.all():
+                values[str(ans.item_id)] = {"value": ans.value, "comment": ans.comment}
+            values["remarks"] = existing_sub.remarks
+
     remarks = values.get("remarks", "")
     display_values = {key: record.get("value", "") for key, record in values.items() if key != "remarks" and isinstance(record, dict)}
     display_comments = {key: record.get("comment", "") for key, record in values.items() if key != "remarks" and isinstance(record, dict)}
 
     prev_submission = (
-        Submission.objects.filter(site=site, template=template, checklist_date__lt=today)
+        Submission.objects.filter(site=site, template=template, checklist_date__lt=target_date)
         .prefetch_related("answers")
         .order_by("-checklist_date", "-submitted_at")
         .first()
@@ -568,7 +667,10 @@ def checklist_form(request):
                 prev_values[str(item.id)] = prev_ans_map[str(item.id)]
 
     ctx = {
-        "site": site, "template": template, "template_id": template.pk, "items": items, "today": today,
+        "site": site, "template": template, "template_id": template.pk, "items": items,
+        "today": target_date, "actual_today": today, "checklist_date": target_date,
+        "is_backfill_date": target_date != today,
+        "is_refill": bool(existing_sub),
         "deadline": GlobalSettings.get_solo().deadline,
         "equipment_label": resolve_equipment_label(site, template),
         "checklist_progress": checklist_progress, "current_index": current_index,
@@ -577,7 +679,7 @@ def checklist_form(request):
         "prev_values": prev_values,
     }
     if request.method == "POST":
-        if not GlobalSettings.is_open():
+        if not can_user_edit_checklist_date(request.user, site, target_date, now=now_local):
             messages.error(request, "The submission cutoff has passed. Your checklist was not submitted.")
             return redirect("dashboard")
         values, remarks, missing = _collect_checklist_values(request, items)
@@ -599,26 +701,34 @@ def finalize_checklist(request):
     if is_admin(request.user):
         raise PermissionDenied
     site = assigned_site(request.user)
-    today = timezone.localdate()
+    now_local = timezone.localtime()
+    today = now_local.date()
+    target_date = _resolve_checklist_target_date(request, today)
     if site is None or not site.active:
         return redirect("dashboard")
-    if not GlobalSettings.is_open():
+    if target_date > today:
+        messages.error(request, "Future checklist dates cannot be submitted.")
+        return redirect("dashboard")
+
+    allow_refill = has_active_checklist_permission_for_date(site, target_date, now=now_local)
+    if not can_user_edit_checklist_date(request.user, site, target_date, now=now_local):
         messages.error(request, "The submission cutoff has passed. Today's checklist is locked.")
         return redirect("dashboard")
 
-    template, selection_error = _selected_eligible_template(request, site, today)
+    template, selection_error = _selected_eligible_template(request, site, target_date, allow_refill=allow_refill)
     if selection_error:
         messages.error(request, selection_error)
         return redirect("dashboard")
     if template is None:
-        messages.info(request, "All checklists for today have been submitted or no checklist was selected.")
+        messages.info(request, "All checklists for this date have been submitted or no checklist was selected.")
         return redirect("dashboard")
 
-    draft_key = _draft_session_key(request.user, site, today, template)
+    date_q = f"&date={target_date:%Y-%m-%d}" if target_date != today else ""
+    draft_key = _draft_session_key(request.user, site, target_date, template)
     values = request.session.get(draft_key)
     if not isinstance(values, dict):
         messages.error(request, "Your review draft has expired. Please enter the checklist again.")
-        return redirect("checklist-form")
+        return redirect(f"{reverse('checklist-form')}?template_id={template.pk}{date_q}")
     remarks = values.get("remarks", "")
     items = list(template.items.all())
     errors = []
@@ -642,15 +752,17 @@ def finalize_checklist(request):
                 errors.append(item.checkpoint_no)
     if errors:
         messages.error(request, "The saved review is no longer valid. Please review the checklist again.")
-        return redirect("checklist-form")
+        return redirect(f"{reverse('checklist-form')}?template_id={template.pk}{date_q}")
 
-    checklist_options = _checklist_options_for_site(site, today)
+    checklist_options = _checklist_options_for_site(site, target_date, allow_refill=allow_refill)
     all_templates = [item["template"] for item in checklist_options]
     done_ids = {item["template"].pk for item in checklist_options if item["submission"]}
     checklist_progress = [{"template": t, "done": t.pk in done_ids} for t in all_templates]
     current_index = next((i for i, t in enumerate(all_templates) if t.pk == template.pk), 0)
     ctx = {
-        "site": site, "template": template, "template_id": template.pk, "items": items, "today": today,
+        "site": site, "template": template, "template_id": template.pk, "items": items,
+        "today": target_date, "actual_today": today, "checklist_date": target_date,
+        "is_backfill_date": target_date != today,
         "remarks": remarks, "deadline": GlobalSettings.get_solo().deadline,
         "equipment_label": resolve_equipment_label(site, template),
         "rows": _preview_rows(items, values),
@@ -664,33 +776,63 @@ def finalize_checklist(request):
         return HttpResponseForbidden("Final confirmation must be submitted.")
     if request.POST.get("confirm_lockin") != "yes":
         messages.error(request, "Confirm that the reviewed checklist is accurate before locking it in.")
-        return redirect("finalize-checklist")
-    if not GlobalSettings.is_open():
+        return redirect(f"{reverse('finalize-checklist')}?template_id={template.pk}{date_q}")
+    if not can_user_edit_checklist_date(request.user, site, target_date, now=now_local):
         messages.error(request, "The submission cutoff has passed. Your checklist was not submitted.")
         return redirect("dashboard")
     try:
         with transaction.atomic():
             locked_site = Site.objects.select_for_update().get(pk=site.pk, active=True)
-            if not GlobalSettings.is_open():
+            tx_now = timezone.localtime()
+            if not can_user_edit_checklist_date(request.user, locked_site, target_date, now=tx_now):
                 messages.error(request, "The submission cutoff has passed. Your checklist was not submitted.")
                 return redirect("dashboard")
-            still_eligible, _ = _selected_eligible_template(request, locked_site, today)
+            tx_allow_refill = has_active_checklist_permission_for_date(locked_site, target_date, now=tx_now)
+            still_eligible, _ = _selected_eligible_template(request, locked_site, target_date, allow_refill=tx_allow_refill)
             if still_eligible is None or still_eligible.pk != template.pk:
                 messages.error(request, "This checklist is no longer available in the current sequence. Choose another checklist from the dashboard.")
                 return redirect("dashboard")
-            submission = Submission.objects.create(
-                site=locked_site, template=template, submitted_by=request.user, checklist_date=today,
-                remarks=remarks, signer_name=(request.user.get_full_name() or request.user.username),
-                equipment_snapshot=resolve_equipment_label(locked_site, template),
-            )
-            Answer.objects.bulk_create([
-                Answer(submission=submission, item=item, value=values[str(item.id)]["value"], comment=values[str(item.id)].get("comment", ""))
-                for item in items
-            ])
+            equip_snap = resolve_equipment_label(locked_site, template)
+            signer = request.user.get_full_name() or request.user.username
+            if tx_allow_refill:
+                submission, _ = Submission.objects.update_or_create(
+                    site=locked_site,
+                    template=template,
+                    checklist_date=target_date,
+                    defaults={
+                        "submitted_by": request.user,
+                        "submitted_at": tx_now,
+                        "remarks": remarks,
+                        "signer_name": signer,
+                        "equipment_snapshot": equip_snap,
+                    },
+                )
+                for item in items:
+                    Answer.objects.update_or_create(
+                        submission=submission,
+                        item=item,
+                        defaults={
+                            "value": values[str(item.id)]["value"],
+                            "comment": values[str(item.id)].get("comment", ""),
+                        },
+                    )
+            else:
+                submission = Submission.objects.create(
+                    site=locked_site, template=template, submitted_by=request.user, checklist_date=target_date,
+                    remarks=remarks, signer_name=signer,
+                    equipment_snapshot=equip_snap,
+                )
+                Answer.objects.bulk_create([
+                    Answer(submission=submission, item=item, value=values[str(item.id)]["value"], comment=values[str(item.id)].get("comment", ""))
+                    for item in items
+                ])
     except (IntegrityError, ValidationError):
         messages.error(request, "A checklist was already submitted for this site and template today, or this submission could not be validated.")
         return redirect("dashboard")
     del request.session[draft_key]
+    if target_date != today:
+        messages.success(request, f"'{template.name}' saved for {target_date:%d %b %Y}.")
+        return redirect("submission-review", submission_id=submission.pk)
     remaining = [item["template"] for item in _checklist_options_for_site(site, today) if item["available"]]
     if len(remaining) == 1:
         messages.success(request, f"'{template.name}' submitted. '{remaining[0].name}' is ready to fill.")
@@ -1038,6 +1180,172 @@ def admin_settings(request):
         "credential_form": credential_form,
         "target_admin": target_admin,
     })
+
+
+@login_required
+@user_passes_test(is_admin)
+def manage_permissions(request):
+    now_local = timezone.localtime()
+    today = now_local.date()
+    cutoff_info = GlobalSettings.cutoff_summary(now=now_local)
+    deadline = cutoff_info["deadline"]
+
+    if request.method == "POST":
+        form = MissedDatePermissionForm(request.POST)
+        if form.is_valid():
+            cleaned = form.cleaned_data
+            site = cleaned["site"]
+            target_kind = cleaned["permission_for"]
+            active_until = compute_permission_active_until_date(now=now_local)
+            note = (cleaned.get("note") or "").strip()
+            selected_dates = cleaned.get("selected_dates") or []
+
+            granted_labels = []
+            with transaction.atomic():
+                if target_kind in ("checklist", "both"):
+                    cl_perm = ChecklistDatePermission.objects.create(
+                        site=site,
+                        allow_all_past=cleaned["allow_all_past"],
+                        start_date=cleaned["start_date"],
+                        end_date=cleaned["end_date"],
+                        selected_dates=selected_dates,
+                        active_until_date=active_until,
+                        note=note,
+                        granted_by=request.user,
+                        granted_at=now_local,
+                    )
+                    granted_labels.append("Checklist")
+                    scope_str = cl_perm.scope_display()
+                if target_kind in ("dgpr", "both"):
+                    dgpr_perm = DgprDatePermission.objects.create(
+                        site=site,
+                        allow_all_past=cleaned["allow_all_past"],
+                        start_date=cleaned["start_date"],
+                        end_date=cleaned["end_date"],
+                        selected_dates=selected_dates,
+                        active_until_date=active_until,
+                        note=note,
+                        granted_by=request.user,
+                        granted_at=now_local,
+                    )
+                    granted_labels.append("DGPR")
+                    scope_str = dgpr_perm.scope_display()
+
+            messages.success(
+                request,
+                f"Granted {' & '.join(granted_labels)} missed/refill access for {site.name} ({scope_str}) until {active_until:%d %b %Y} {deadline:%H:%M} IST.",
+            )
+            return redirect("manage-permissions")
+        else:
+            for err_list in form.errors.values():
+                for err in err_list:
+                    messages.error(request, err)
+    else:
+        initial = {}
+        pre_site = (request.GET.get("site") or "").strip()
+        if pre_site.isdigit():
+            initial["site"] = int(pre_site)
+        pre_kind = (request.GET.get("for") or "").strip()
+        if pre_kind in {"checklist", "dgpr", "both"}:
+            initial["permission_for"] = pre_kind
+        form = MissedDatePermissionForm(initial=initial)
+
+    filter_site = (request.GET.get("filter_site") or "").strip()
+    filter_module = (request.GET.get("filter_module") or "").strip()
+    filter_status = (request.GET.get("filter_status") or "").strip()
+
+    cl_qs = ChecklistDatePermission.objects.select_related("site", "granted_by").order_by("-granted_at")
+    dgpr_qs = DgprDatePermission.objects.select_related("site", "granted_by").order_by("-granted_at")
+
+    def _serialize_perm(perm, mod_key, mod_label):
+        if perm.revoked_at is not None:
+            st, st_label = "revoked", "Revoked"
+        elif perm.is_active(now=now_local):
+            st, st_label = "active", "Active"
+        else:
+            st, st_label = "expired", "Expired"
+        return {
+            "id": perm.id,
+            "module": mod_key,
+            "module_label": mod_label,
+            "site": perm.site,
+            "scope_display": perm.scope_display(),
+            "active_until_date": perm.active_until_date,
+            "note": perm.note,
+            "granted_by": perm.granted_by,
+            "granted_at": perm.granted_at,
+            "revoked_at": perm.revoked_at,
+            "status": st,
+            "status_label": st_label,
+        }
+
+    all_records = (
+        [_serialize_perm(p, "checklist", "Checklist") for p in cl_qs]
+        + [_serialize_perm(p, "dgpr", "DGPR") for p in dgpr_qs]
+    )
+    all_records.sort(key=lambda item: item["granted_at"], reverse=True)
+    active_grants = [r for r in all_records if r["status"] == "active"]
+
+    filtered_records = [
+        r for r in all_records
+        if (not filter_site or str(r["site"].id) == filter_site)
+        and (not filter_module or r["module"] == filter_module)
+        and (not filter_status or r["status"] == filter_status)
+    ]
+
+    all_sites = list(Site.objects.order_by("name"))
+    records_by_site = {}
+    for rec in filtered_records:
+        records_by_site.setdefault(rec["site"].id, []).append(rec)
+
+    sitewise_records = []
+    for s in all_sites:
+        if filter_site and str(s.id) != filter_site:
+            continue
+        s_recs = records_by_site.get(s.id, [])
+        if (filter_module or filter_status) and not s_recs:
+            continue
+        sitewise_records.append({
+            "site": s,
+            "records": s_recs,
+            "total_count": len(s_recs),
+            "active_count": sum(1 for r in s_recs if r["status"] == "active"),
+            "checklist_count": sum(1 for r in s_recs if r["module"] == "checklist"),
+            "dgpr_count": sum(1 for r in s_recs if r["module"] == "dgpr"),
+        })
+
+    return render(request, "checklist/manage_permissions.html", {
+        "form": form,
+        "active_grants": active_grants,
+        "sitewise_records": sitewise_records,
+        "all_sites": all_sites,
+        "filter_site": filter_site,
+        "filter_module": filter_module,
+        "filter_status": filter_status,
+        "total_records_count": len(filtered_records),
+        "today": today,
+        "deadline": deadline,
+        "cutoff_info": cutoff_info,
+    })
+
+
+@login_required
+@user_passes_test(is_admin)
+def revoke_permission(request, module, permission_id):
+    if request.method != "POST":
+        return HttpResponseForbidden("Action must be submitted via POST.")
+    if module == "checklist":
+        perm = get_object_or_404(ChecklistDatePermission, pk=permission_id)
+        label = "Checklist"
+    elif module == "dgpr":
+        perm = get_object_or_404(DgprDatePermission, pk=permission_id)
+        label = "DGPR"
+    else:
+        return HttpResponseForbidden("Invalid permission module.")
+    perm.revoked_at = timezone.now()
+    perm.save(update_fields=["revoked_at"])
+    messages.info(request, f"Revoked {label} missed/refill permission for {perm.site.name}.")
+    return redirect("manage-permissions")
 
 
 @login_required
