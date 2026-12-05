@@ -1861,6 +1861,141 @@ class PreviewBackAndDeleteUserTests(TestCase):
         self.assertIn("0 of 1 site", html)
         self.assertIn("0 completed · 1 pending", html)
 
+    def test_executive_summary_defaults_to_today_shows_issues_yellow_alert_and_workbook_preview(self):
+        from datetime import datetime
+        from unittest.mock import patch
+
+        trafo_tmpl = ChecklistTemplate.objects.create(name="Trafo Check", category="Transformers", version=1)
+        cp_temp = ChecklistItem.objects.create(
+            template=trafo_tmpl,
+            section="Oil",
+            checkpoint_no=1,
+            description="Winding Temp",
+            standard="Below 80 C",
+            answer_type="number",
+            unit="°C",
+            position=1,
+        )
+        SiteChecklist.objects.create(site=self.site, template=trafo_tmpl, category="Transformers", position=2)
+
+        # Earlier day in same month has 1 Non-Operational asset
+        past_sub = Submission.objects.create(
+            site=self.site,
+            template=self.template,
+            submitted_by=self.operator,
+            checklist_date=date(2026, 11, 10),
+        )
+        Answer.objects.create(submission=past_sub, item=self.cp_bool, value="YES")
+        Answer.objects.create(submission=past_sub, item=self.cp_choice, value="Non Operational", comment="Trip coil")
+
+        # Today has 0 Non-Op, 1 exceeded numeric value + comment + submission remark on Trafo
+        today_sub = Submission.objects.create(
+            site=self.site,
+            template=trafo_tmpl,
+            submitted_by=self.operator,
+            checklist_date=date(2026, 11, 30),
+            remarks="Monitor oil seal",
+        )
+        Answer.objects.create(submission=today_sub, item=cp_temp, value="86", comment="Hotspot observed")
+
+        now_dt = timezone.make_aware(datetime(2026, 11, 30, 14, 0))
+        self.client.force_login(self.admin)
+        with patch("django.utils.timezone.localtime", return_value=now_dt), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            # Default /executive-summary/ shows Today's values (0 Non-Op, 1 site reviewed today, yellow alert for today's exceeded/comments)
+            default_resp = self.client.get("/executive-summary/")
+            self.assertEqual(default_resp.status_code, 200)
+            self.assertContains(default_resp, "30 Nov 2026 (Today)")
+            self.assertContains(default_resp, "0 Non-Op")
+            self.assertContains(default_resp, "⚠ Issue / Comment Alert")
+            self.assertContains(default_resp, "Exceeded Value")
+            self.assertContains(default_resp, "Hotspot observed")
+            self.assertContains(default_resp, "Monitor oil seal")
+            self.assertNotContains(default_resp, "Trip coil")
+
+            # Filtering "This month" shows the whole month's values including 2026-11-10
+            month_resp = self.client.get("/executive-summary/?month=2026-11")
+            self.assertEqual(month_resp.status_code, 200)
+            self.assertContains(month_resp, "1 Non-Op")
+            self.assertContains(month_resp, "Trip coil")
+            self.assertContains(month_resp, "Hotspot observed")
+
+            # Preview tab renders matrix sheets and "Issues & Observations Register"
+            preview_resp = self.client.get("/executive-summary/?tab=preview&month=2026-11")
+            self.assertEqual(preview_resp.status_code, 200)
+            self.assertContains(preview_resp, "Monthly Administrative Workbook Preview")
+            self.assertContains(preview_resp, "Issues &amp; Observations Register")
+            self.assertContains(preview_resp, "Hotspot observed")
+            self.assertContains(preview_resp, "Trip coil")
+
+            # Downloadable monthly workbook contains "Issues & Observations Register"
+            xlsx_resp = self.client.get(f"/admin/export/monthly/xlsx/?site={self.site.pk}&month=2026-11")
+            self.assertEqual(xlsx_resp.status_code, 200)
+            wb = load_workbook(BytesIO(xlsx_resp.content), data_only=True)
+            self.assertIn("Issues & Observations Register", wb.sheetnames)
+            iws = wb["Issues & Observations Register"]
+            sheet_text = " | ".join(
+                str(v) for row in iws.iter_rows(values_only=True) for v in row if v is not None
+            )
+            self.assertIn("Exceeded Value", sheet_text)
+            self.assertIn("Hotspot observed", sheet_text)
+            self.assertIn("Monitor oil seal", sheet_text)
+            self.assertIn("Trip coil", sheet_text)
+
+    def test_operator_dashboard_shift_calendar_features(self):
+        import json
+        from datetime import datetime
+        from unittest.mock import patch
+        from checklist.models import ChecklistDatePermission
+
+        ChecklistDatePermission.objects.create(
+            site=self.site,
+            selected_dates=["2026-11-26"],
+            active_until_date=date(2026, 11, 30),
+            granted_by=self.admin,
+        )
+        for day_d in (date(2026, 11, 29), date(2026, 11, 30)):
+            s = Submission.objects.create(
+                site=self.site,
+                template=self.template,
+                submitted_by=self.operator,
+                checklist_date=day_d,
+            )
+            Answer.objects.create(submission=s, item=self.cp_bool, value="YES")
+            Answer.objects.create(submission=s, item=self.cp_choice, value="Operational")
+
+        now_dt = timezone.make_aware(datetime(2026, 11, 30, 11, 0))
+        self.client.force_login(self.operator)
+        with patch("django.utils.timezone.localtime", return_value=now_dt), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            resp = self.client.get("/")
+            self.assertEqual(resp.status_code, 200)
+            html = resp.content.decode()
+            self.assertIn("operator-main-layout", html)
+            self.assertIn("operator-side-col", html)
+            self.assertIn("SHIFT CALENDAR", html)
+            self.assertIn("November 2026", html)
+            self.assertIn("2/30 done", html)
+            self.assertIn("2d streak", html)
+            self.assertIn("★ 1 unlocked", html)
+            self.assertIn("?cal_month=2026-10", html)
+            self.assertNotIn("shift-day-detail", html)
+
+            # Admin-unlocked missed date redirects straight to open and fill that day's checklist
+            self.assertIn(f"/checklist/?template_id={self.template.pk}&amp;date=2026-11-26", html)
+            # Completed past date links to review record; locked empty date is not a link
+            day_29_sub = Submission.objects.get(site=self.site, checklist_date=date(2026, 11, 29))
+            self.assertIn(f"/submissions/{day_29_sub.pk}/review/", html)
+
+            # Previous month switcher renders October 2026
+            prev_resp = self.client.get("/?cal_month=2026-10")
+            self.assertEqual(prev_resp.status_code, 200)
+            self.assertContains(prev_resp, "October 2026")
+            self.assertContains(prev_resp, "Now")
+
+
 
 
 

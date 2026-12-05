@@ -14,7 +14,12 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from checklist.models import resolve_equipment_label
-from .summary import summarize_submission_choices, supports_choice_summary
+from .summary import (
+    check_numeric_standard,
+    collect_issues_register_rows,
+    summarize_submission_choices,
+    supports_choice_summary,
+)
 
 
 def _equipment_label(submission):
@@ -558,7 +563,16 @@ def _build_range_excel(submissions, site, start_date, end_date):
                 cell.alignment = CENTER
                 cell.border = _GRID_BORDER
                 cell.font = BODY_FONT
-                cell.fill = _status_fill(val) or row_fill
+                is_exceeded = (
+                    check_numeric_standard(val, item.standard)[0]
+                    if item.answer_type == "number" and val
+                    else False
+                )
+                cell.fill = (
+                    _status_fill(val)
+                    or (PatternFill("solid", fgColor="FEF3C7") if is_exceeded else None)
+                    or row_fill
+                )
                 if has_choices and val and len(val) > 8:
                     ws.column_dimensions[get_column_letter(ci)].width = max(
                         ws.column_dimensions[get_column_letter(ci)].width or 7, 14
@@ -666,6 +680,77 @@ def _build_range_excel(submissions, site, start_date, end_date):
 
         ws.freeze_panes = f"{get_column_letter(n_meta + 1)}6"
         _configure_landscape_print(ws, repeat_rows="1:5")
+
+    # --- Issues & Observations Register sheet (daily faults, exceeded values & comments) ---
+    issues_rows = collect_issues_register_rows(submissions)
+    iws = wb.create_sheet(_unique_sheet_title(used_titles, "Issues & Observations Register"))
+    i_hdr = [
+        "Date",
+        "Site",
+        "Checklist",
+        "Issue / Entry Type",
+        "Checkpoint #",
+        "Observation",
+        "Reading / Value",
+        "Standard",
+        "Comment / Remark",
+        "Submitted by",
+    ]
+    for ci, h in enumerate(i_hdr, start=1):
+        cell = iws.cell(1, ci, h)
+        cell.fill = HDR_FILL
+        cell.font = HDR_FONT
+        cell.alignment = CENTER
+        cell.border = _GRID_BORDER
+    iws.row_dimensions[1].height = 24
+
+    FAULT_FILL = PatternFill("solid", fgColor="FEE2E2")
+    WARN_FILL = PatternFill("solid", fgColor="FEF3C7")
+    NOTE_FILL = PatternFill("solid", fgColor="FFFBEB")
+
+    if issues_rows:
+        for ri, row in enumerate(issues_rows, start=2):
+            vals = [
+                row["date"].strftime("%d %b %Y"),
+                row["site"],
+                row["template"],
+                row["issue_type"],
+                row["checkpoint"],
+                row["observation"],
+                row["value"],
+                row["standard"],
+                row["comment"] or row["exceed_reason"] or "—",
+                row["by"],
+            ]
+            row_tint = (
+                FAULT_FILL if row["severity"] == "fault"
+                else WARN_FILL if row["severity"] == "warn"
+                else NOTE_FILL
+            )
+            for ci, v in enumerate(vals, start=1):
+                cell = iws.cell(ri, ci, v)
+                cell.font = SMALL_BOLD if ci == 4 else BODY_FONT
+                cell.alignment = CENTER if ci in (1, 5, 7) else LEFT
+                cell.border = _GRID_BORDER
+                cell.fill = row_tint
+            iws.row_dimensions[ri].height = _estimate_row_height([
+                (row["observation"], 32),
+                (row["comment"] or row["exceed_reason"], 40),
+            ])
+        _apply_box_border(iws, 1, 1, len(issues_rows) + 1, len(i_hdr), outer_side=_MED_BRAND, inner_side=_THIN_GRID)
+    else:
+        iws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=len(i_hdr))
+        empty_cell = iws.cell(2, 1, "No non-operational items, abnormal checks, exceeded readings, or comments recorded in this period.")
+        empty_cell.font = BODY_FONT
+        empty_cell.alignment = CENTER
+        empty_cell.fill = PatternFill("solid", fgColor="E8F5EF")
+        iws.row_dimensions[2].height = 24
+        _apply_box_border(iws, 1, 1, 2, len(i_hdr), outer_side=_MED_BRAND, inner_side=_THIN_GRID)
+
+    for col, width in zip(["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"], [13, 18, 22, 19, 12, 34, 15, 22, 42, 18]):
+        iws.column_dimensions[col].width = width
+    iws.freeze_panes = "A2"
+    _configure_landscape_print(iws, repeat_rows="1:1")
 
     # --- Comments & Remarks sheet ---
     if comments_rows:
@@ -882,6 +967,161 @@ def _build_range_pdf(submissions, site, start_date, end_date):
 
     doc.build(story)
     return output.getvalue()
+
+
+def build_monthly_workbook_preview(submissions, site, start_date, end_date):
+    """
+    Build structured HTML-friendly worksheet previews matching _build_range_excel,
+    including every (site, checklist) daily matrix sheet plus 'Issues & Observations Register'
+    and 'Comments & Remarks'.
+    """
+    total_days = max(1, (end_date - start_date).days + 1)
+    days = [start_date + timedelta(days=i) for i in range(total_days)]
+    multi_month = (start_date.year, start_date.month) != (end_date.year, end_date.month)
+    period_str = _period_label(start_date, end_date)
+
+    grouped = {}
+    for sub in submissions:
+        grouped.setdefault((sub.site_id, sub.template_id), []).append(sub)
+
+    used_titles = set()
+    sheets = []
+    comments_rows = []
+
+    for idx, ((_site_id, _tmpl_id), subs) in enumerate(grouped.items(), start=1):
+        subs = sorted(subs, key=lambda s: s.checklist_date)
+        first_sub = subs[0]
+        sub_site = first_sub.site
+        template = first_sub.template
+        items = list(template.items.order_by("position", "checkpoint_no"))
+
+        raw_title = f"{sub_site.name[:12]} - {template.name}" if site is None else template.name
+        title = _unique_sheet_title(used_titles, raw_title)
+
+        day_answers = {}
+        for sub in subs:
+            signer = sub.signer_name or sub.submitted_by.get_full_name() or sub.submitted_by.username
+            ans_list = list(sub.answers.select_related("item").all())
+            day_answers[sub.checklist_date] = {a.item_id: a for a in ans_list}
+            if sub.remarks:
+                comments_rows.append({
+                    "date": sub.checklist_date,
+                    "site": sub_site.name,
+                    "template": template.name,
+                    "type": "Overall remark",
+                    "checkpoint": "",
+                    "observation": "",
+                    "text": sub.remarks,
+                    "by": signer,
+                })
+            for a in ans_list:
+                if a.comment:
+                    comments_rows.append({
+                        "date": sub.checklist_date,
+                        "site": sub_site.name,
+                        "template": template.name,
+                        "type": "Item comment",
+                        "checkpoint": a.item.checkpoint_no,
+                        "observation": a.item.description,
+                        "text": a.comment,
+                        "by": signer,
+                    })
+
+        matrix_rows = []
+        has_choices = False
+        for item in items:
+            if item.answer_type == "choices":
+                has_choices = True
+            day_cells = []
+            for day in days:
+                ans = day_answers.get(day, {}).get(item.id)
+                val = (ans.value or "").strip() if ans else ""
+                comment = (ans.comment or "").strip() if ans else ""
+                kind = ""
+                if val:
+                    low = val.lower()
+                    if low in {"yes", "ok", "operational", "pass", "true", "clean", "done", "working", "healthy"}:
+                        kind = "ok"
+                    elif low in {"no", "not ok", "non operational", "fail", "false", "not clean", "dirty", "faulty", "abnormal", "damaged"}:
+                        kind = "fault"
+                    elif low in {"spare", "n/a", "na", "pending"}:
+                        kind = "spare"
+                    elif item.answer_type == "number":
+                        is_ex, _ = check_numeric_standard(val, item.standard)
+                        if is_ex:
+                            kind = "warn"
+                day_cells.append({"val": val, "kind": kind, "comment": comment})
+            matrix_rows.append({
+                "section": item.section or "—",
+                "checkpoint_no": item.checkpoint_no,
+                "description": item.description,
+                "standard": item.standard or "—",
+                "cells": day_cells,
+            })
+
+        choice_summary_rows = []
+        if has_choices and supports_choice_summary(template):
+            day_summaries = {sub.checklist_date: summarize_submission_choices(sub) for sub in subs}
+            ordered_labels = []
+            label_kind = {}
+            for summ in day_summaries.values():
+                if not summ:
+                    continue
+                for opt in summ["option_counts"]:
+                    if opt["label"] not in label_kind:
+                        label_kind[opt["label"]] = opt["kind"]
+                        ordered_labels.append(opt["label"])
+            for opt_label in ordered_labels:
+                cells = []
+                for day in days:
+                    summ = day_summaries.get(day)
+                    cnt = ""
+                    if summ:
+                        cnt = next((o["count"] for o in summ["option_counts"] if o["label"] == opt_label), 0)
+                    cells.append(cnt)
+                choice_summary_rows.append({
+                    "label": f"{opt_label} Count",
+                    "kind": label_kind[opt_label],
+                    "cells": cells,
+                })
+
+        sheets.append({
+            "key": f"sheet_{idx}",
+            "kind": "matrix",
+            "title": title,
+            "site_name": sub_site.name,
+            "template_name": template.name,
+            "doc_no": template.document_number or "—",
+            "equipment": _equipment_label(first_sub) or "—",
+            "period": period_str,
+            "day_headers": [d.strftime("%d %b") if multi_month else str(d.day) for d in days],
+            "rows": matrix_rows,
+            "choice_summary_rows": choice_summary_rows,
+        })
+
+    issues_rows = collect_issues_register_rows(submissions)
+    sheets.append({
+        "key": "issues_register",
+        "kind": "issues",
+        "title": _unique_sheet_title(used_titles, "Issues & Observations Register"),
+        "badge_count": len(issues_rows),
+        "rows": issues_rows,
+    })
+
+    if comments_rows:
+        sheets.append({
+            "key": "comments_remarks",
+            "kind": "comments",
+            "title": _unique_sheet_title(used_titles, "Comments & Remarks"),
+            "badge_count": len(comments_rows),
+            "rows": sorted(comments_rows, key=lambda r: (r["date"], r["site"])),
+        })
+
+    return {
+        "period": period_str,
+        "sheets": sheets,
+        "issues_count": len(issues_rows),
+    }
 
 
 def range_excel_response(submissions, site, start_date, end_date):

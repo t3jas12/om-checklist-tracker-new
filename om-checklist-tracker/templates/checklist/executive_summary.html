@@ -4,12 +4,13 @@
 <div class="page-heading">
   <div>
     <div class="eyebrow">EXECUTIVE SUMMARY · {{ today|date:'l, d F Y' }}</div>
-    <h1>Non-operational assets by site</h1>
-    <p>Daily site-by-site breakdown highlighting non-operational strings and abnormal assets across all checklists.</p>
+    <h1>Non-operational assets &amp; checklist review</h1>
+    <p>Daily site-by-site review of non-operational equipment, abnormal checks, exceeded readings, operator comments, and monthly workbook export.</p>
   </div>
-  <div class="deadline-chip" style="{% if total_non_op > 0 %}border-color:#fca5a5;background:#fef2f2;color:#991b1b;{% endif %}">
-    <span class="pulse" style="{% if total_non_op > 0 %}background:#dc2626;box-shadow:0 0 0 4px #fee2e2;{% endif %}"></span>
-    Non-operational in period: <strong style="{% if total_non_op > 0 %}color:#b91c1c;{% endif %}">{{ total_non_op }}</strong>
+  <div class="deadline-chip" style="{% if total_non_op > 0 %}border-color:#fca5a5;background:#fef2f2;color:#991b1b;{% elif total_alerts > 0 %}border-color:#fcd34d;background:#fffbeb;color:#92400e;{% endif %}">
+    <span class="pulse" style="{% if total_non_op > 0 %}background:#dc2626;box-shadow:0 0 0 4px #fee2e2;{% elif total_alerts > 0 %}background:#d97706;box-shadow:0 0 0 4px #fef3c7;{% endif %}"></span>
+    {% if start_date == end_date %}Today ({{ start_date|date:'d M' }}){% else %}Selected period{% endif %}:
+    <strong style="{% if total_non_op > 0 %}color:#b91c1c;{% elif total_alerts > 0 %}color:#92400e;{% endif %}">{{ total_non_op }} Non-Op{% if total_alerts > total_non_op %} · {{ total_alerts }} Alerts{% endif %}</strong>
   </div>
 </div>
 
@@ -17,22 +18,35 @@
   <article class="pulse-card">
     <span>Sites reviewed</span>
     <strong>{{ executive_summaries|length }}</strong>
-    <small>{{ start_date|date:'d M Y' }} – {{ end_date|date:'d M Y' }}</small>
+    <small>{% if start_date == end_date %}{{ start_date|date:'d M Y' }} (Today){% else %}{{ start_date|date:'d M Y' }} – {{ end_date|date:'d M Y' }}{% endif %}</small>
   </article>
-  <article class="pulse-card {% if sites_with_issues > 0 %}fault{% endif %}">
+  <article class="pulse-card {% if sites_with_issues > 0 %}fault{% elif sites_with_alerts > 0 %}amber{% endif %}">
     <span>Sites with non-operational assets</span>
     <strong>{{ sites_with_issues }}</strong>
-    <small>Sites requiring maintenance attention</small>
+    <small>{% if sites_with_alerts > 0 %}⚠ {{ sites_with_alerts }} site{{ sites_with_alerts|pluralize }} with yellow alerts{% else %}No abnormal alerts in period{% endif %}</small>
   </article>
-  <article class="pulse-card {% if total_non_op > 0 %}fault{% endif %}">
+  <article class="pulse-card {% if total_non_op > 0 %}fault{% elif total_alerts > 0 %}amber{% endif %}">
     <span>Total non-operational assets</span>
     <strong>{{ total_non_op }}</strong>
-    <small>Highlighted in red below per day</small>
+    <small>{% if total_alerts > 0 %}⚠ {{ total_alerts }} total issue{{ total_alerts|pluralize }} &amp; comment{{ total_alerts|pluralize }} logged{% else %}Clean operations in period{% endif %}</small>
   </article>
+</div>
+
+<div class="admin-tabs" style="margin-bottom: 16px;">
+  <a class="admin-tab {% if active_tab == 'review' %}active{% endif %}" href="?tab=review{% if selected_site %}&site={{ selected_site }}{% endif %}">
+    Daily Issues Review
+    {% if total_alerts > 0 %}
+      <span class="nav-alert-pill" style="margin-left:6px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;">⚠ {{ total_alerts }}</span>
+    {% endif %}
+  </a>
+  <a class="admin-tab {% if active_tab == 'preview' %}active{% endif %}" href="?tab=preview{% if selected_site %}&site={{ selected_site }}{% endif %}&month={{ selected_month_str }}">
+    Monthly Workbook Preview
+  </a>
 </div>
 
 <section class="filter-panel">
   <form method="get" class="filter-form">
+    <input type="hidden" name="tab" value="{{ active_tab }}">
     <div class="filter-field">
       <label>Site</label>
       <select name="site">
@@ -54,12 +68,198 @@
       <button class="button primary" style="padding: 0.5rem 1.15rem;" type="submit">Filter</button>
     </div>
     <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-self: flex-end;">
-      <a class="button secondary" style="padding: 0.5rem 0.75rem; font-size: 0.85rem;" href="?site={{ selected_site }}&start_date={{ today|date:'Y-m-d' }}&end_date={{ today|date:'Y-m-d' }}">Today</a>
-      <a class="button secondary" style="padding: 0.5rem 0.75rem; font-size: 0.85rem;" href="?site={{ selected_site }}&month={{ current_month_str }}">This month</a>
-      <a class="button secondary" style="padding: 0.5rem 0.75rem; font-size: 0.85rem;" href="?site={{ selected_site }}&all_days=1">All days</a>
+      <a class="button {% if active_preset == 'today' %}primary{% else %}secondary{% endif %}" style="padding: 0.5rem 0.75rem; font-size: 0.85rem;" href="?tab={{ active_tab }}&site={{ selected_site }}&start_date={{ today|date:'Y-m-d' }}&end_date={{ today|date:'Y-m-d' }}">Today</a>
+      <a class="button {% if active_preset == 'month' %}primary{% else %}secondary{% endif %}" style="padding: 0.5rem 0.75rem; font-size: 0.85rem;" href="?tab={{ active_tab }}&site={{ selected_site }}&month={{ current_month_str }}">This month</a>
+      <a class="button {% if active_preset == 'all' %}primary{% else %}secondary{% endif %}" style="padding: 0.5rem 0.75rem; font-size: 0.85rem;" href="?tab={{ active_tab }}&site={{ selected_site }}&all_days=1">All days</a>
     </div>
   </form>
 </section>
 
-{% include 'checklist/_executive_site_cards.html' with executive_list=executive_summaries %}
+{% if active_tab == 'preview' %}
+  <section class="panel">
+    <div class="panel-head" style="border-bottom: 1px solid var(--line); margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
+      <div>
+        <h2>Monthly Administrative Workbook Preview ({{ workbook_preview.period }})</h2>
+        <p>Live sheet-by-sheet preview including the daily <strong>Issues &amp; Observations Register</strong> worksheet before download.</p>
+      </div>
+      <div class="download-links">
+        <a class="button primary" style="color:#fff;padding:7px 14px;font-size:12px;" href="{% url 'export-monthly' 'xlsx' %}?site={{ selected_site }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}">Download Month Excel (.xlsx) ↓</a>
+        <a class="button secondary" style="padding:7px 14px;font-size:12px;" href="{% url 'export-monthly' 'pdf' %}?site={{ selected_site }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}">Download Month PDF (.pdf) ↓</a>
+      </div>
+    </div>
+
+    {% if workbook_preview.sheets %}
+      <div class="workbook-sheet-tabs" role="tablist" aria-label="Workbook worksheets">
+        {% for sheet in workbook_preview.sheets %}
+          <button
+            type="button"
+            class="sheet-tab-btn {% if forloop.first %}active{% endif %}"
+            data-sheet-target="wb-sheet-{{ sheet.key }}"
+          >
+            <span>{{ sheet.title }}</span>
+            {% if sheet.kind == 'issues' %}
+              <span class="nav-alert-pill" style="{% if sheet.badge_count > 0 %}background:#fef3c7;color:#92400e;border:1px solid #fcd34d;{% else %}background:#e8f5ef;color:#18835e;{% endif %}">
+                {% if sheet.badge_count > 0 %}⚠ {{ sheet.badge_count }}{% else %}0{% endif %}
+              </span>
+            {% elif sheet.kind == 'comments' %}
+              <span class="nav-alert-pill" style="background:#eef4f0;color:#334e45;">{{ sheet.badge_count }}</span>
+            {% endif %}
+          </button>
+        {% endfor %}
+      </div>
+
+      {% for sheet in workbook_preview.sheets %}
+        <div id="wb-sheet-{{ sheet.key }}" class="workbook-sheet-pane" style="{% if not forloop.first %}display:none;{% endif %}">
+          {% if sheet.kind == 'matrix' %}
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 12px;background:#f4f7f5;border:1px solid var(--line);border-radius:8px;margin-bottom:10px;font-size:12px;">
+              <div><strong>{{ sheet.site_name }}</strong> · {{ sheet.template_name }} <span class="muted">(Doc: {{ sheet.doc_no }} · Equipment: {{ sheet.equipment }})</span></div>
+              <span class="date-label">{{ sheet.period }}</span>
+            </div>
+            <div class="table-wrap" style="border:1px solid var(--line);border-radius:8px;">
+              <table class="workbook-preview-table">
+                <thead>
+                  <tr>
+                    <th style="min-width:120px;">Section</th>
+                    <th style="width:46px;">#</th>
+                    <th style="min-width:220px;">Job Description</th>
+                    <th style="min-width:130px;">Standard</th>
+                    {% for dh in sheet.day_headers %}
+                      <th style="text-align:center;min-width:44px;">{{ dh }}</th>
+                    {% endfor %}
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for r in sheet.rows %}
+                    <tr>
+                      <td>{{ r.section }}</td>
+                      <td style="text-align:center;"><strong>{{ r.checkpoint_no }}</strong></td>
+                      <td><strong>{{ r.description }}</strong></td>
+                      <td>{{ r.standard }}</td>
+                      {% for c in r.cells %}
+                        <td
+                          style="text-align:center;font-weight:600;{% if c.kind == 'ok' %}background:#e8f5ef;color:#18835e;{% elif c.kind == 'fault' %}background:#fee2e2;color:#b91c1c;{% elif c.kind == 'warn' %}background:#fef3c7;color:#92400e;{% elif c.kind == 'spare' %}background:#fef3c7;color:#92400e;{% endif %}"
+                          {% if c.comment %}title="Comment: {{ c.comment }}"{% endif %}
+                        >
+                          {{ c.val|default:'—' }}{% if c.comment %} <span title="{{ c.comment }}" style="color:#d97706;">★</span>{% endif %}
+                        </td>
+                      {% endfor %}
+                    </tr>
+                  {% endfor %}
+                  {% for sr in sheet.choice_summary_rows %}
+                    <tr style="{% if sr.kind == 'fault' %}background:#fee2e2;{% elif sr.kind == 'spare' %}background:#fef3c7;{% elif sr.kind == 'ok' %}background:#e8f5ef;{% endif %}">
+                      <td colspan="4"><strong>{{ sr.label }}</strong></td>
+                      {% for cv in sr.cells %}
+                        <td style="text-align:center;font-weight:700;">{{ cv }}</td>
+                      {% endfor %}
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% elif sheet.kind == 'issues' %}
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 12px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;margin-bottom:10px;font-size:12px;color:#92400e;">
+              <div><strong>⚠ Issues &amp; Observations Register</strong> — Every non-operational string, abnormal check, exceeded standard, and operator comment/remark in {{ workbook_preview.period }}.</div>
+              <span class="badge warn">{{ sheet.badge_count }} record{{ sheet.badge_count|pluralize }}</span>
+            </div>
+            <div class="table-wrap" style="border:1px solid var(--line);border-radius:8px;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Site</th>
+                    <th>Checklist</th>
+                    <th>Issue / Entry Type</th>
+                    <th>#</th>
+                    <th>Observation</th>
+                    <th>Reading / Value</th>
+                    <th>Standard</th>
+                    <th>Comment / Remark</th>
+                    <th>Submitted by</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for r in sheet.rows %}
+                    <tr style="{% if r.severity == 'fault' %}background:#fff5f5;{% elif r.severity == 'warn' %}background:#fffbeb;{% endif %}">
+                      <td><strong>{{ r.date|date:'d M Y' }}</strong></td>
+                      <td>{{ r.site }}</td>
+                      <td>{{ r.template }}</td>
+                      <td>
+                        <span class="badge {% if r.severity == 'fault' %}fault{% else %}warn{% endif %}">
+                          {% if r.severity != 'fault' %}⚠ {% endif %}{{ r.issue_type }}
+                        </span>
+                      </td>
+                      <td>{{ r.checkpoint }}</td>
+                      <td>{{ r.observation }}</td>
+                      <td><strong>{{ r.value }}</strong></td>
+                      <td>{{ r.standard }}</td>
+                      <td>{{ r.comment|default:r.exceed_reason|default:'—' }}</td>
+                      <td>{{ r.by }}</td>
+                    </tr>
+                  {% empty %}
+                    <tr>
+                      <td colspan="10" class="empty">No non-operational assets, abnormal answers, exceeded standards, or operator comments recorded for this period.</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% else %}
+            <div class="table-wrap" style="border:1px solid var(--line);border-radius:8px;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Site</th>
+                    <th>Checklist</th>
+                    <th>Type</th>
+                    <th>Checkpoint #</th>
+                    <th>Observation</th>
+                    <th>Comment / Remark</th>
+                    <th>Submitted by</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for r in sheet.rows %}
+                    <tr>
+                      <td><strong>{{ r.date|date:'d M Y' }}</strong></td>
+                      <td>{{ r.site }}</td>
+                      <td>{{ r.template }}</td>
+                      <td>{{ r.type }}</td>
+                      <td>{{ r.checkpoint|default:'—' }}</td>
+                      <td>{{ r.observation|default:'—' }}</td>
+                      <td>{{ r.text }}</td>
+                      <td>{{ r.by }}</td>
+                    </tr>
+                  {% empty %}
+                    <tr><td colspan="8" class="empty">No comments recorded.</td></tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% endif %}
+        </div>
+      {% endfor %}
+
+      <script>
+        (function () {
+          const btns = [...document.querySelectorAll('.sheet-tab-btn')];
+          const panes = [...document.querySelectorAll('.workbook-sheet-pane')];
+          btns.forEach(btn => {
+            btn.addEventListener('click', () => {
+              const target = btn.getAttribute('data-sheet-target');
+              btns.forEach(b => b.classList.toggle('active', b === btn));
+              panes.forEach(p => {
+                p.style.display = (p.id === target) ? 'block' : 'none';
+              });
+            });
+          });
+        })();
+      </script>
+    {% else %}
+      <p class="empty">No checklist submissions found for the selected site and period.</p>
+    {% endif %}
+  </section>
+{% else %}
+  {% include 'checklist/_executive_site_cards.html' with executive_list=executive_summaries %}
+{% endif %}
 {% endblock %}

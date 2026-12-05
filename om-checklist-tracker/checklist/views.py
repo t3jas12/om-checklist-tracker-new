@@ -44,7 +44,13 @@ from .models import (
     has_active_checklist_permission_for_date,
     resolve_equipment_label,
 )
-from .services.exports import excel_response, pdf_response, range_excel_response, range_pdf_response
+from .services.exports import (
+    build_monthly_workbook_preview,
+    excel_response,
+    pdf_response,
+    range_excel_response,
+    range_pdf_response,
+)
 from .services.summary import build_executive_summary, summarize_submission_choices
 from .services.workbook_import import import_uploaded_csv, import_uploaded_excel, import_uploaded_pdf
 
@@ -178,9 +184,24 @@ def _parse_filter_dates(request, default_start, default_end):
 def executive_summary(request):
     today = timezone.localdate()
     month_start = today.replace(day=1)
+    month_end = today.replace(day=calendar.monthrange(today.year, today.month)[1])
+    active_tab = request.GET.get("tab", "review").strip()
+    if active_tab not in {"review", "preview"}:
+        active_tab = "review"
+
     all_sites = list(Site.objects.filter(active=True).order_by("name"))
     site_id = request.GET.get("site", "").strip()
-    start_date, end_date = _parse_filter_dates(request, month_start, today)
+    default_start, default_end = (month_start, month_end) if active_tab == "preview" else (today, today)
+    start_date, end_date = _parse_filter_dates(request, default_start, default_end)
+
+    if request.GET.get("all_days") == "1":
+        active_preset = "all"
+    elif request.GET.get("month", "").strip() or (start_date == month_start and end_date in (month_end, today) and start_date != today):
+        active_preset = "month"
+    elif start_date == today and end_date == today:
+        active_preset = "today"
+    else:
+        active_preset = ""
 
     qs = (
         Submission.objects.filter(checklist_date__range=[start_date, end_date])
@@ -193,21 +214,275 @@ def executive_summary(request):
 
     submissions = list(qs)
     target_sites = [s for s in all_sites if str(s.pk) == site_id] if site_id else all_sites
+    selected_site_obj = target_sites[0] if (site_id and target_sites) else None
     executive_summaries = build_executive_summary(submissions, sites=target_sites)
     total_non_op = sum(item["total_non_operational"] for item in executive_summaries)
     sites_with_issues = sum(1 for item in executive_summaries if item["total_non_operational"] > 0)
+    total_alerts = sum(
+        item["total_non_operational"] + item["total_exceeded"] + item["total_comments"]
+        for item in executive_summaries
+    )
+    sites_with_alerts = sum(1 for item in executive_summaries if item["has_yellow_alert"])
+    workbook_preview = (
+        build_monthly_workbook_preview(submissions, selected_site_obj, start_date, end_date)
+        if active_tab == "preview"
+        else None
+    )
 
     return render(request, "checklist/executive_summary.html", {
         "today": today,
+        "active_tab": active_tab,
+        "active_preset": active_preset,
         "all_sites": all_sites,
         "selected_site": site_id,
+        "selected_site_obj": selected_site_obj,
         "start_date": start_date,
         "end_date": end_date,
         "current_month_str": today.strftime("%Y-%m"),
+        "selected_month_str": start_date.strftime("%Y-%m"),
         "executive_summaries": executive_summaries,
         "total_non_op": total_non_op,
         "sites_with_issues": sites_with_issues,
+        "total_alerts": total_alerts,
+        "sites_with_alerts": sites_with_alerts,
+        "workbook_preview": workbook_preview,
     })
+
+
+def _build_operator_shift_calendar(
+    request,
+    site,
+    *,
+    today,
+    selected_date,
+    now_open,
+    active_checklist_grants,
+    active_dgpr_grants,
+    has_dgpr_access,
+    site_dc_kwp,
+):
+    """Build month calendar grid, compliance streak, and per-day quick links for the Operator Dashboard."""
+    raw_cal_month = (request.GET.get("cal_month") or "").strip()
+    if raw_cal_month:
+        try:
+            cal_anchor = datetime.strptime(raw_cal_month, "%Y-%m").date().replace(day=1)
+        except ValueError:
+            cal_anchor = selected_date.replace(day=1)
+    else:
+        cal_anchor = selected_date.replace(day=1)
+
+    current_month_first = today.replace(day=1)
+    if cal_anchor > current_month_first:
+        cal_anchor = current_month_first
+
+    days_in_month = calendar.monthrange(cal_anchor.year, cal_anchor.month)[1]
+    cal_start = cal_anchor
+    cal_end = cal_anchor.replace(day=days_in_month)
+
+    prev_first = (cal_start - timedelta(days=1)).replace(day=1)
+    next_first = (cal_end + timedelta(days=1)).replace(day=1)
+    prev_cal_month = prev_first.strftime("%Y-%m")
+    next_cal_month = next_first.strftime("%Y-%m") if next_first <= current_month_first else None
+
+    assigned = list(
+        site.checklists.filter(active=True, template__active=True)
+        .select_related("template")
+        .order_by("position", "template__name", "template_id")
+    )
+    assigned_templates = [sc.template for sc in assigned]
+    if not assigned_templates:
+        fallback = ChecklistTemplate.objects.filter(active=True).order_by("-version").first()
+        if fallback:
+            assigned_templates = [fallback]
+    checklist_total = len(assigned_templates)
+
+    # Fetch submissions for calendar month + trailing 60 days for streak computation
+    streak_lookback = min(cal_start, today - timedelta(days=60))
+    all_subs = (
+        Submission.objects.filter(site=site, checklist_date__range=[streak_lookback, max(cal_end, today)])
+        .select_related("template")
+        .order_by("checklist_date", "submitted_at")
+    )
+    subs_by_day = {}
+    for sub in all_subs:
+        subs_by_day.setdefault(sub.checklist_date, []).append(sub)
+
+    dgpr_by_day = {}
+    if has_dgpr_access:
+        dgpr_qs = (
+            DgprDailyRecord.objects.filter(site=site, date__range=[streak_lookback, max(cal_end, today)])
+            .prefetch_related("inverter_generations")
+        )
+        for rec in dgpr_qs:
+            dgpr_by_day[rec.date] = rec
+
+    def _day_is_complete(d):
+        d_subs = subs_by_day.get(d, [])
+        done_ids = {s.template_id for s in d_subs}
+        cl_ok = checklist_total == 0 or all(t.id in done_ids for t in assigned_templates)
+        dgpr_ok = (not has_dgpr_access) or (d in dgpr_by_day)
+        return cl_ok and dgpr_ok
+
+    # Streak ending today (or yesterday if today isn't completed yet)
+    streak_days = 0
+    cursor = today if _day_is_complete(today) else (today - timedelta(days=1))
+    while cursor >= streak_lookback and _day_is_complete(cursor):
+        streak_days += 1
+        cursor -= timedelta(days=1)
+
+    dgpr_dash_url = reverse("dgpr:dashboard")
+    history_url = reverse("history")
+    dashboard_url = reverse("dashboard")
+    checklist_form_url = reverse("checklist-form")
+
+    leading_blanks = list(range(cal_start.weekday()))  # Monday = 0
+    days_payload = []
+    completed_days_count = 0
+    partial_days_count = 0
+    elapsed_days = 0
+    unlocked_days_count = 0
+
+    for day_num in range(1, days_in_month + 1):
+        d = cal_anchor.replace(day=day_num)
+        d_str = d.strftime("%Y-%m-%d")
+        is_today = d == today
+        is_future = d > today
+        if not is_future:
+            elapsed_days += 1
+
+        day_subs = subs_by_day.get(d, [])
+        done_map = {s.template_id: s for s in day_subs}
+        done_names = [t.name for t in assigned_templates if t.id in done_map]
+        pending_names = [t.name for t in assigned_templates if t.id not in done_map]
+        cl_done = len(done_names)
+        cl_all_done = checklist_total > 0 and cl_done >= checklist_total
+
+        dgpr_rec = dgpr_by_day.get(d)
+        dgpr_done = dgpr_rec is not None
+        dgpr_summary = None
+        if dgpr_rec:
+            ig_list = list(dgpr_rec.inverter_generations.all())
+            tot_gen = round(sum(ig.generation_kwh or 0.0 for ig in ig_list), 1)
+            tot_clean = sum(ig.modules_cleaned or 0 for ig in ig_list)
+            net_pr_pct = (
+                round((float(dgpr_rec.net_billed or 0.0) / (site_dc_kwp * dgpr_rec.irradiation)) * 100, 1)
+                if (site_dc_kwp > 0 and dgpr_rec.irradiation and dgpr_rec.irradiation > 0)
+                else None
+            )
+            dgpr_summary = {
+                "gen_kwh": tot_gen,
+                "cleaned_modules": tot_clean,
+                "pr_pct": net_pr_pct,
+            }
+
+        cl_perm = d < today and any(p.covers_date(d, today=today) for p in active_checklist_grants)
+        dgpr_perm = has_dgpr_access and d < today and any(p.covers_date(d, today=today) for p in active_dgpr_grants)
+        admin_unlocked = cl_perm or dgpr_perm
+        if admin_unlocked and not is_future:
+            unlocked_days_count += 1
+
+        checklist_editable = (is_today and now_open) or cl_perm
+        dgpr_editable = has_dgpr_access and ((is_today and now_open) or dgpr_perm)
+
+        if is_future:
+            status = "future"
+        elif (checklist_total == 0 or cl_all_done) and (not has_dgpr_access or dgpr_done):
+            status = "complete"
+            completed_days_count += 1
+        elif cl_done > 0 or dgpr_done:
+            status = "partial"
+            partial_days_count += 1
+        elif admin_unlocked:
+            status = "unlocked"
+        elif is_today:
+            status = "open"
+        else:
+            status = "missed"
+
+        first_sub = day_subs[0] if day_subs else None
+        review_url = (
+            reverse("submission-review", args=[first_sub.id])
+            if first_sub
+            else (f"{history_url}?month={d:%Y-%m}" if (cl_done > 0) else "")
+        )
+        checklist_url = (
+            f"{dashboard_url}?date={d_str}&cal_month={cal_anchor:%Y-%m}"
+            if checklist_editable
+            else ""
+        )
+        click_url = ""
+        if checklist_editable:
+            avail_templates = [
+                opt["template"]
+                for opt in _checklist_options_for_site(site, d, allow_refill=cl_perm)
+                if opt["available"]
+            ]
+            if len(avail_templates) == 1:
+                click_url = f"{checklist_form_url}?template_id={avail_templates[0].id}&date={d_str}"
+            else:
+                click_url = checklist_url
+        elif dgpr_editable:
+            click_url = f"{dgpr_dash_url}?date={d_str}&month={d:%Y-%m}&tab=filing"
+        elif review_url:
+            click_url = review_url
+
+        dgpr_url = (
+            f"{dgpr_dash_url}?date={d_str}&month={d:%Y-%m}&tab=filing"
+            if (has_dgpr_access and (dgpr_editable or dgpr_done))
+            else ""
+        )
+
+        days_payload.append({
+            "day": day_num,
+            "date": d_str,
+            "label": d.strftime("%a, %d %b %Y"),
+            "is_today": is_today,
+            "is_selected": d == selected_date,
+            "is_future": is_future,
+            "status": status,
+            "checklist_done": cl_done,
+            "checklist_total": checklist_total,
+            "checklist_state": "done" if cl_all_done else ("partial" if cl_done > 0 else "none"),
+            "done_names": done_names,
+            "pending_names": pending_names,
+            "has_dgpr_access": has_dgpr_access,
+            "dgpr_done": dgpr_done,
+            "dgpr_summary": dgpr_summary,
+            "admin_unlocked": admin_unlocked,
+            "cl_perm": cl_perm,
+            "dgpr_perm": dgpr_perm,
+            "checklist_editable": checklist_editable,
+            "dgpr_editable": dgpr_editable,
+            "checklist_url": checklist_url,
+            "click_url": click_url,
+            "dgpr_url": dgpr_url,
+            "review_url": review_url,
+        })
+
+    compliance_pct = int(round((completed_days_count / elapsed_days) * 100)) if elapsed_days else 0
+    default_focus_date = (
+        selected_date.strftime("%Y-%m-%d")
+        if cal_start <= selected_date <= cal_end
+        else (today.strftime("%Y-%m-%d") if cal_start <= today <= cal_end else cal_end.strftime("%Y-%m-%d"))
+    )
+
+    return {
+        "month_label": cal_anchor.strftime("%B %Y"),
+        "month_str": cal_anchor.strftime("%Y-%m"),
+        "prev_month": prev_cal_month,
+        "next_month": next_cal_month,
+        "is_current_month": cal_anchor == current_month_first,
+        "leading_blanks": leading_blanks,
+        "days": days_payload,
+        "completed_days": completed_days_count,
+        "partial_days": partial_days_count,
+        "elapsed_days": elapsed_days,
+        "days_in_month": days_in_month,
+        "compliance_pct": compliance_pct,
+        "streak_days": streak_days,
+        "unlocked_days_count": unlocked_days_count,
+        "default_focus_date": default_focus_date,
+    }
 
 
 @login_required
@@ -458,7 +733,19 @@ def dashboard(request):
             "pr_pct": net_pr_pct,
             "cleaned_modules": tot_clean,
         }
+    has_dgpr_access = can_access_dgpr(request.user, site=site)
     active_dgpr_grants = active_dgpr_permissions_for_site(site, now=now_local) if site_invs else []
+    shift_calendar = _build_operator_shift_calendar(
+        request,
+        site,
+        today=today,
+        selected_date=selected_date,
+        now_open=cutoff_info["is_open"],
+        active_checklist_grants=active_checklist_grants,
+        active_dgpr_grants=active_dgpr_grants,
+        has_dgpr_access=has_dgpr_access,
+        site_dc_kwp=site_dc_kwp,
+    )
 
     return render(request, "checklist/user_dashboard.html", {
         "site": site,
@@ -486,8 +773,9 @@ def dashboard(request):
         "site_inverter_count": len(site_invs),
         "site_total_modules": site_total_modules,
         "today_dgpr": today_dgpr,
-        "has_dgpr_access": can_access_dgpr(request.user, site=site),
+        "has_dgpr_access": has_dgpr_access,
         "active_dgpr_grants_count": len(active_dgpr_grants),
+        "shift_calendar": shift_calendar,
     })
 
 

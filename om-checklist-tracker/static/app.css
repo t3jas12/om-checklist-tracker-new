@@ -142,5 +142,57 @@
 .badge.warn{background:#fef3c7;color:#92400e}
 .badge.neutral{background:#f1f5f3;color:#334e45}
 
+/* Yellow Alert & Workbook Preview */
+.yellow-alert-icon{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:#fef3c7;border:1px solid #f59e0b;color:#b45309;font-size:12px;font-weight:800;line-height:1;flex:0 0 auto}
+.nav-alert-pill{display:inline-flex;align-items:center;gap:3px;padding:1px 7px;border-radius:999px;font-size:10px;font-weight:800}
+.workbook-sheet-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:8px;background:#eef3f0;border:1px solid #dde6e1;border-radius:10px;margin-bottom:14px}
+.sheet-tab-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border:1px solid transparent;border-radius:7px;background:transparent;color:#465953;font-size:11.5px;font-weight:700;cursor:pointer}
+.sheet-tab-btn:hover{background:#fff;color:var(--green)}
+.sheet-tab-btn.active{background:#fff;color:var(--ink);border-color:#cfe0d8;box-shadow:0 2px 6px rgba(15,35,29,.08)}
+.workbook-preview-table th,.workbook-preview-table td{padding:8px 9px;font-size:11.5px}
+
+/* Interactive Operator Shift Calendar (compact right-side widget) */
+.operator-main-layout{display:grid;grid-template-columns:minmax(0,1fr) 295px;gap:16px;align-items:start}
+.operator-main-col{min-width:0}
+.operator-side-col{min-width:0;position:sticky;top:16px}
+.shift-cal-panel{padding:12px 13px;margin-bottom:0}
+.shift-cal-head{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px}
+.shift-cal-title{margin:2px 0 0;font:800 13.5px/1.2 Manrope,sans-serif;color:var(--ink)}
+.shift-cal-nav{display:flex;gap:4px;align-items:center}
+.cal-nav-btn{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:22px;padding:0 6px;border-radius:6px;border:1px solid #d5e0da;background:#f8faf9;color:var(--ink);font-size:11px;font-weight:700;text-decoration:none}
+.cal-nav-btn:hover{background:#e3f3ed;color:var(--green)}
+.shift-cal-badges{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}
+.shift-cal-badges .badge{font-size:9.5px;padding:3px 7px}
+.shift-cal-bar{height:5px;margin:0 0 8px}
+.shift-cal-weekdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin-bottom:3px;text-align:center;font-size:9px;font-weight:700;color:var(--muted)}
+.shift-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.shift-cal-blank{height:30px}
+.shift-cal-cell{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:30px;padding:2px;border-radius:6px;border:1px solid #dde6e1;background:#f8faf9;color:var(--ink);text-decoration:none;transition:transform .1s ease,box-shadow .1s ease}
+a.shift-cal-cell:hover{transform:translateY(-1px);box-shadow:0 3px 8px rgba(15,35,29,.12);color:var(--ink)}
+.shift-cal-cell.is-locked{cursor:default}
+.shift-cal-cell.complete{background:#e8f5ef;border-color:#86efac}
+.shift-cal-cell.partial{background:linear-gradient(135deg,#e8f5ef 48%,#fef3c7 52%);border-color:#fcd34d}
+.shift-cal-cell.missed{background:#fff5f5;border-color:#fecaca;color:#991b1b}
+.shift-cal-cell.open{background:#fff;border-color:#64a88e}
+.shift-cal-cell.future{background:#f9fafb;border-color:#eef2f0;opacity:.5}
+.shift-cal-cell.is-unlocked{background:#fffbeb;border:1.5px solid #d97706}
+.shift-cal-cell.is-today{box-shadow:inset 0 0 0 1.5px #08785e}
+.shift-cal-cell.is-selected{outline:1.5px solid #123b32;outline-offset:1px}
+.shift-day-num{font-size:10.5px;font-weight:700;line-height:1}
+.shift-star{position:absolute;top:1px;right:2px;font-size:7.5px;color:#d97706;line-height:1}
+.shift-cal-dots{display:flex;gap:2px;align-items:center}
+.mini-dot{width:4px;height:4px;border-radius:999px;background:#cbd5d1;display:inline-block}
+.mini-dot.done{background:#10b981}
+.mini-dot.partial{background:#f59e0b}
+.mini-dot.none{background:#d1d5db}
+.shift-cal-legend{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:9.5px;color:var(--muted);margin-top:8px;padding-top:7px;border-top:1px solid #eef2f0}
+.shift-cal-legend span{display:inline-flex;align-items:center;gap:4px}
+.legend-swatch{width:8px;height:8px;border-radius:2px;display:inline-block;border:1px solid #cbd5d1}
+.legend-swatch.complete{background:#d1fae5;border-color:#10b981}
+.legend-swatch.partial{background:#fef3c7;border-color:#f59e0b}
+.legend-swatch.unlocked{background:#fffbeb;border-color:#d97706}
+.legend-swatch.missed{background:#fee2e2;border-color:#fca5a5}
+
+@media(max-width:960px){.operator-main-layout{grid-template-columns:1fr}.operator-side-col{position:static;max-width:340px}}
 @media(max-width:920px){.solar-pulse-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.operator-hub-grid{grid-template-columns:1fr}}
-@media(max-width:620px){.solar-pulse-grid{grid-template-columns:1fr}.plant-hero{flex-direction:column;align-items:flex-start}}
+@media(max-width:620px){.solar-pulse-grid{grid-template-columns:1fr}.plant-hero{flex-direction:column;align-items:flex-start}.operator-side-col{max-width:none}}
