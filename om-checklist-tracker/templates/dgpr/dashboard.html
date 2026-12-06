@@ -149,7 +149,7 @@
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Date</th><th>Total Inverter Gen (kWh)</th><th>Irradiation (kWh/m²)</th><th>Net Billed (kWh)</th><th>Net vs Inv Diff</th><th>Net Plant PR</th><th></th></tr>
+            <tr><th>Date</th><th>Total Inverter Gen (kWh)</th><th>Irradiation (kWh/m²)</th><th>Net Billed (kWh)</th><th>Net vs Inv Diff</th><th>Net Plant PR</th><th>Filled by</th><th></th></tr>
           </thead>
           <tbody>
             {% for d in report.logged_dates %}
@@ -161,11 +161,12 @@
               <td><strong>{% if row.net_billed is not None %}{{ row.net_billed|floatformat:1 }}{% else %}—{% endif %}</strong></td>
               <td>{{ row.net_diff|as_pct }}</td>
               <td>{{ row.net_pr|as_pct }}</td>
+              <td>{{ row.filled_by|default:'—' }}</td>
               <td><a class="text-link" href="?site={{ site.id }}&month={{ month_str }}&tab=filing&date={{ d|date:'Y-m-d' }}">{% if is_dgpr_admin %}Edit{% else %}Open{% endif %}</a></td>
             </tr>
             {% endwith %}
             {% empty %}
-            <tr><td colspan="7" class="empty">No days filed for {{ month_name }} yet. {% if is_dgpr_admin and not report.inverters %}First configure inverters in <a href="{% url 'dgpr:setup' %}?site={{ site.id }}&month={{ month_str }}">Inverter Setup &amp; Import</a>.{% endif %}</td></tr>
+            <tr><td colspan="8" class="empty">No days filed for {{ month_name }} yet. {% if is_dgpr_admin and not report.inverters %}First configure inverters in <a href="{% url 'dgpr:setup' %}?site={{ site.id }}&month={{ month_str }}">Inverter Setup &amp; Import</a>.{% endif %}</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -203,6 +204,9 @@
       </div>
       {% if existing_record %}
       <div style="font-size:12px;display:grid;gap:6px;">
+        {% if existing_record.filled_by %}
+          <div><strong>Filled by:</strong> {{ existing_record.filled_by }}</div>
+        {% endif %}
         <div><strong>Irradiation:</strong> {{ existing_record.irradiation|floatformat:3 }} kWh/m²</div>
         <div><strong>Net Billed:</strong> {{ existing_record.net_billed|floatformat:1 }} kWh</div>
         {% for item in inverter_inputs %}
@@ -240,6 +244,9 @@
         {% endfor %}
         <label style="margin-top:8px;">Irradiation (kWh/m²)</label>{{ daily_form.irradiation }}
         <label>Net Billed (kWh)</label>{{ daily_form.net_billed }}
+        <label for="{{ daily_form.filled_by.id_for_label }}" style="margin-top:6px;">Filled by (Operator / Incharge Name)</label>
+        {{ daily_form.filled_by }}
+        <small class="help-text" style="display:block;margin-bottom:8px;">Identify the site in-charge or colleague who entered today's readings.</small>
         <button class="button primary full" type="submit">{% if existing_record %}Update{% else %}Save{% endif %} Day</button>
       </form>
     {% endif %}

@@ -1995,6 +1995,403 @@ class PreviewBackAndDeleteUserTests(TestCase):
             self.assertContains(prev_resp, "October 2026")
             self.assertContains(prev_resp, "Now")
 
+    def test_edit_checklist_applies_same_changes_to_similar_category_on_same_site(self):
+        # Set up two other Inverters checklists + one Transformers checklist on self.site, plus another site
+        inv2 = ChecklistTemplate.objects.create(name="Inverter 2 Daily", category="Inverters", version=1)
+        inv2_cp1 = ChecklistItem.objects.create(
+            template=inv2, section="Main", checkpoint_no=1, description="DC Switch", answer_type="boolean", position=1
+        )
+        inv2_cp2 = ChecklistItem.objects.create(
+            template=inv2,
+            section="Strings",
+            checkpoint_no=2,
+            description="String 1",
+            standard="Operational",
+            answer_type="choices",
+            choices="Operational,Non Operational",
+            position=2,
+        )
+        SiteChecklist.objects.create(site=self.site, template=inv2, category="Inverters", position=2)
+
+        inv3 = ChecklistTemplate.objects.create(name="Inverter 3 Daily", category="Inverters", version=1)
+        inv3_cp1 = ChecklistItem.objects.create(
+            template=inv3, section="Main", checkpoint_no=1, description="DC Switch", answer_type="boolean", position=1
+        )
+        inv3_cp2 = ChecklistItem.objects.create(
+            template=inv3,
+            section="Strings",
+            checkpoint_no=2,
+            description="String 1",
+            standard="Operational",
+            answer_type="choices",
+            choices="Operational,Non Operational",
+            position=2,
+        )
+        SiteChecklist.objects.create(site=self.site, template=inv3, category="Inverters", position=3)
+
+        trafo = ChecklistTemplate.objects.create(name="Trafo Check", category="Transformers", version=1)
+        ChecklistItem.objects.create(
+            template=trafo, section="Main", checkpoint_no=1, description="Oil check", answer_type="boolean", position=1
+        )
+        SiteChecklist.objects.create(site=self.site, template=trafo, category="Transformers", position=4)
+
+        other_site = Site.objects.create(name="Gamma Plant")
+        other_inv = ChecklistTemplate.objects.create(name="Gamma Inverter 1", category="Inverters", version=1)
+        other_inv_cp2 = ChecklistItem.objects.create(
+            template=other_inv,
+            section="Strings",
+            checkpoint_no=2,
+            description="String 1",
+            standard="Operational",
+            answer_type="choices",
+            choices="Operational,Non Operational",
+            position=2,
+        )
+        SiteChecklist.objects.create(site=other_site, template=other_inv, category="Inverters", position=1)
+
+        self.template.category = "Inverters"
+        self.template.save(update_fields=["category"])
+
+        self.client.force_login(self.admin)
+        edit_url = f"/manage/checklists/{self.template.pk}/edit/?site={self.site.pk}"
+        page = self.client.get(edit_url)
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, f"Apply same changes to other Inverters checklists ({self.site.name})")
+        self.assertContains(page, "Inverter 2 Daily")
+        self.assertContains(page, "Inverter 3 Daily")
+        self.assertNotContains(page, "Gamma Inverter 1")
+        sync_html = page.content.decode().split("similar-sync-box", 1)[1].split("<!-- Standalone delete forms", 1)[0]
+        self.assertNotIn("Trafo Check", sync_html)
+
+        sc_self = SiteChecklist.objects.get(site=self.site, template=self.template)
+        # 1. Save edit on self.template first (update cp_choice choices & standard), without ticking siblings yet
+        self.client.post(edit_url, {
+            "site": str(self.site.pk),
+            "name": self.template.name,
+            "category": self.template.category,
+            "document_number": self.template.document_number,
+            "company": self.template.company,
+            "equipment_name": self.template.equipment_name,
+            "active": "on",
+            f"sc_position_{sc_self.pk}": str(sc_self.position),
+            f"sc_category_{sc_self.pk}": sc_self.category,
+            f"sc_active_{sc_self.pk}": "on",
+            f"item_position_{self.cp_bool.pk}": "1",
+            f"item_checkpoint_no_{self.cp_bool.pk}": "1",
+            f"item_section_{self.cp_bool.pk}": "Main",
+            f"item_description_{self.cp_bool.pk}": self.cp_bool.description,
+            f"item_standard_{self.cp_bool.pk}": self.cp_bool.standard,
+            f"item_method_{self.cp_bool.pk}": self.cp_bool.method,
+            f"item_frequency_{self.cp_bool.pk}": self.cp_bool.frequency,
+            f"item_answer_type_{self.cp_bool.pk}": "boolean",
+            f"item_required_{self.cp_bool.pk}": "on",
+            f"item_position_{self.cp_choice.pk}": "2",
+            f"item_checkpoint_no_{self.cp_choice.pk}": "2",
+            f"item_section_{self.cp_choice.pk}": "Strings",
+            f"item_description_{self.cp_choice.pk}": self.cp_choice.description,
+            f"item_standard_{self.cp_choice.pk}": "Operational / Spare",
+            f"item_method_{self.cp_choice.pk}": "Visual",
+            f"item_frequency_{self.cp_choice.pk}": "Daily",
+            f"item_answer_type_{self.cp_choice.pk}": "choices",
+            f"item_choices_{self.cp_choice.pk}": "Operational,Non Operational,Spare,Faulty",
+            f"item_required_{self.cp_choice.pk}": "on",
+            "submit_action": "save",
+        })
+
+        # 2. Below Save Changes, select ONLY inv2 and apply saved changes
+        apply_resp = self.client.post(edit_url, {
+            "site": str(self.site.pk),
+            "submit_action": "apply_saved",
+            "apply_similar_ids": [str(inv2.pk)],
+        })
+        self.assertRedirects(apply_resp, edit_url)
+
+        inv2_cp2.refresh_from_db()
+        inv3_cp2.refresh_from_db()
+        other_inv_cp2.refresh_from_db()
+        self.assertEqual(inv2_cp2.choices, "Operational,Non Operational,Spare,Faulty")
+        self.assertEqual(inv2_cp2.standard, "Operational / Spare")
+        # Untouched sibling & other site keep old values
+        self.assertEqual(inv3_cp2.choices, "Operational,Non Operational")
+        self.assertEqual(other_inv_cp2.choices, "Operational,Non Operational")
+
+        # 3. Also test adding a checkpoint and saving & applying directly to inv3
+        self.client.post(f"/manage/checklists/{self.template.pk}/items/add/", {
+            "site": str(self.site.pk),
+            "checkpoint_no": "3",
+            "position": "3",
+            "section": "Safety",
+            "description": "Earthing Check",
+            "standard": "Tight",
+            "method": "Visual",
+            "frequency": "Daily",
+            "answer_type": "boolean",
+            "required": "on",
+        })
+        self.client.post(edit_url, {
+            "site": str(self.site.pk),
+            "submit_action": "apply_saved",
+            "apply_similar_ids": [str(inv3.pk)],
+        })
+        self.assertTrue(inv3.items.filter(checkpoint_no=3, description="Earthing Check").exists())
+        inv3_cp1.refresh_from_db()
+        self.assertEqual(inv3_cp1.description, "DC Switch")
+        # Another site's inverter checklist stays unaffected
+        self.assertFalse(other_inv.items.filter(description="Earthing Check").exists())
+
+    def test_upload_checklist_creates_numbered_category_siblings_by_count(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        new_site = Site.objects.create(name="Delta Solar Park")
+        csv_content = (
+            "Section,Check point no.,Job Description,Standard,Method/Tool,Frequency\n"
+            "Main,1,DC Switch Status,OK,Visual,Daily\n"
+            "Strings,2,String 1 Status,Operational,SCADA,Daily\n"
+        ).encode("utf-8")
+
+        self.client.force_login(self.admin)
+        get_page = self.client.get(f"/manage/checklists/?site={new_site.pk}")
+        self.assertEqual(get_page.status_code, 200)
+        self.assertContains(get_page, "Only 1 checklist")
+        self.assertContains(get_page, "Multiple siblings (count):")
+
+        # Upload with sibling_count = 3 -> creates Inverter 1, Inverter 2, Inverter 3 on new_site
+        resp = self.client.post("/manage/checklists/", {
+            "site_filter": str(new_site.pk),
+            "template_name": "Inverter",
+            "category": "Inverters",
+            "sibling_count": "3",
+            "assign_to_sites": [str(new_site.pk)],
+            "file": SimpleUploadedFile("inverter_daily.csv", csv_content, content_type="text/csv"),
+        })
+        self.assertRedirects(resp, f"/manage/checklists/?site={new_site.pk}")
+
+        created = list(
+            ChecklistTemplate.objects.filter(name__in=["Inverter 1", "Inverter 2", "Inverter 3"]).order_by("name")
+        )
+        self.assertEqual([t.name for t in created], ["Inverter 1", "Inverter 2", "Inverter 3"])
+        for idx, tmpl in enumerate(created, start=1):
+            self.assertEqual(tmpl.resolved_category(), "Inverters")
+            self.assertEqual(tmpl.items.count(), 2)
+            sc = SiteChecklist.objects.get(site=new_site, template=tmpl)
+            self.assertEqual(sc.position, idx)
+
+        # Editing Inverter 1 immediately lists Inverter 2 & Inverter 3 below Save Changes
+        edit_resp = self.client.get(f"/manage/checklists/{created[0].pk}/edit/?site={new_site.pk}")
+        self.assertEqual(edit_resp.status_code, 200)
+        self.assertContains(edit_resp, "Inverter 2")
+        self.assertContains(edit_resp, "Inverter 3")
+
+    def test_filled_by_box_on_last_checklist_and_dgpr_saves_and_displays(self):
+        from datetime import datetime
+        from unittest.mock import patch
+        from dgpr.models import DgprDailyRecord, DgprInverter
+
+        DgprInverter.objects.create(
+            site=self.site, sr_no=1, name="Inverter 1", inverter_capacity_kw=320, total_modules=500, module_wp_kw=0.55
+        )
+        second_tmpl = ChecklistTemplate.objects.create(name="Gamma Second", version=1)
+        cp_sec = ChecklistItem.objects.create(
+            template=second_tmpl, checkpoint_no=1, description="Door check", answer_type="boolean", position=1
+        )
+        SiteChecklist.objects.create(site=self.site, template=second_tmpl, position=2)
+
+        now_dt = timezone.make_aware(datetime(2026, 11, 30, 10, 30))
+        self.client.force_login(self.operator)
+        with patch("django.utils.timezone.localtime", return_value=now_dt), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            # Submit 1st checklist with default name
+            self.client.post(f"/checklist/?template_id={self.template.pk}", {
+                "template_id": str(self.template.pk),
+                f"item_{self.cp_bool.pk}": "YES",
+                f"item_{self.cp_choice.pk}": "Operational",
+            })
+            self.client.post("/checklist/finalize/", {
+                "template_id": str(self.template.pk),
+                "confirm_lockin": "yes",
+                "filled_by": "op_u",
+            })
+
+            # Submit 2nd (last) checklist & enter colleague name + apply to all day
+            self.client.post(f"/checklist/?template_id={second_tmpl.pk}", {
+                "template_id": str(second_tmpl.pk),
+                f"item_{cp_sec.pk}": "YES",
+            })
+            lockin_get = self.client.get(f"/checklist/finalize/?template_id={second_tmpl.pk}")
+            self.assertContains(lockin_get, "Filled by (Site Incharge / Operator Name)")
+            self.assertContains(lockin_get, 'name="apply_filled_by_all_day"')
+
+            self.client.post("/checklist/finalize/", {
+                "template_id": str(second_tmpl.pk),
+                "confirm_lockin": "yes",
+                "filled_by": "Ramesh Kumar (Relief)",
+                "apply_filled_by_all_day": "yes",
+            })
+
+            sub1 = Submission.objects.get(site=self.site, template=self.template, checklist_date=date(2026, 11, 30))
+            sub2 = Submission.objects.get(site=self.site, template=second_tmpl, checklist_date=date(2026, 11, 30))
+            self.assertEqual(sub1.signer_name, "Ramesh Kumar (Relief)")
+            self.assertEqual(sub2.signer_name, "Ramesh Kumar (Relief)")
+            self.assertTrue(sub1.is_on_time)
+            self.assertTrue(sub2.is_on_time)
+
+            # DGPR filing also includes Filled by box pre-filled & saved on DgprDailyRecord
+            dgpr_get = self.client.get(f"/dgpr/?site={self.site.pk}&month=2026-11&tab=filing&date=2026-11-30")
+            self.assertContains(dgpr_get, "Filled by (Operator / Incharge Name)")
+            self.client.post("/dgpr/daily/save/", {
+                "site": str(self.site.pk),
+                "month": "2026-11",
+                "date": "2026-11-30",
+                "irradiation": "5.2",
+                "net_billed": "1400",
+                "filled_by": "Suresh Site Incharge",
+                f"inv_{DgprInverter.objects.get(site=self.site).pk}": "1450",
+            })
+            rec = DgprDailyRecord.objects.get(site=self.site, date=date(2026, 11, 30))
+            self.assertEqual(rec.filled_by, "Suresh Site Incharge")
+            self.assertTrue(rec.is_on_time)
+
+        # Admin sees Filled by names in Dashboard, History, and DGPR
+        self.client.force_login(self.admin)
+        with patch("django.utils.timezone.localtime", return_value=now_dt), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            dash = self.client.get("/")
+            self.assertContains(dash, "Ramesh Kumar (Relief)")
+            hist = self.client.get("/history/")
+            self.assertContains(hist, "Ramesh Kumar (Relief)")
+            dgpr_adm = self.client.get(f"/dgpr/?site={self.site.pk}&month=2026-11&tab=filing&date=2026-11-30")
+            self.assertContains(dgpr_adm, "Suresh Site Incharge")
+
+    def test_monthly_rewards_settings_user_tab_calendar_gift_and_admin_manage_rewards(self):
+        from datetime import datetime
+        from unittest.mock import patch
+        from checklist.models import MonthlyRewardRecord
+        from dgpr.models import DgprDailyRecord, DgprInverter
+
+        DgprInverter.objects.create(
+            site=self.site, sr_no=1, name="Inverter 1", inverter_capacity_kw=320, total_modules=500, module_wp_kw=0.55
+        )
+
+        # 1. Admin configures single monthly reward & points in Settings tab
+        self.client.force_login(self.admin)
+        settings_resp = self.client.post("/admin-settings/", {
+            "save_rewards": "1",
+            "reward_enabled": "on",
+            "checklist_daily_points": "10",
+            "dgpr_daily_points": "10",
+            "combo_daily_bonus": "5",
+            "checklist_only_daily_points": "20",
+            "silver_points": "25",
+            "silver_reward_name": "Solar Champion Gift",
+        })
+        self.assertRedirects(settings_resp, "/admin-settings/")
+        gs = GlobalSettings.get_solo()
+        self.assertEqual(gs.gold_points, 0)
+        self.assertEqual(gs.gold_reward_name, "")
+
+        # 2. Operator submits Day 29 ON TIME (Checklist + DGPR -> 10 + 10 + 5 = 25 pts -> Eligible!)
+        day_29_on_time = timezone.make_aware(datetime(2026, 11, 29, 11, 0))
+        sub_29 = Submission.objects.create(
+            site=self.site,
+            template=self.template,
+            submitted_by=self.operator,
+            checklist_date=date(2026, 11, 29),
+            submitted_at=day_29_on_time,
+            signer_name="Vikram Lead",
+            is_on_time=True,
+        )
+        Answer.objects.create(submission=sub_29, item=self.cp_bool, value="YES")
+        DgprDailyRecord.objects.create(
+            site=self.site,
+            date=date(2026, 11, 29),
+            irradiation=5.1,
+            net_billed=1200,
+            filled_by="Vikram Lead",
+            is_on_time=True,
+            filed_at=day_29_on_time,
+            updated_by=self.operator,
+        )
+
+        # Day 28 is a missed-date backfill submitted on Nov 30 -> MUST earn 0 pts!
+        backfill_time = timezone.make_aware(datetime(2026, 11, 30, 12, 0))
+        sub_28 = Submission.objects.create(
+            site=self.site,
+            template=self.template,
+            submitted_by=self.operator,
+            checklist_date=date(2026, 11, 28),
+            submitted_at=backfill_time,
+            signer_name="Backfill Helper",
+            is_on_time=False,
+        )
+        Answer.objects.create(submission=sub_28, item=self.cp_bool, value="YES")
+        DgprDailyRecord.objects.create(
+            site=self.site,
+            date=date(2026, 11, 28),
+            irradiation=4.9,
+            net_billed=1100,
+            filled_by="Backfill Helper",
+            is_on_time=False,
+            filed_at=backfill_time,
+            updated_by=self.operator,
+        )
+
+        # 3. Operator sees top-nav Rewards tab before History AND right-hand Calendar + Admin Reward Card
+        now_dt = timezone.make_aware(datetime(2026, 11, 30, 14, 0))
+        self.client.force_login(self.operator)
+        with patch("django.utils.timezone.localtime", return_value=now_dt), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            cal_resp = self.client.get("/")
+            self.assertEqual(cal_resp.status_code, 200)
+            cal_html = cal_resp.content.decode()
+            self.assertLess(cal_html.index('href="/rewards/"'), cal_html.index('href="/history/"'))
+            self.assertNotIn("Shift &amp; Checklists", cal_html)
+            self.assertIn("shift-reward-card", cal_html)
+            self.assertIn("Solar Champion Gift", cal_html)
+            self.assertIn("/ 25 pts", cal_html)
+            self.assertIn("Eligible!", cal_html)
+
+            # Dedicated /rewards/ page has points ledger AND same right-hand Calendar + Reward card
+            rew_resp = self.client.get("/rewards/?reward_month=2026-11")
+            self.assertEqual(rew_resp.status_code, 200)
+            rew_html = rew_resp.content.decode()
+            self.assertIn("SHIFT CALENDAR", rew_html)
+            self.assertIn("shift-reward-card", rew_html)
+            self.assertIn("Solar Champion Gift", rew_html)
+            self.assertIn("25 pts", rew_html)
+            self.assertIn("Vikram Lead", rew_html)
+            self.assertIn("Late / Backfill", rew_html)
+            self.assertIn("0 pts", rew_html)
+
+        # 4. Admin inspects Users -> Manage rewards and marks reward given
+        self.client.force_login(self.admin)
+        with patch("django.utils.timezone.localtime", return_value=now_dt), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            users_resp = self.client.get("/manage/users/?reward_month=2026-11")
+            self.assertEqual(users_resp.status_code, 200)
+            self.assertContains(users_resp, "Manage rewards · November 2026")
+            self.assertContains(users_resp, "Vikram Lead")
+            self.assertContains(users_resp, "🎁 Eligible")
+            self.assertContains(users_resp, "Solar Champion Gift")
+
+            toggle_resp = self.client.post("/manage/users/rewards/toggle/", {
+                "site_id": str(self.site.pk),
+                "reward_month": "2026-11",
+                "action": "give",
+                "note": "Dispatched Amazon Voucher",
+            })
+            self.assertRedirects(
+                toggle_resp, "/manage/users/?reward_month=2026-11#manage-rewards", fetch_redirect_response=False
+            )
+            rec = MonthlyRewardRecord.objects.get(site=self.site, year=2026, month=11)
+            self.assertTrue(rec.reward_given)
+            self.assertEqual(rec.reward_tier, "Eligible")
+            self.assertEqual(rec.reward_label, "Solar Champion Gift")
+            self.assertEqual(rec.note, "Dispatched Amazon Voucher")
+
 
 
 

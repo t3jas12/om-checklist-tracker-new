@@ -213,8 +213,45 @@
 
     <div class="panel-foot" style="margin-top: 14px;">
       <span class="muted">All edits to checklist details, site sequences, and checkpoint rows are saved together.</span>
-      <button type="submit" class="button primary">Save Changes</button>
+      <button type="submit" name="submit_action" value="save" class="button primary">Save Changes</button>
     </div>
+
+    {% if target_site and similar_checklists %}
+      <div class="similar-sync-box" style="margin-top: 14px; padding: 14px 16px; border: 1px solid #cfe0d8; border-radius: 10px; background: #f4f9f6;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+          <div>
+            <strong style="font-size: 13px; color: var(--ink);">Apply same changes to other {{ source_category }} checklists ({{ target_site.name }})</strong>
+            <small class="muted" style="display: block; margin-top: 2px;">
+              {% if saved_diff_summary %}
+                Saved changes ready to copy: <strong style="color: var(--green);">{{ saved_diff_summary }}</strong>. Select checklists below and apply, or make further edits and click Save Changes.
+              {% else %}
+                Select other {{ source_category }} checklists on {{ target_site.name }} to apply these same edits when saving (or after clicking Save Changes).
+              {% endif %}
+            </small>
+          </div>
+          <label class="checkbox-item" style="font-size: 11.5px; font-weight: 700; color: var(--green); cursor: pointer;">
+            <input type="checkbox" id="select-all-similar-cb">
+            <span>Select all ({{ similar_checklists|length }})</span>
+          </label>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
+          {% for sib in similar_checklists %}
+            <label class="checkbox-item" style="padding: 6px 10px; background: #fff; border: 1px solid #d7e4dd; border-radius: 7px; font-size: 12px; cursor: pointer;">
+              <input type="checkbox" class="similar-checklist-cb" name="apply_similar_ids" value="{{ sib.template.id }}" {% if sib.template.id|stringformat:'s' in selected_similar_ids %}checked{% endif %}>
+              <span><strong>{{ sib.template.name }}</strong> <span class="muted">(v{{ sib.template.version }} · {{ sib.template.items.count }} checks)</span></span>
+            </label>
+          {% endfor %}
+        </div>
+
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+          {% if saved_diff_summary %}
+            <button type="submit" name="submit_action" value="apply_saved" class="button primary" style="padding: 7px 14px; font-size: 12px;">Apply Saved Changes to Selected →</button>
+          {% endif %}
+          <button type="submit" name="submit_action" value="save" class="button secondary" style="padding: 7px 14px; font-size: 12px;">Save &amp; Apply Current Edits to Selected</button>
+        </div>
+      </div>
+    {% endif %}
   </section>
 </form>
 
@@ -327,6 +364,19 @@
     if (choicesInput) choicesInput.style.display = sel.value === 'choices' ? '' : 'none';
     if (unitInput) unitInput.style.display = sel.value === 'number' ? '' : 'none';
   });
+
+  const selectAllSimilar = document.getElementById('select-all-similar-cb');
+  const similarCbs = [...document.querySelectorAll('.similar-checklist-cb')];
+  if (selectAllSimilar && similarCbs.length) {
+    selectAllSimilar.addEventListener('change', function() {
+      similarCbs.forEach(cb => { cb.checked = selectAllSimilar.checked; });
+    });
+    similarCbs.forEach(cb => {
+      cb.addEventListener('change', function() {
+        selectAllSimilar.checked = similarCbs.every(item => item.checked);
+      });
+    });
+  }
 })();
 </script>
 {% endblock %}

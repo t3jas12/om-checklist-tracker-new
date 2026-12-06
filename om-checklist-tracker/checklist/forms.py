@@ -18,6 +18,45 @@ class DeadlineForm(forms.ModelForm):
         widgets = {"deadline": forms.TimeInput(attrs={"type": "time"}, format="%H:%M")}
 
 
+class RewardSettingsForm(forms.ModelForm):
+    class Meta:
+        model = GlobalSettings
+        fields = [
+            "reward_enabled",
+            "checklist_daily_points",
+            "dgpr_daily_points",
+            "combo_daily_bonus",
+            "checklist_only_daily_points",
+            "silver_points",
+            "silver_reward_name",
+        ]
+        labels = {
+            "reward_enabled": "Enable monthly operator rewards system",
+            "checklist_daily_points": "Daily Checklist points (on-time)",
+            "dgpr_daily_points": "Daily DGPR points (on-time)",
+            "combo_daily_bonus": "Combo bonus (both Checklist + DGPR on-time)",
+            "checklist_only_daily_points": "Daily points for Checklist-only sites (no DGPR)",
+            "silver_points": "Monthly points required for reward",
+            "silver_reward_name": "Monthly Reward / Gift name",
+        }
+        widgets = {
+            "checklist_daily_points": forms.NumberInput(attrs={"min": 0, "max": 500}),
+            "dgpr_daily_points": forms.NumberInput(attrs={"min": 0, "max": 500}),
+            "combo_daily_bonus": forms.NumberInput(attrs={"min": 0, "max": 500}),
+            "checklist_only_daily_points": forms.NumberInput(attrs={"min": 0, "max": 500}),
+            "silver_points": forms.NumberInput(attrs={"min": 0, "max": 10000}),
+            "silver_reward_name": forms.TextInput(attrs={"placeholder": "e.g. Monthly Excellence Gift Box"}),
+        }
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        instance.gold_points = 0
+        instance.gold_reward_name = ""
+        if commit:
+            instance.save()
+        return instance
+
+
 class SiteForm(forms.ModelForm):
     class Meta:
         model = Site
@@ -43,6 +82,14 @@ class ChecklistUploadForm(forms.Form):
         required=False,
         label="Checklist group (optional)",
     )
+    sibling_count = forms.IntegerField(
+        min_value=1,
+        max_value=50,
+        initial=1,
+        required=False,
+        label="Number of checklists to add (count)",
+        widget=forms.NumberInput(attrs={"min": 1, "max": 50, "value": 1}),
+    )
     file = forms.FileField(label="Checklist file (Excel .xlsx / .xls / .xlx, CSV, or PDF)")
     assign_to_sites = forms.ModelMultipleChoiceField(
         queryset=Site.objects.filter(active=True).order_by("name"),
@@ -50,6 +97,10 @@ class ChecklistUploadForm(forms.Form):
         label="Assign to sites immediately (optional)",
         widget=forms.CheckboxSelectMultiple,
     )
+
+    def clean_sibling_count(self):
+        val = self.cleaned_data.get("sibling_count")
+        return 1 if val in (None, "") else val
 
     def clean_file(self):
         f = self.cleaned_data["file"]

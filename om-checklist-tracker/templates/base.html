@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>{% block title %}O and M Checklist Tracker{% endblock %}</title>
-  <link rel="stylesheet" href="{% static 'app.css' %}?v=9">
+  <link rel="stylesheet" href="{% static 'app.css' %}?v=12">
 </head>
 <body>
   <header class="topbar"><a class="brand" href="{% url 'dashboard' %}"><img src="{% static 'company-logo-sunburst.png' %}" alt="Talf Energy logo" class="brand-logo"><span>O&amp;M Tracker<small>Solar operations &amp; daily records</small></span></a>
@@ -23,6 +23,7 @@
         {% else %}
           <a href="{% url 'dashboard' %}" {% if request.resolver_match.url_name == 'dashboard' or request.resolver_match.url_name == 'checklist-form' or request.resolver_match.url_name == 'finalize-checklist' %}style="color:var(--green)"{% endif %}>Checklist</a>
           {% if request.user|has_dgpr_access %}<a href="{% url 'dgpr:dashboard' %}" class="dgpr-nav-btn {% if request.resolver_match.app_name == 'dgpr' %}active{% endif %}">DGPR</a>{% endif %}
+          <a href="{% url 'rewards' %}" {% if request.resolver_match.url_name == 'rewards' %}style="color:var(--green)"{% endif %}>Rewards</a>
           <a href="{% url 'history' %}" {% if request.resolver_match.url_name == 'history' %}style="color:var(--green)"{% endif %}>History</a>
         {% endif %}
       </nav>

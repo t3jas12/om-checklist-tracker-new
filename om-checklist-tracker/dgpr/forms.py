@@ -36,9 +36,16 @@ class DgprInverterForm(forms.ModelForm):
 
 
 class DgprDailyRecordForm(forms.ModelForm):
+    filled_by = forms.CharField(
+        required=False,
+        max_length=160,
+        label="Filled by (Operator / Incharge Name)",
+        widget=forms.TextInput(attrs={"placeholder": "Enter name of person who filled DGPR"}),
+    )
+
     class Meta:
         model = DgprDailyRecord
-        fields = ["date", "irradiation", "net_billed"]
+        fields = ["date", "irradiation", "net_billed", "filled_by"]
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}),
             "irradiation": forms.NumberInput(attrs={"step": "0.0001", "min": "0", "placeholder": "kWh/m²"}),

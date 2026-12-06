@@ -284,7 +284,8 @@
               </td>
               <td>
                 {% if row.first_submission %}
-                  {{ row.first_submission.submitted_by.get_full_name|default:row.first_submission.submitted_by.username }}
+                  <strong>{{ row.first_submission.signer_name|default:row.first_submission.submitted_by.get_full_name|default:row.first_submission.submitted_by.username }}</strong>
+                  <small>Account: {{ row.first_submission.submitted_by.username }}</small>
                 {% else %}
                   {% if row.site.user_assignment %}
                     {{ row.site.user_assignment.user.get_full_name|default:row.site.user_assignment.user.username }}

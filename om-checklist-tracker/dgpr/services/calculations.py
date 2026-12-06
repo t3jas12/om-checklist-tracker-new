@@ -97,6 +97,7 @@ def compute_monthly_dgpr(site, year, month):
         daily[d] = {
             "date": d,
             "is_logged": is_logged,
+            "filled_by": rec.filled_by if rec else "",
             "irradiation": irr,
             "net_billed": net_billed,
             "plant_total": plant_total,

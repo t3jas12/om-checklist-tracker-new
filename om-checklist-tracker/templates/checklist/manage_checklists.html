@@ -166,6 +166,29 @@
       <label for="{{ form.category.id_for_label }}" style="margin-top: 0.75rem;">{{ form.category.label }}</label>
       {{ form.category }}
 
+      <div style="margin-top: 0.85rem; padding: 10px 12px; border: 1px solid #d7e4dd; border-radius: 8px; background: #f4f9f6;">
+        <label style="margin: 0 0 6px; display: block; font-size: 12px; font-weight: 700; color: var(--ink);">Sibling checklists to create (same category)</label>
+        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+          <label class="checkbox-item" style="font-size: 12px; cursor: pointer;">
+            <input type="radio" name="sibling_mode" id="sib-mode-one" value="one" checked>
+            <span>Only 1 checklist</span>
+          </label>
+          <label class="checkbox-item" style="font-size: 12px; cursor: pointer;">
+            <input type="radio" name="sibling_mode" id="sib-mode-many" value="many">
+            <span>Multiple siblings (count):</span>
+          </label>
+          <div style="width: 78px;">
+            {{ form.sibling_count }}
+          </div>
+        </div>
+        {% for error in form.sibling_count.errors %}
+          <small class="field-error">{{ error }}</small>
+        {% endfor %}
+        <small id="sibling-preview-note" class="muted" style="display: block; margin-top: 6px; font-size: 11px;">
+          Creates 1 checklist only.
+        </small>
+      </div>
+
       <label for="{{ form.file.id_for_label }}" style="margin-top: 1rem;">Checklist file (Excel .xlsx / .xls / .xlx, CSV, or PDF)</label>
       {{ form.file }}
       {% for error in form.file.errors %}
@@ -185,4 +208,63 @@
     </form>
   </section>
 </div>
+
+<script>
+(function () {
+  const nameInput = document.getElementById('{{ form.template_name.id_for_label }}');
+  const countInput = document.getElementById('{{ form.sibling_count.id_for_label }}');
+  const modeOne = document.getElementById('sib-mode-one');
+  const modeMany = document.getElementById('sib-mode-many');
+  const note = document.getElementById('sibling-preview-note');
+  if (!countInput || !modeOne || !modeMany || !note) return;
+
+  function nameForIndex(base, idx) {
+    const clean = (base || '').trim() || 'Checklist';
+    const m = clean.match(/(\d+)$/);
+    if (m) {
+      const prefix = clean.slice(0, m.index);
+      const rawNum = m[1];
+      const nextNum = String(parseInt(rawNum, 10) + (idx - 1));
+      const padded = (rawNum.length > 1 && rawNum.startsWith('0')) ? nextNum.padStart(rawNum.length, '0') : nextNum;
+      return prefix + padded;
+    }
+    return clean + ' ' + idx;
+  }
+
+  function refreshPreview() {
+    let cnt = parseInt(countInput.value || '1', 10);
+    if (isNaN(cnt) || cnt < 1) cnt = 1;
+    if (cnt > 50) cnt = 50;
+    if (cnt === 1) {
+      modeOne.checked = true;
+      note.textContent = 'Creates 1 checklist only.';
+      return;
+    }
+    modeMany.checked = true;
+    const base = (nameInput && nameInput.value) || 'Inverter';
+    const sample = [];
+    const maxShow = Math.min(cnt, 4);
+    for (let i = 1; i <= maxShow; i++) {
+      sample.push(nameForIndex(base, i));
+    }
+    note.textContent = 'Will create ' + cnt + ' same-category sibling checklists: ' + sample.join(', ') + (cnt > 4 ? ' … ' + nameForIndex(base, cnt) : '');
+  }
+
+  modeOne.addEventListener('change', function () {
+    if (modeOne.checked) {
+      countInput.value = '1';
+      refreshPreview();
+    }
+  });
+  modeMany.addEventListener('change', function () {
+    if (modeMany.checked && (parseInt(countInput.value || '1', 10) <= 1)) {
+      countInput.value = '2';
+    }
+    refreshPreview();
+  });
+  countInput.addEventListener('input', refreshPreview);
+  if (nameInput) nameInput.addEventListener('input', refreshPreview);
+  refreshPreview();
+})();
+</script>
 {% endblock %}

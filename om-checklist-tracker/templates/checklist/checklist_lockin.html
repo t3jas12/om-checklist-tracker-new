@@ -71,6 +71,21 @@
     {% csrf_token %}
     <input type="hidden" name="template_id" value="{{ template.id }}">
     <input type="hidden" name="checklist_date" value="{{ checklist_date|date:'Y-m-d' }}">
+    <div style="margin-bottom: 0.75rem; padding: 0.75rem 0.9rem; background: #f4f9f6; border: 1px solid #cfe0d8; border-radius: 8px;">
+      <label for="id_filled_by" style="display: block; font-size: 12px; font-weight: 700; color: var(--ink); margin-bottom: 4px;">
+        Filled by (Site Incharge / Operator Name){% if is_last_checklist %} · Final checklist of {{ checklist_date|date:'d M' }}{% endif %}
+      </label>
+      <input type="text" id="id_filled_by" name="filled_by" value="{{ default_filled_by }}" maxlength="160" placeholder="Enter name of person who filled this checklist" style="width: 100%; max-width: 340px; padding: 7px 10px; border: 1px solid #d5e0da; border-radius: 6px; font-size: 13px; background: #fff;">
+      <small class="muted" style="display: block; margin-top: 4px; font-size: 11px;">
+        Enter the person in-charge's name or colleague's name who filled this entry.
+      </small>
+      {% if existing_day_subs_count > 0 %}
+        <label class="checkbox-item" style="margin-top: 6px; font-size: 11.5px; color: var(--ink-2);">
+          <input type="checkbox" name="apply_filled_by_all_day" value="yes" {% if is_last_checklist %}checked{% endif %}>
+          <span>Apply this "Filled by" name to all checklists submitted for {{ checklist_date|date:'d M Y' }}</span>
+        </label>
+      {% endif %}
+    </div>
     <label class="confirm-check"><input type="checkbox" name="confirm_lockin" value="yes" required> I have reviewed these entries and confirm they are accurate.</label>
     <div style="display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap;margin-top:0.65rem;">
       <a class="button secondary" href="{% url 'checklist-form' %}?template_id={{ template.id }}{% if is_backfill_date %}&date={{ checklist_date|date:'Y-m-d' }}{% endif %}">← Back &amp; Edit Choices</a>

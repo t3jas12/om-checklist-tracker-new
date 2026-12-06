@@ -192,6 +192,23 @@ a.shift-cal-cell:hover{transform:translateY(-1px);box-shadow:0 3px 8px rgba(15,3
 .legend-swatch.partial{background:#fef3c7;border-color:#f59e0b}
 .legend-swatch.unlocked{background:#fffbeb;border-color:#d97706}
 .legend-swatch.missed{background:#fee2e2;border-color:#fca5a5}
+.shift-cal-gift{margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 8px;border-radius:7px;background:#f4f9f6;border:1px solid #d5e4dd;color:var(--ink);font-size:10.5px;text-decoration:none}
+.shift-cal-gift:hover{background:#e3f3ed;color:var(--green)}
+.shift-cal-gift.is-eligible{background:#fffbeb;border-color:#f59e0b;color:#92400e}
+.shift-reward-card{margin-top:12px;padding:12px 13px;border-top:3px solid var(--green)}
+.shift-reward-card.is-eligible{border-top-color:#f59e0b;background:#fffdf6}
+
+/* Admin Settings & Rewards Config Alignment */
+.settings-stack{display:grid;gap:18px;min-width:0}
+.reward-config-panel{padding:24px 27px}
+.reward-config-panel .panel-head{align-items:flex-start;gap:12px;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+.reward-config-panel label{display:block;font-weight:700;color:#53645d;font-size:11px;margin-bottom:5px}
+.reward-config-panel input[type="number"],.reward-config-panel input[type="text"]{width:100%;border:1px solid #dfe7e2;background:#fff;border-radius:7px;padding:9px 11px;color:#324942;font-size:12px;outline:none}
+.reward-config-panel input[type="number"]:focus,.reward-config-panel input[type="text"]:focus{border-color:#64a88e;box-shadow:0 0 0 3px #e9f5ef}
+.reward-config-panel input[type="checkbox"]{width:auto;flex:0 0 auto;margin:0}
+.reward-grid-2x2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.reward-target-box{display:grid;grid-template-columns:minmax(150px,.65fr) minmax(0,1.35fr);gap:12px;padding:13px 14px;border:1px solid #d7e4dd;border-radius:9px;background:#f4f9f6;margin-bottom:14px}
+@media(max-width:620px){.reward-grid-2x2,.reward-target-box{grid-template-columns:1fr}}
 
 @media(max-width:960px){.operator-main-layout{grid-template-columns:1fr}.operator-side-col{position:static;max-width:340px}}
 @media(max-width:920px){.solar-pulse-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.operator-hub-grid{grid-template-columns:1fr}}

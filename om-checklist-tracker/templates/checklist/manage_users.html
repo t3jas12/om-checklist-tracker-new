@@ -91,4 +91,122 @@
     </form>
   </section>
 </div>
+
+<!-- Manage Rewards Section (Site-Wise Monthly Operator Performance & Dispatch) -->
+<section class="panel" id="manage-rewards" style="margin-top: 18px;">
+  <div class="panel-head" style="border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
+    <div>
+      <h2>Manage rewards · {{ reward_month_label }}</h2>
+      <p>Site-wise monthly points, on-time days before cutoff (0 pts for missed-date backfills), "Filled by" staff breakdown, and reward dispatch status.</p>
+    </div>
+    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+      <form method="get" action="#manage-rewards" style="display: flex; gap: 6px; align-items: center; margin: 0;">
+        <input type="month" name="reward_month" value="{{ reward_month_str }}" style="padding: 6px 9px; border: 1px solid #d5e0da; border-radius: 6px; font-size: 12px;">
+        <button class="button secondary" type="submit" style="padding: 6px 12px; font-size: 12px;">Load month</button>
+      </form>
+      <a class="button secondary" href="{% url 'admin-settings' %}#reward-settings" style="padding: 6px 12px; font-size: 12px;">Configure Points &amp; Gifts ⚙</a>
+    </div>
+  </div>
+
+  <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px;">
+    <span class="badge neutral">{{ reward_rows|length }} active site{{ reward_rows|length|pluralize }}</span>
+    <span class="badge success">{{ eligible_count }} eligible in {{ reward_month_label }}</span>
+    <span class="badge warn">{{ given_count }} reward{{ given_count|pluralize }} dispatched</span>
+    {% if reward_settings.silver_points > 0 %}
+      <span class="site-tag">Target: {{ reward_settings.silver_points }} pts · 🎁 {{ reward_settings.silver_reward_name|default:'Monthly O&M Reward' }}</span>
+    {% endif %}
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Site</th>
+          <th>Site Account</th>
+          <th>Filled By Breakdown</th>
+          <th>On-Time Days (CL / DGPR / Late)</th>
+          <th>Monthly Points &amp; Eligibility</th>
+          <th>Reward Status &amp; Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in reward_rows %}
+          <tr style="{% if row.reward_given %}background:#f2faf7;{% elif row.eligible %}background:#fffdf2;{% endif %}">
+            <td>
+              <strong>{{ row.site.name }}</strong>
+              <small>{% if row.has_dgpr %}Checklist + DGPR ({{ row.max_daily_points }} pts/day max){% else %}Checklist-only ({{ row.max_daily_points }} pts/day max){% endif %}</small>
+            </td>
+            <td>
+              {% if row.assigned_user %}
+                <strong>{{ row.assigned_user.get_full_name|default:row.assigned_user.username }}</strong>
+                <small>{{ row.assigned_user.username }}</small>
+              {% else %}
+                <span class="muted">Unassigned</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if row.filled_by_breakdown %}
+                <div style="display: flex; flex-wrap: wrap; gap: 4px;">
+                  {% for fb in row.filled_by_breakdown %}
+                    <span class="site-tag" title="{{ fb.entries }} entries across {{ fb.days_count }} days">{{ fb.name }} ({{ fb.days_count }}d · {{ fb.points }} pts)</span>
+                  {% endfor %}
+                </div>
+              {% else %}
+                <span class="muted">No filings yet</span>
+              {% endif %}
+            </td>
+            <td>
+              <span class="badge success" title="On-time checklist days">CL: {{ row.on_time_checklist_days }}d</span>
+              {% if row.has_dgpr %}
+                <span class="badge success" title="On-time DGPR days">DGPR: {{ row.on_time_dgpr_days }}d</span>
+              {% endif %}
+              {% if row.late_backfill_days > 0 %}
+                <span class="badge fault" title="Backfill or late days earn 0 pts">Late: {{ row.late_backfill_days }}d (0 pts)</span>
+              {% endif %}
+            </td>
+            <td>
+              <div style="min-width: 155px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                  <strong>{{ row.total_points }} pts</strong>
+                  {% if row.eligible %}
+                    <span class="badge success">🎁 Eligible</span>
+                  {% else %}
+                    <span class="badge neutral">{% if row.points_remaining > 0 %}{{ row.points_remaining }} pts left{% else %}In progress{% endif %}</span>
+                  {% endif %}
+                </div>
+                <div class="progress-bar-wrap" style="margin: 5px 0 2px; height: 6px;">
+                  <div class="progress-bar-fill" style="width: {{ row.progress_pct }}%;"></div>
+                </div>
+                {% if row.eligible %}
+                  <small style="color: #92400e; font-weight: 600;">{{ row.reward_name }}</small>
+                {% elif row.required_points > 0 %}
+                  <small class="muted">Target: {{ row.required_points }} pts ({{ row.reward_name }})</small>
+                {% endif %}
+              </div>
+            </td>
+            <td>
+              <form method="post" action="{% url 'toggle-monthly-reward' %}" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0;">
+                {% csrf_token %}
+                <input type="hidden" name="site_id" value="{{ row.site.id }}">
+                <input type="hidden" name="reward_month" value="{{ reward_month_str }}">
+                {% if row.reward_given %}
+                  <span class="badge success">✓ Reward Given</span>
+                  <button type="submit" name="action" value="revoke" class="link-button danger-link" style="font-size: 11px;">Undo</button>
+                  {% if row.reward_record and row.reward_record.marked_at %}
+                    <small style="width: 100%;">{{ row.reward_record.marked_at|date:'d M Y' }}{% if row.reward_record.note %} · {{ row.reward_record.note }}{% endif %}</small>
+                  {% endif %}
+                {% else %}
+                  <input type="text" name="note" placeholder="Gift note (opt)" style="width: 115px; padding: 4px 7px; border: 1px solid #d5e0da; border-radius: 6px; font-size: 11px;">
+                  <button type="submit" name="action" value="give" class="button {% if row.eligible %}primary{% else %}secondary{% endif %}" style="padding: 5px 10px; font-size: 11px;">Mark Given ✓</button>
+                {% endif %}
+              </form>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="empty">No active sites found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endblock %}

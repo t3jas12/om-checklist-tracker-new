@@ -18,23 +18,85 @@
 </div>
 
 <div class="split-layout">
-  <!-- Cutoff Settings Panel -->
-  <section class="panel settings-panel">
-    <h2>Daily submission cutoff</h2>
-    <p>After this cutoff time, checklist submissions for all solar sites are locked. The timezone is fixed to India Standard Time (IST).</p>
-    <form method="post">
-      {% csrf_token %}
-      <label for="id_deadline">Cutoff time <span>IST · 24-hour format</span></label>
-      {{ form.deadline }}
-      {% if form.deadline.errors %}
-        <div class="field-error">{{ form.deadline.errors }}</div>
-      {% endif %}
-      <button class="button primary" type="submit" name="save_deadline">Save cutoff</button>
-    </form>
-  </section>
+  <div class="settings-stack">
+    <!-- Cutoff Settings Panel -->
+    <section class="panel settings-panel" style="max-width: none; margin-bottom: 0;">
+      <h2>Daily submission cutoff</h2>
+      <p>After this cutoff time, checklist submissions for all solar sites are locked. The timezone is fixed to India Standard Time (IST).</p>
+      <form method="post">
+        {% csrf_token %}
+        <label for="id_deadline">Cutoff time <span>IST · 24-hour format</span></label>
+        {{ form.deadline }}
+        {% if form.deadline.errors %}
+          <div class="field-error">{{ form.deadline.errors }}</div>
+        {% endif %}
+        <button class="button primary" type="submit" name="save_deadline">Save cutoff</button>
+      </form>
+    </section>
+
+    <!-- Monthly Rewards & Points Configuration Panel -->
+    <section class="panel reward-config-panel" style="margin-bottom: 0;" id="reward-settings">
+      <div class="panel-head">
+        <div>
+          <h2>Monthly rewards &amp; points</h2>
+          <p>Set daily on-time points before {{ settings_obj.deadline|time:'H:i' }} IST (missed-date backfills earn 0 pts) and the monthly reward target.</p>
+        </div>
+        <span class="badge {% if settings_obj.reward_enabled %}success{% else %}neutral{% endif %}">
+          {% if settings_obj.reward_enabled %}Active · {{ daily_max_with_dgpr }} pts/day max{% else %}Disabled{% endif %}
+        </span>
+      </div>
+
+      <form method="post">
+        {% csrf_token %}
+        <label class="checkbox-item" style="margin-bottom: 14px; font-weight: 700; color: var(--ink);">
+          {{ reward_form.reward_enabled }}
+          <span>{{ reward_form.reward_enabled.label }}</span>
+        </label>
+
+        <div class="reward-grid-2x2">
+          <div>
+            <label for="{{ reward_form.checklist_daily_points.id_for_label }}">{{ reward_form.checklist_daily_points.label }}</label>
+            {{ reward_form.checklist_daily_points }}
+          </div>
+          <div>
+            <label for="{{ reward_form.dgpr_daily_points.id_for_label }}">{{ reward_form.dgpr_daily_points.label }}</label>
+            {{ reward_form.dgpr_daily_points }}
+          </div>
+          <div>
+            <label for="{{ reward_form.combo_daily_bonus.id_for_label }}">{{ reward_form.combo_daily_bonus.label }}</label>
+            {{ reward_form.combo_daily_bonus }}
+          </div>
+          <div>
+            <label for="{{ reward_form.checklist_only_daily_points.id_for_label }}">{{ reward_form.checklist_only_daily_points.label }}</label>
+            {{ reward_form.checklist_only_daily_points }}
+          </div>
+        </div>
+
+        <div class="reward-target-box">
+          <div>
+            <label for="{{ reward_form.silver_points.id_for_label }}">{{ reward_form.silver_points.label }}</label>
+            {{ reward_form.silver_points }}
+          </div>
+          <div>
+            <label for="{{ reward_form.silver_reward_name.id_for_label }}">{{ reward_form.silver_reward_name.label }}</label>
+            {{ reward_form.silver_reward_name }}
+          </div>
+        </div>
+
+        {% if reward_form.non_field_errors %}
+          <div class="field-error" style="margin-bottom: 10px;">{{ reward_form.non_field_errors }}</div>
+        {% endif %}
+
+        <div class="panel-foot">
+          <a class="text-link" href="{% url 'manage-users' %}#manage-rewards">View Site-Wise Eligibility in Users →</a>
+          <button class="button primary" type="submit" name="save_rewards">Save reward settings</button>
+        </div>
+      </form>
+    </section>
+  </div>
 
   <!-- Admin Credentials Management Panel -->
-  <section class="panel settings-panel">
+  <section class="panel settings-panel" style="max-width: none;">
     <h2>Admin account credentials</h2>
     <p>Change your admin UserID and Password. Verify your current password before finalizing any credential changes.</p>
 

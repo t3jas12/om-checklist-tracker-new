@@ -1,4 +1,5 @@
 import calendar
+import re
 from datetime import date, datetime, timedelta
 
 from django.contrib import messages
@@ -20,6 +21,7 @@ from .forms import (
     DeadlineForm,
     EquipmentForm,
     MissedDatePermissionForm,
+    RewardSettingsForm,
     SiteChecklistAssignForm,
     SiteForm,
     UserEditForm,
@@ -33,6 +35,7 @@ from .models import (
     ChecklistItem,
     ChecklistTemplate,
     GlobalSettings,
+    MonthlyRewardRecord,
     Site,
     SiteChecklist,
     SiteEquipment,
@@ -51,6 +54,7 @@ from .services.exports import (
     range_excel_response,
     range_pdf_response,
 )
+from .services.rewards import evaluate_site_monthly_rewards, evaluate_user_reward_history
 from .services.summary import build_executive_summary, summarize_submission_choices
 from .services.workbook_import import import_uploaded_csv, import_uploaded_excel, import_uploaded_pdf
 
@@ -467,6 +471,8 @@ def _build_operator_shift_calendar(
     )
 
     return {
+        "year": cal_anchor.year,
+        "month": cal_anchor.month,
         "month_label": cal_anchor.strftime("%B %Y"),
         "month_str": cal_anchor.strftime("%Y-%m"),
         "prev_month": prev_cal_month,
@@ -734,6 +740,11 @@ def dashboard(request):
             "cleaned_modules": tot_clean,
         }
     has_dgpr_access = can_access_dgpr(request.user, site=site)
+    if (request.GET.get("tab") or "").strip() == "rewards":
+        rm = (request.GET.get("reward_month") or "").strip()
+        target_r = reverse("rewards") + (f"?reward_month={rm}" if rm else "")
+        return redirect(target_r)
+
     active_dgpr_grants = active_dgpr_permissions_for_site(site, now=now_local) if site_invs else []
     shift_calendar = _build_operator_shift_calendar(
         request,
@@ -746,6 +757,19 @@ def dashboard(request):
         has_dgpr_access=has_dgpr_access,
         site_dc_kwp=site_dc_kwp,
     )
+
+    reward_settings = GlobalSettings.get_solo()
+    shift_cal_reward = evaluate_site_monthly_rewards(
+        site,
+        shift_calendar["year"],
+        shift_calendar["month"],
+        settings_obj=reward_settings,
+        today=today,
+    )
+    for d_tile in shift_calendar["days"]:
+        pts_info = shift_cal_reward["daily_points_by_date"].get(d_tile["date"], {})
+        d_tile["points"] = pts_info.get("points", 0)
+        d_tile["has_late"] = pts_info.get("has_late", False)
 
     return render(request, "checklist/user_dashboard.html", {
         "site": site,
@@ -776,6 +800,97 @@ def dashboard(request):
         "has_dgpr_access": has_dgpr_access,
         "active_dgpr_grants_count": len(active_dgpr_grants),
         "shift_calendar": shift_calendar,
+        "shift_cal_reward": shift_cal_reward,
+        "reward_settings": reward_settings,
+        "is_rewards_page": False,
+    })
+
+
+@login_required
+def operator_rewards(request):
+    if is_admin(request.user):
+        return redirect(f"{reverse('manage-users')}#manage-rewards")
+    site = assigned_site(request.user)
+    if site is None:
+        return render(request, "checklist/no_site.html")
+
+    now_local = timezone.localtime()
+    today = timezone.localdate()
+    cutoff_info = GlobalSettings.cutoff_summary(now=now_local)
+    reward_settings = GlobalSettings.get_solo()
+
+    site_invs = list(DgprInverter.objects.filter(site=site, is_active=True))
+    site_dc_kwp = round(sum(inv.dc_capacity for inv in site_invs), 1)
+    has_dgpr_access = can_access_dgpr(request.user, site=site)
+    active_checklist_grants = active_checklist_permissions_for_site(site, now=now_local)
+    active_dgpr_grants = active_dgpr_permissions_for_site(site, now=now_local) if site_invs else []
+
+    raw_reward_month = (request.GET.get("reward_month") or "").strip()
+    try:
+        reward_anchor = (
+            datetime.strptime(raw_reward_month, "%Y-%m").date().replace(day=1)
+            if raw_reward_month
+            else today.replace(day=1)
+        )
+    except ValueError:
+        reward_anchor = today.replace(day=1)
+
+    shift_calendar = _build_operator_shift_calendar(
+        request,
+        site,
+        today=today,
+        selected_date=today,
+        now_open=cutoff_info["is_open"],
+        active_checklist_grants=active_checklist_grants,
+        active_dgpr_grants=active_dgpr_grants,
+        has_dgpr_access=has_dgpr_access,
+        site_dc_kwp=site_dc_kwp,
+    )
+    shift_cal_reward = evaluate_site_monthly_rewards(
+        site,
+        shift_calendar["year"],
+        shift_calendar["month"],
+        settings_obj=reward_settings,
+        today=today,
+    )
+    for d_tile in shift_calendar["days"]:
+        pts_info = shift_cal_reward["daily_points_by_date"].get(d_tile["date"], {})
+        d_tile["points"] = pts_info.get("points", 0)
+        d_tile["has_late"] = pts_info.get("has_late", False)
+
+    if reward_anchor.year == shift_calendar["year"] and reward_anchor.month == shift_calendar["month"]:
+        monthly_reward = shift_cal_reward
+    else:
+        monthly_reward = evaluate_site_monthly_rewards(
+            site,
+            reward_anchor.year,
+            reward_anchor.month,
+            settings_obj=reward_settings,
+            today=today,
+        )
+
+    reward_history = evaluate_user_reward_history(
+        site,
+        reward_anchor.year,
+        reward_anchor.month,
+        settings_obj=reward_settings,
+        today=today,
+    )
+
+    return render(request, "checklist/operator_rewards.html", {
+        "site": site,
+        "today": today,
+        "selected_date": today,
+        "is_backfill_date": False,
+        "deadline": cutoff_info["deadline"],
+        "cutoff_info": cutoff_info,
+        "shift_calendar": shift_calendar,
+        "shift_cal_reward": shift_cal_reward,
+        "monthly_reward": monthly_reward,
+        "reward_history": reward_history,
+        "reward_settings": reward_settings,
+        "reward_month_str": reward_anchor.strftime("%Y-%m"),
+        "is_rewards_page": True,
     })
 
 
@@ -1045,6 +1160,13 @@ def finalize_checklist(request):
     checklist_options = _checklist_options_for_site(site, target_date, allow_refill=allow_refill)
     all_templates = [item["template"] for item in checklist_options]
     done_ids = {item["template"].pk for item in checklist_options if item["submission"]}
+    available_after = [item["template"] for item in checklist_options if item["available"] and item["template"].pk != template.pk]
+    is_last_checklist = len(available_after) == 0
+    default_filled_by = (
+        request.session.get("last_filled_by")
+        or request.user.get_full_name()
+        or request.user.username
+    )
     checklist_progress = [{"template": t, "done": t.pk in done_ids} for t in all_templates]
     current_index = next((i for i, t in enumerate(all_templates) if t.pk == template.pk), 0)
     ctx = {
@@ -1056,6 +1178,9 @@ def finalize_checklist(request):
         "rows": _preview_rows(items, values),
         "checklist_progress": checklist_progress, "current_index": current_index,
         "total_checklists": len(all_templates),
+        "is_last_checklist": is_last_checklist,
+        "existing_day_subs_count": len(done_ids),
+        "default_filled_by": default_filled_by,
     }
 
     if request.method == "GET":
@@ -1081,7 +1206,14 @@ def finalize_checklist(request):
                 messages.error(request, "This checklist is no longer available in the current sequence. Choose another checklist from the dashboard.")
                 return redirect("dashboard")
             equip_snap = resolve_equipment_label(locked_site, template)
-            signer = request.user.get_full_name() or request.user.username
+            filled_by_input = (request.POST.get("filled_by") or "").strip()[:160]
+            signer = filled_by_input or (request.user.get_full_name() or request.user.username)
+            request.session["last_filled_by"] = signer
+            request.session.modified = True
+            on_time_flag = (
+                tx_now.date() == target_date
+                and tx_now.time().replace(tzinfo=None) <= GlobalSettings.get_solo().deadline
+            )
             if tx_allow_refill:
                 submission, _ = Submission.objects.update_or_create(
                     site=locked_site,
@@ -1093,6 +1225,7 @@ def finalize_checklist(request):
                         "remarks": remarks,
                         "signer_name": signer,
                         "equipment_snapshot": equip_snap,
+                        "is_on_time": on_time_flag,
                     },
                 )
                 for item in items:
@@ -1108,12 +1241,14 @@ def finalize_checklist(request):
                 submission = Submission.objects.create(
                     site=locked_site, template=template, submitted_by=request.user, checklist_date=target_date,
                     remarks=remarks, signer_name=signer,
-                    equipment_snapshot=equip_snap,
+                    equipment_snapshot=equip_snap, is_on_time=on_time_flag,
                 )
                 Answer.objects.bulk_create([
                     Answer(submission=submission, item=item, value=values[str(item.id)]["value"], comment=values[str(item.id)].get("comment", ""))
                     for item in items
                 ])
+            if filled_by_input and request.POST.get("apply_filled_by_all_day") == "yes":
+                Submission.objects.filter(site=locked_site, checklist_date=target_date).update(signer_name=signer)
     except (IntegrityError, ValidationError):
         messages.error(request, "A checklist was already submitted for this site and template today, or this submission could not be validated.")
         return redirect("dashboard")
@@ -1438,6 +1573,7 @@ def operator_monthly_export(request, file_type):
 def admin_settings(request):
     settings_obj = GlobalSettings.get_solo()
     deadline_form = DeadlineForm(instance=settings_obj)
+    reward_form = RewardSettingsForm(instance=settings_obj)
     target_admin = request.user
     credential_form = AdminCredentialChangeForm(user=target_admin)
 
@@ -1450,6 +1586,17 @@ def admin_settings(request):
                 settings_obj.save()
                 messages.success(request, "The shared daily cutoff was updated.")
                 return redirect("admin-settings")
+        elif "save_rewards" in request.POST:
+            reward_form = RewardSettingsForm(request.POST, instance=settings_obj)
+            if reward_form.is_valid():
+                settings_obj = reward_form.save(commit=False)
+                settings_obj.updated_by = request.user
+                settings_obj.save()
+                messages.success(request, "Monthly rewards & points settings were updated.")
+                return redirect("admin-settings")
+            for field_errors in reward_form.errors.values():
+                for err in field_errors:
+                    messages.error(request, err)
         elif "change_credentials" in request.POST:
             credential_form = AdminCredentialChangeForm(request.POST, user=target_admin)
             if credential_form.is_valid():
@@ -1463,10 +1610,19 @@ def admin_settings(request):
                 messages.success(request, f"Admin credentials updated successfully! UserID is now '{new_username}'.")
                 return redirect("admin-settings")
 
+    daily_max_with_dgpr = (
+        settings_obj.checklist_daily_points
+        + settings_obj.dgpr_daily_points
+        + settings_obj.combo_daily_bonus
+    )
+
     return render(request, "checklist/admin_settings.html", {
         "form": deadline_form,
+        "reward_form": reward_form,
         "credential_form": credential_form,
         "target_admin": target_admin,
+        "settings_obj": settings_obj,
+        "daily_max_with_dgpr": daily_max_with_dgpr,
     })
 
 
@@ -1655,7 +1811,92 @@ def manage_users(request):
         .annotate(submission_count=Count("checklist_submissions"))
         .order_by("username")
     )
-    return render(request, "checklist/manage_users.html", {"form": form, "users": users})
+
+    today = timezone.localdate()
+    raw_month = (request.GET.get("reward_month") or "").strip()
+    try:
+        reward_anchor = datetime.strptime(raw_month, "%Y-%m").date().replace(day=1) if raw_month else today.replace(day=1)
+    except ValueError:
+        reward_anchor = today.replace(day=1)
+    r_year, r_month = reward_anchor.year, reward_anchor.month
+    reward_month_str = reward_anchor.strftime("%Y-%m")
+
+    settings_obj = GlobalSettings.get_solo()
+    active_sites = list(Site.objects.filter(active=True).select_related("user_assignment__user").order_by("name"))
+    reward_rows = []
+    eligible_count = 0
+    given_count = 0
+    for s in active_sites:
+        eval_res = evaluate_site_monthly_rewards(s, r_year, r_month, settings_obj=settings_obj, today=today)
+        assigned_user = getattr(getattr(s, "user_assignment", None), "user", None)
+        eval_res["assigned_user"] = assigned_user
+        if eval_res["eligible"]:
+            eligible_count += 1
+        if eval_res["reward_given"]:
+            given_count += 1
+        reward_rows.append(eval_res)
+
+    return render(request, "checklist/manage_users.html", {
+        "form": form,
+        "users": users,
+        "reward_rows": reward_rows,
+        "reward_month_str": reward_month_str,
+        "reward_month_label": reward_anchor.strftime("%B %Y"),
+        "reward_year": r_year,
+        "reward_month": r_month,
+        "reward_settings": settings_obj,
+        "eligible_count": eligible_count,
+        "given_count": given_count,
+    })
+
+
+@login_required
+@user_passes_test(is_admin)
+def toggle_monthly_reward(request):
+    if request.method != "POST":
+        return HttpResponseForbidden("Action must be submitted via POST.")
+    site = get_object_or_404(Site, pk=request.POST.get("site_id"))
+    raw_month = (request.POST.get("reward_month") or "").strip()
+    today = timezone.localdate()
+    try:
+        anchor = datetime.strptime(raw_month, "%Y-%m").date() if raw_month else today
+    except ValueError:
+        anchor = today
+    y, m = anchor.year, anchor.month
+    month_str = f"{y:04d}-{m:02d}"
+
+    settings_obj = GlobalSettings.get_solo()
+    eval_res = evaluate_site_monthly_rewards(site, y, m, settings_obj=settings_obj, today=today)
+    assigned_user = getattr(getattr(site, "user_assignment", None), "user", None)
+
+    record, _ = MonthlyRewardRecord.objects.get_or_create(
+        site=site,
+        year=y,
+        month=m,
+        defaults={"user": assigned_user},
+    )
+    action = (request.POST.get("action") or "toggle").strip()
+    note = (request.POST.get("note") or "").strip()[:250]
+    if action == "revoke" or (action == "toggle" and record.reward_given):
+        record.reward_given = False
+        record.marked_by = None
+        record.marked_at = None
+        if note:
+            record.note = note
+        record.save()
+        messages.info(request, f"Marked reward for {site.name} ({month_str}) as pending.")
+    else:
+        record.user = assigned_user
+        record.reward_given = True
+        record.reward_tier = "Eligible" if eval_res["eligible"] else (record.reward_tier or "Manual")
+        record.reward_label = eval_res["reward_name"] or record.reward_label or settings_obj.silver_reward_name
+        if note:
+            record.note = note
+        record.marked_by = request.user
+        record.marked_at = timezone.now()
+        record.save()
+        messages.success(request, f"Marked reward as given for {site.name} ({month_str})!")
+    return redirect(f"{reverse('manage-users')}?reward_month={month_str}#manage-rewards")
 
 
 @login_required
@@ -1889,6 +2130,95 @@ def remove_site_checklist(request, site_id, site_checklist_id):
     return redirect("edit-site", site_id=site_id)
 
 
+def _sibling_name_for_index(base_name, index):
+    """Return 'Inverter 1'..'Inverter N' when no number suffix exists, or increment trailing digits."""
+    clean = (base_name or "").strip()
+    m = re.search(r"(\d+)$", clean)
+    if m:
+        prefix = clean[: m.start(1)]
+        num_str = m.group(1)
+        new_num = int(num_str) + (index - 1)
+        if len(num_str) > 1 and num_str.startswith("0"):
+            return f"{prefix}{str(new_num).zfill(len(num_str))}"
+        return f"{prefix}{new_num}"
+    return f"{clean} {index}"
+
+
+def _clone_sibling_checklists_on_upload(base_template, template_name, sibling_count, chosen_category=""):
+    """
+    Create (sibling_count - 1) numbered sibling ChecklistTemplate copies sharing
+    all checkpoints and category of base_template. Returns [base_template, ...].
+    """
+    resolved_cat = (chosen_category or "").strip() or base_template.resolved_category()
+    if sibling_count <= 1:
+        if chosen_category:
+            base_template.category = chosen_category
+            base_template.save(update_fields=["category"])
+        return [base_template], resolved_cat
+
+    src_items = list(base_template.items.order_by("position", "checkpoint_no"))
+    with transaction.atomic():
+        first_name = _sibling_name_for_index(template_name, 1)
+        update_fields = []
+        if first_name != base_template.name:
+            next_v = (
+                ChecklistTemplate.objects.filter(name=first_name)
+                .exclude(pk=base_template.pk)
+                .aggregate(models.Max("version"))["version__max"]
+                or 0
+            ) + 1
+            base_template.name = first_name
+            base_template.version = next_v
+            update_fields.extend(["name", "version"])
+        if base_template.category != resolved_cat:
+            base_template.category = resolved_cat
+            update_fields.append("category")
+        if update_fields:
+            base_template.save(update_fields=update_fields)
+
+        created = [base_template]
+        equip_base = (base_template.equipment_name or "").strip()
+        equip_has_num = bool(equip_base and re.search(r"\d+$", equip_base))
+
+        for idx in range(2, sibling_count + 1):
+            sib_name = _sibling_name_for_index(template_name, idx)
+            next_v = (
+                ChecklistTemplate.objects.filter(name=sib_name)
+                .aggregate(models.Max("version"))["version__max"]
+                or 0
+            ) + 1
+            sib_equip = _sibling_name_for_index(equip_base, idx) if equip_has_num else equip_base
+            sib = ChecklistTemplate.objects.create(
+                name=sib_name,
+                category=resolved_cat,
+                document_number=base_template.document_number,
+                company=base_template.company,
+                equipment_name=sib_equip,
+                version=next_v,
+                active=True,
+            )
+            if src_items:
+                ChecklistItem.objects.bulk_create([
+                    ChecklistItem(
+                        template=sib,
+                        section=it.section,
+                        checkpoint_no=it.checkpoint_no,
+                        description=it.description,
+                        standard=it.standard,
+                        method=it.method,
+                        frequency=it.frequency,
+                        answer_type=it.answer_type,
+                        choices=it.choices,
+                        unit=it.unit,
+                        required=it.required,
+                        position=it.position,
+                    )
+                    for it in src_items
+                ])
+            created.append(sib)
+        return created, resolved_cat
+
+
 @login_required
 @user_passes_test(is_admin)
 def manage_checklists(request):
@@ -1928,22 +2258,33 @@ def manage_checklists(request):
                     messages.error(request, "Unsupported file format. Please upload .xlsx, .xls, .xlx, .csv, or .pdf.")
                     return redirect("manage-checklists")
 
-                # Apply explicit category if provided (otherwise importer auto-inferred it)
-                chosen_category = form.cleaned_data.get("category", "").strip()
-                if chosen_category:
-                    template.category = chosen_category
-                    template.save(update_fields=["category"])
+                chosen_category = (form.cleaned_data.get("category") or "").strip()
+                sibling_count = form.cleaned_data.get("sibling_count") or 1
+                created_templates, resolved_cat = _clone_sibling_checklists_on_upload(
+                    template, template_name, sibling_count, chosen_category=chosen_category
+                )
 
-                # If sites were selected, assign the new template to them
-                sites_to_assign = form.cleaned_data.get("assign_to_sites")
+                # If sites were selected, assign all created checklists cleanly
+                sites_to_assign = list(form.cleaned_data.get("assign_to_sites") or [])
                 if sites_to_assign:
                     for s in sites_to_assign:
-                        max_pos = s.checklists.aggregate(models.Max("position"))["position__max"] or 0
-                        SiteChecklist.objects.get_or_create(
-                            site=s,
-                            template=template,
-                            defaults={"position": max_pos + 1, "active": True},
-                        )
+                        next_pos = (s.checklists.aggregate(models.Max("position"))["position__max"] or 0) + 1
+                        for created_tmpl in created_templates:
+                            SiteChecklist.objects.get_or_create(
+                                site=s,
+                                template=created_tmpl,
+                                defaults={"position": next_pos, "active": True},
+                            )
+                            next_pos += 1
+
+                if len(created_templates) > 1:
+                    names_list = ", ".join(t.name for t in created_templates)
+                    messages.success(
+                        request,
+                        f"Created {len(created_templates)} {resolved_cat} sibling checklists ({names_list}) with {count} checkpoints each.",
+                    )
+                    redirect_site = selected_site or (str(sites_to_assign[0].pk) if sites_to_assign else "all")
+                    return redirect(_manage_checklists_url(redirect_site))
 
                 messages.success(request, f"Checklist '{template.name}' (v{template.version}) uploaded with {count} checkpoints.")
                 return redirect("preview-checklist-template", template_id=template.id)
@@ -2004,6 +2345,237 @@ def _edit_checklist_url(template_id, site_filter=""):
     return f"{base}?site={site_filter}" if site_filter else base
 
 
+def _edit_diff_session_key(template_id):
+    return f"checklist_edit_diff_{template_id}"
+
+
+def _resolve_similar_category_context(template, site_checklists, selected_site):
+    """Return (target_site, source_category, sibling_site_checklists) for same-category propagation."""
+    target_sc = None
+    target_site = None
+    if selected_site:
+        for sc in site_checklists:
+            if str(sc.site_id) == selected_site:
+                target_sc = sc
+                target_site = sc.site
+                break
+        if target_site is None and selected_site.isdigit():
+            target_site = Site.objects.filter(pk=int(selected_site)).first()
+    elif len(site_checklists) == 1:
+        target_sc = site_checklists[0]
+        target_site = target_sc.site
+
+    if target_site is None:
+        return None, template.resolved_category(), []
+
+    source_category = target_sc.resolved_category() if target_sc else template.resolved_category()
+    others = (
+        SiteChecklist.objects.filter(site=target_site, active=True, template__active=True)
+        .exclude(template=template)
+        .select_related("template")
+        .order_by("position", "template__name")
+    )
+    siblings = [sc for sc in others if sc.resolved_category() == source_category]
+    return target_site, source_category, siblings
+
+
+def _serialize_item_snapshot(item):
+    return {
+        "position": item.position,
+        "checkpoint_no": item.checkpoint_no,
+        "section": item.section,
+        "description": item.description,
+        "standard": item.standard,
+        "method": item.method,
+        "frequency": item.frequency,
+        "answer_type": item.answer_type,
+        "choices": item.choices,
+        "unit": item.unit,
+        "required": item.required,
+    }
+
+
+def _record_diff_in_session(request, template_id, diff_patch):
+    """Merge diff_patch (item_updates, added_items, deleted_items, template_fields) into session."""
+    key = _edit_diff_session_key(template_id)
+    existing = request.session.get(key) or {}
+    merged = {
+        "template_fields": {**(existing.get("template_fields") or {}), **(diff_patch.get("template_fields") or {})},
+        "item_updates": list(existing.get("item_updates") or []) + list(diff_patch.get("item_updates") or []),
+        "added_items": list(existing.get("added_items") or []) + list(diff_patch.get("added_items") or []),
+        "deleted_items": list(existing.get("deleted_items") or []) + list(diff_patch.get("deleted_items") or []),
+    }
+    has_any = any(merged.values())
+    if has_any:
+        request.session[key] = merged
+        request.session.modified = True
+    return merged
+
+
+def _summarize_diff(diff):
+    if not diff:
+        return ""
+    parts = []
+    n_upd = len(diff.get("item_updates") or [])
+    n_add = len(diff.get("added_items") or [])
+    n_del = len(diff.get("deleted_items") or [])
+    t_cnt = len(diff.get("template_fields") or {})
+    if n_upd:
+        parts.append(f"{n_upd} checkpoint edit{'s' if n_upd != 1 else ''}")
+    if n_add:
+        parts.append(f"{n_add} added checkpoint{'s' if n_add != 1 else ''}")
+    if n_del:
+        parts.append(f"{n_del} removed checkpoint{'s' if n_del != 1 else ''}")
+    if t_cnt:
+        parts.append("checklist details updated")
+    return ", ".join(parts)
+
+
+def _apply_diff_to_sibling_templates(diff, sibling_templates):
+    """Apply saved/current change-set (item edits, additions, deletions, metadata) to sibling templates."""
+    applied_names = []
+    skipped_notes = []
+    if not diff or not sibling_templates:
+        return applied_names, skipped_notes
+
+    tpl_fields = diff.get("template_fields") or {}
+    item_updates = diff.get("item_updates") or []
+    added_items = diff.get("added_items") or []
+    deleted_items = diff.get("deleted_items") or []
+
+    def _norm_desc(txt):
+        return " ".join((txt or "").strip().lower().split())
+
+    with transaction.atomic():
+        for sib in sibling_templates:
+            touched = False
+            if tpl_fields:
+                update_cols = []
+                for fld in ("category", "company", "active"):
+                    if fld in tpl_fields:
+                        setattr(sib, fld, tpl_fields[fld])
+                        update_cols.append(fld)
+                if update_cols:
+                    sib.save(update_fields=update_cols)
+                    touched = True
+
+            sib_items = list(sib.items.order_by("position", "checkpoint_no"))
+            by_cp = {it.checkpoint_no: it for it in sib_items}
+            by_desc = {_norm_desc(it.description): it for it in sib_items if _norm_desc(it.description)}
+
+            # 1. Item field updates (match by old CP # or normalized description)
+            pending_updates = {}
+            cp_changes = {}
+            for upd in item_updates:
+                match_cp = upd.get("match_cp")
+                match_desc = _norm_desc(upd.get("match_desc"))
+                target_item = by_cp.get(match_cp)
+                if target_item is None or (match_desc and _norm_desc(target_item.description) != match_desc):
+                    alt = by_desc.get(match_desc)
+                    if alt is not None:
+                        target_item = alt
+                if target_item is None:
+                    continue
+                changes = upd.get("changes") or {}
+                if not changes:
+                    continue
+                for fld, val in changes.items():
+                    if fld == "checkpoint_no":
+                        cp_changes[target_item.id] = val
+                    else:
+                        setattr(target_item, fld, val)
+                pending_updates[target_item.id] = target_item
+
+            if cp_changes:
+                max_existing = max((it.checkpoint_no for it in sib_items), default=0)
+                max_new = max(cp_changes.values(), default=0)
+                temp_base = max(max_existing, max_new) + 10000
+                swap_objs = [it for it in sib_items if it.id in cp_changes and it.checkpoint_no != cp_changes[it.id]]
+                if swap_objs:
+                    for idx, it in enumerate(swap_objs, start=1):
+                        it.checkpoint_no = temp_base + idx
+                    ChecklistItem.objects.bulk_update(swap_objs, ["checkpoint_no"])
+                for it in sib_items:
+                    if it.id in cp_changes:
+                        it.checkpoint_no = cp_changes[it.id]
+                        pending_updates[it.id] = it
+
+            if pending_updates:
+                ChecklistItem.objects.bulk_update(
+                    list(pending_updates.values()),
+                    [
+                        "position",
+                        "checkpoint_no",
+                        "section",
+                        "description",
+                        "standard",
+                        "method",
+                        "frequency",
+                        "answer_type",
+                        "choices",
+                        "unit",
+                        "required",
+                    ],
+                )
+                touched = True
+
+            # Refresh sibling items map after updates before adds/deletes
+            sib_items = list(sib.items.order_by("position", "checkpoint_no"))
+            by_cp = {it.checkpoint_no: it for it in sib_items}
+            by_desc = {_norm_desc(it.description): it for it in sib_items if _norm_desc(it.description)}
+
+            # 2. Added checkpoints
+            for add_data in added_items:
+                desc_key = _norm_desc(add_data.get("description"))
+                existing = by_desc.get(desc_key)
+                if existing is not None:
+                    for fld in ("position", "section", "standard", "method", "frequency", "answer_type", "choices", "unit", "required"):
+                        if fld in add_data:
+                            setattr(existing, fld, add_data[fld])
+                    existing.save()
+                    touched = True
+                else:
+                    desired_cp = add_data.get("checkpoint_no") or 1
+                    if desired_cp in by_cp:
+                        desired_cp = max(by_cp.keys(), default=0) + 1
+                    new_it = ChecklistItem.objects.create(
+                        template=sib,
+                        checkpoint_no=desired_cp,
+                        position=add_data.get("position", desired_cp),
+                        section=add_data.get("section", ""),
+                        description=add_data.get("description", "Checkpoint"),
+                        standard=add_data.get("standard", ""),
+                        method=add_data.get("method", ""),
+                        frequency=add_data.get("frequency", "Daily"),
+                        answer_type=add_data.get("answer_type", ChecklistItem.AnswerType.TEXT),
+                        choices=add_data.get("choices", ""),
+                        unit=add_data.get("unit", ""),
+                        required=bool(add_data.get("required", True)),
+                    )
+                    by_cp[new_it.checkpoint_no] = new_it
+                    if desc_key:
+                        by_desc[desc_key] = new_it
+                    touched = True
+
+            # 3. Deleted checkpoints (only delete if not in use by submitted answers)
+            for del_info in deleted_items:
+                del_cp = del_info.get("checkpoint_no")
+                del_desc = _norm_desc(del_info.get("description"))
+                target_item = by_desc.get(del_desc) or by_cp.get(del_cp)
+                if target_item is None:
+                    continue
+                if Answer.objects.filter(item=target_item).exists():
+                    skipped_notes.append(f"Skipped deleting #{target_item.checkpoint_no} on '{sib.name}' (already has operator answers).")
+                    continue
+                target_item.delete()
+                touched = True
+
+            if touched:
+                applied_names.append(sib.name)
+
+    return applied_names, skipped_notes
+
+
 @login_required
 @user_passes_test(is_admin)
 def edit_checklist_template(request, template_id):
@@ -2025,8 +2597,45 @@ def edit_checklist_template(request, template_id):
     valid_answer_types = {val for val, _ in ChecklistItem.AnswerType.choices}
     item_rows = []
     sc_rows = []
+    target_site, source_category, similar_checklists = _resolve_similar_category_context(
+        template, site_checklists, selected_site
+    )
+    allowed_sibling_ids = {str(sc.template_id): sc.template for sc in similar_checklists}
+    selected_similar_ids = []
 
     if request.method == "POST":
+        submit_action = (request.POST.get("submit_action") or "save").strip()
+        selected_similar_ids = [
+            tid for tid in request.POST.getlist("apply_similar_ids") if tid in allowed_sibling_ids
+        ]
+        if submit_action == "apply_saved":
+            if not selected_similar_ids:
+                messages.warning(request, "Select at least one same-category checklist below Save Changes to apply edits to.")
+                return redirect(_edit_checklist_url(template.pk, selected_site))
+            saved_diff = request.session.get(_edit_diff_session_key(template.pk))
+            if not saved_diff or not any(saved_diff.values()):
+                messages.warning(request, "No recent saved edits found for this checklist yet. Edit and save changes first, or tick checklists before clicking Save Changes.")
+                return redirect(_edit_checklist_url(template.pk, selected_site))
+            sib_objs = [allowed_sibling_ids[tid] for tid in selected_similar_ids]
+            applied_names, skipped_notes = _apply_diff_to_sibling_templates(saved_diff, sib_objs)
+            request.session.pop(_edit_diff_session_key(template.pk), None)
+            if applied_names:
+                messages.success(
+                    request,
+                    f"Applied saved edits from '{template.name}' to {len(applied_names)} {source_category} checklist(s): {', '.join(applied_names)}.",
+                )
+            else:
+                messages.info(request, f"Selected {source_category} checklists were already up to date with these changes.")
+            for note in skipped_notes:
+                messages.warning(request, note)
+            return redirect(_edit_checklist_url(template.pk, selected_site))
+
+        old_tpl_snap = {
+            "category": template.category,
+            "company": template.company,
+            "active": template.active,
+        }
+        old_item_snaps = {it.id: _serialize_item_snapshot(it) for it in items}
         template_form = ChecklistTemplateEditForm(request.POST, instance=template)
         validation_errors = []
 
@@ -2206,7 +2815,59 @@ def edit_checklist_template(request, template_id):
                             "required",
                         ],
                     )
-            messages.success(request, f"Saved changes to '{template.name}'.")
+
+            # Build exact diff between previous DB state and newly saved state
+            tpl_diff = {
+                fld: getattr(template, fld)
+                for fld in ("category", "company", "active")
+                if getattr(template, fld) != old_tpl_snap.get(fld)
+            }
+            diff_item_updates = []
+            for u in item_updates:
+                obj = u["obj"]
+                old_snap = old_item_snaps.get(obj.id, {})
+                new_snap = _serialize_item_snapshot(obj)
+                changed = {k: v for k, v in new_snap.items() if old_snap.get(k) != v}
+                if changed:
+                    diff_item_updates.append({
+                        "match_cp": old_snap.get("checkpoint_no", obj.checkpoint_no),
+                        "match_desc": old_snap.get("description", obj.description),
+                        "changes": changed,
+                    })
+
+            current_diff = {
+                "template_fields": tpl_diff,
+                "item_updates": diff_item_updates,
+                "added_items": [],
+                "deleted_items": [],
+            }
+            if any(current_diff.values()):
+                _record_diff_in_session(request, template.pk, current_diff)
+
+            if selected_similar_ids:
+                # Re-resolve siblings in case category override was updated
+                _, resolved_cat_after, refreshed_siblings = _resolve_similar_category_context(
+                    template, list(template.site_checklists.select_related("site")), selected_site
+                )
+                refreshed_map = {str(sc.template_id): sc.template for sc in refreshed_siblings}
+                sib_objs = [
+                    refreshed_map.get(tid) or allowed_sibling_ids[tid]
+                    for tid in selected_similar_ids
+                    if tid in refreshed_map or tid in allowed_sibling_ids
+                ]
+                diff_to_apply = request.session.pop(_edit_diff_session_key(template.pk), None) or current_diff
+                applied_names, skipped_notes = _apply_diff_to_sibling_templates(diff_to_apply, sib_objs)
+                if applied_names:
+                    messages.success(
+                        request,
+                        f"Saved changes to '{template.name}' and applied edits to {len(applied_names)} {resolved_cat_after} checklist(s): {', '.join(applied_names)}.",
+                    )
+                else:
+                    messages.success(request, f"Saved changes to '{template.name}'.")
+                for note in skipped_notes:
+                    messages.warning(request, note)
+            else:
+                messages.success(request, f"Saved changes to '{template.name}'.")
             return redirect(_edit_checklist_url(template.pk, selected_site))
 
         for err in validation_errors:
@@ -2251,6 +2912,9 @@ def edit_checklist_template(request, template_id):
         initial={"checkpoint_no": next_cp, "position": next_pos, "frequency": "Daily", "required": True},
     )
 
+    saved_diff = request.session.get(_edit_diff_session_key(template.pk))
+    saved_diff_summary = _summarize_diff(saved_diff)
+
     return render(request, "checklist/edit_checklist.html", {
         "template": template,
         "template_form": template_form,
@@ -2259,6 +2923,11 @@ def edit_checklist_template(request, template_id):
         "add_item_form": add_item_form,
         "unassigned_sites": unassigned_sites,
         "selected_site": selected_site,
+        "target_site": target_site,
+        "source_category": source_category,
+        "similar_checklists": similar_checklists,
+        "selected_similar_ids": selected_similar_ids,
+        "saved_diff_summary": saved_diff_summary,
         "category_choices": CATEGORY_CHOICES,
         "answer_type_choices": ChecklistItem.AnswerType.choices,
     })
@@ -2280,6 +2949,11 @@ def add_checklist_item(request, template_id):
         else:
             item.choices = ",".join(c.strip() for c in item.choices.split(",") if c.strip())
         item.save()
+        _record_diff_in_session(
+            request,
+            template.pk,
+            {"added_items": [_serialize_item_snapshot(item)]},
+        )
         messages.success(request, f"Added checkpoint #{item.checkpoint_no} to '{template.name}'.")
     else:
         for field_errors in form.errors.values():
@@ -2300,7 +2974,13 @@ def delete_checklist_item(request, template_id, item_id):
         messages.error(request, f"Checkpoint #{item.checkpoint_no} has existing submissions and cannot be deleted.")
     else:
         cp = item.checkpoint_no
+        desc = item.description
         item.delete()
+        _record_diff_in_session(
+            request,
+            template.pk,
+            {"deleted_items": [{"checkpoint_no": cp, "description": desc}]},
+        )
         messages.success(request, f"Removed checkpoint #{cp} from '{template.name}'.")
     return redirect(_edit_checklist_url(template.pk, selected_site))
 

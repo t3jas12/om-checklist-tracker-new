@@ -111,6 +111,9 @@ class DgprDailyRecord(models.Model):
     date = models.DateField(db_index=True)
     irradiation = models.FloatField(default=0.0, help_text="Daily Irradiation (kWh/m²)")
     net_billed = models.FloatField(default=0.0, help_text="Daily Net Billed (kWh)")
+    filled_by = models.CharField(max_length=160, blank=True, default="")
+    is_on_time = models.BooleanField(default=False)
+    filed_at = models.DateTimeField(null=True, blank=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
     updated_at = models.DateTimeField(auto_now=True)
 

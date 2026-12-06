@@ -1,0 +1,197 @@
+{% extends 'base.html' %}
+{% block title %}Rewards · O&amp;M{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">MONTHLY REWARDS · {{ site.name }}</div>
+    <h1>Monthly points &amp; reward status</h1>
+    <p>Earn points daily by submitting all checklists{% if monthly_reward.has_dgpr %} and DGPR{% endif %} before {{ deadline|time:'H:i' }} IST. Missed-date backfills earn 0 points.</p>
+  </div>
+  <form method="get" style="display: flex; gap: 6px; align-items: center; margin: 0;">
+    <input type="month" name="reward_month" value="{{ reward_month_str }}" style="padding: 7px 10px; border: 1px solid #d5e0da; border-radius: 7px; font-size: 12px; background: #fff;">
+    <button class="button secondary" type="submit" style="padding: 7px 13px; font-size: 12px;">View month</button>
+  </form>
+</div>
+
+<div class="operator-main-layout">
+  <div class="operator-main-col">
+    {% if reward_settings.reward_enabled %}
+      <section class="panel" style="border-top: 3px solid {% if monthly_reward.eligible %}#f59e0b{% else %}var(--green){% endif %};">
+        <div class="panel-head" style="border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
+          <div>
+            <div class="eyebrow">{{ monthly_reward.month_label|upper }}</div>
+            <h2 style="margin: 4px 0 2px;">
+              {% if monthly_reward.eligible %}
+                🎁 Eligible for {{ monthly_reward.reward_name }}!
+              {% elif monthly_reward.required_points > 0 %}
+                🎁 {{ monthly_reward.points_remaining }} more pts to unlock {{ monthly_reward.reward_name }}
+              {% else %}
+                Monthly Points Summary
+              {% endif %}
+            </h2>
+          </div>
+          {% if monthly_reward.reward_given %}
+            <span class="badge success">✓ Reward Given by Admin</span>
+          {% elif monthly_reward.eligible %}
+            <span class="badge warn">🎁 Eligible · Pending Dispatch</span>
+          {% else %}
+            <span class="badge neutral">In Progress</span>
+          {% endif %}
+        </div>
+
+        <div class="solar-pulse-grid">
+          <article class="pulse-card">
+            <span>Points Earned ({{ monthly_reward.month_label }})</span>
+            <strong>{{ monthly_reward.total_points }} pts</strong>
+            <small>Checklists: {{ monthly_reward.checklist_points_total }}{% if monthly_reward.has_dgpr %} · DGPR: {{ monthly_reward.dgpr_points_total }} · Combo: +{{ monthly_reward.bonus_points_total }}{% endif %}</small>
+          </article>
+          <article class="pulse-card amber">
+            <span>On-Time Days</span>
+            <strong>{{ monthly_reward.completed_on_time_days }} / {{ monthly_reward.elapsed_days }} days</strong>
+            <small>Checklist days: {{ monthly_reward.on_time_checklist_days }}{% if monthly_reward.has_dgpr %} · DGPR days: {{ monthly_reward.on_time_dgpr_days }}{% endif %}{% if monthly_reward.late_backfill_days > 0 %} · Late/Backfill: {{ monthly_reward.late_backfill_days }}d (0 pts){% endif %}</small>
+          </article>
+          <article class="pulse-card">
+            <span>Monthly Reward</span>
+            <strong>{% if monthly_reward.reward_given %}✓ Given{% elif monthly_reward.eligible %}Eligible{% else %}{{ monthly_reward.progress_pct }}%{% endif %}</strong>
+            <small>{{ monthly_reward.reward_name }}{% if monthly_reward.required_points > 0 %} ({{ monthly_reward.required_points }} pts target){% endif %}</small>
+          </article>
+        </div>
+
+        <div class="progress-bar-wrap" style="height: 10px; margin-bottom: 14px;">
+          <div class="progress-bar-fill" style="width: {{ monthly_reward.progress_pct }}%;"></div>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; background: #f4f9f6; border: 1px solid #d7e4dd; border-radius: 8px; font-size: 12px; margin-bottom: 16px;">
+          <strong>Daily Points Rules:</strong>
+          {% if monthly_reward.has_dgpr %}
+            <span class="site-tag">Checklists on-time: +{{ reward_settings.checklist_daily_points }} pts</span>
+            <span class="site-tag">DGPR on-time: +{{ reward_settings.dgpr_daily_points }} pts</span>
+            {% if reward_settings.combo_daily_bonus > 0 %}
+              <span class="site-tag">Same-day Combo: +{{ reward_settings.combo_daily_bonus }} bonus pts</span>
+            {% endif %}
+          {% else %}
+            <span class="site-tag">Daily Checklists on-time: +{{ reward_settings.checklist_only_daily_points }} pts</span>
+          {% endif %}
+          <span class="badge fault">Missed-date backfill / after cutoff: 0 pts</span>
+        </div>
+
+        {% if monthly_reward.filled_by_breakdown %}
+          <div style="margin-bottom: 16px;">
+            <strong style="font-size: 12px; color: var(--ink); display: block; margin-bottom: 6px;">Staff / Filled By Contributors ({{ monthly_reward.month_label }}):</strong>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+              {% for fb in monthly_reward.filled_by_breakdown %}
+                <span class="badge neutral">{{ fb.name }} · {{ fb.days_count }} day{{ fb.days_count|pluralize }} ({{ fb.points }} pts)</span>
+              {% endfor %}
+            </div>
+          </div>
+        {% endif %}
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Checklists</th>
+                {% if monthly_reward.has_dgpr %}<th>DGPR</th>{% endif %}
+                <th>Filled By</th>
+                <th>Points Earned</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for dr in monthly_reward.daily_rows %}
+                <tr>
+                  <td><strong>{{ dr.date|date:'d M Y' }}</strong></td>
+                  <td>
+                    {% if dr.cl_on_time %}
+                      <span class="badge success">On-time ({{ dr.checklist_submitted }}/{{ dr.checklist_required }}) · +{{ dr.checklist_points }} pts</span>
+                    {% elif dr.cl_late %}
+                      <span class="badge fault">Late / Backfill ({{ dr.checklist_submitted }}/{{ dr.checklist_required }}) · 0 pts</span>
+                    {% else %}
+                      <span class="badge neutral">Incomplete ({{ dr.checklist_submitted }}/{{ dr.checklist_required }})</span>
+                    {% endif %}
+                  </td>
+                  {% if monthly_reward.has_dgpr %}
+                    <td>
+                      {% if dr.dg_on_time %}
+                        <span class="badge success">On-time · +{{ dr.dgpr_points }} pts</span>
+                      {% elif dr.dg_late %}
+                        <span class="badge fault">Late / Backfill · 0 pts</span>
+                      {% else %}
+                        <span class="badge neutral">Not filed</span>
+                      {% endif %}
+                    </td>
+                  {% endif %}
+                  <td>{{ dr.filled_by_names|join:', '|default:'—' }}</td>
+                  <td>
+                    <strong>+{{ dr.points }} pts</strong>
+                    {% if dr.bonus_points > 0 %}
+                      <small style="color: #08785e;">Includes +{{ dr.bonus_points }} combo</small>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% empty %}
+                <tr><td colspan="5" class="empty">No submissions logged in {{ monthly_reward.month_label }} yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {% if reward_history %}
+        <section class="panel" style="margin-top: 16px;">
+          <div class="panel-head">
+            <div>
+              <h2>Previous Months Reward History</h2>
+              <p>Monthly points totals and reward status across past months</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th>Points Earned</th>
+                  <th>On-Time Days</th>
+                  <th>Eligibility</th>
+                  <th>Dispatch Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for h in reward_history %}
+                  <tr>
+                    <td><strong>{{ h.month_label }}</strong></td>
+                    <td><strong>{{ h.total_points }} pts</strong></td>
+                    <td>{{ h.completed_on_time_days }} / {{ h.days_in_month }} days</td>
+                    <td>
+                      {% if h.eligible %}
+                        <span class="badge success">🎁 {{ h.reward_name }}</span>
+                      {% else %}
+                        <span class="badge neutral">Not eligible</span>
+                      {% endif %}
+                    </td>
+                    <td>
+                      {% if h.reward_given %}
+                        <span class="badge success">✓ Reward Given</span>
+                      {% elif h.eligible %}
+                        <span class="badge warn">Pending Dispatch</span>
+                      {% else %}
+                        <span class="muted">—</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
+    {% else %}
+      <section class="panel">
+        <p class="empty">Monthly rewards are currently disabled by your administrator.</p>
+      </section>
+    {% endif %}
+  </div>
+
+  {% include 'checklist/_operator_sidebar.html' %}
+</div>
+{% endblock %}

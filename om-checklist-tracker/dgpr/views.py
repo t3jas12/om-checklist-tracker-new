@@ -146,13 +146,22 @@ def dashboard(request):
         if site
         else None
     )
+    default_filled_by = (
+        (existing_record.filled_by if existing_record and existing_record.filled_by else "")
+        or request.session.get("last_filled_by")
+        or request.user.get_full_name()
+        or request.user.username
+    )
     if existing_record:
-        daily_form = DgprDailyRecordForm(instance=existing_record)
+        daily_form = DgprDailyRecordForm(
+            instance=existing_record,
+            initial={"filled_by": default_filled_by},
+        )
         inv_gens = list(existing_record.inverter_generations.all())
         inv_val_map = {ig.inverter_id: ig.generation_kwh for ig in inv_gens}
         clean_val_map = {ig.inverter_id: ig.modules_cleaned for ig in inv_gens}
     else:
-        daily_form = DgprDailyRecordForm(initial={"date": selected_date})
+        daily_form = DgprDailyRecordForm(initial={"date": selected_date, "filled_by": default_filled_by})
         inv_val_map = {}
         clean_val_map = {}
 
@@ -307,6 +316,30 @@ def save_daily(request):
             messages.error(request, err)
         return _dgpr_redirect(site.id, target_date.strftime("%Y-%m"), tab="filing", selected_date=target_date)
 
+    filled_by_val = (
+        (cleaned.get("filled_by") or "").strip()[:160]
+        or request.user.get_full_name()
+        or request.user.username
+    )
+    request.session["last_filled_by"] = filled_by_val
+    request.session.modified = True
+
+    cutoff_deadline = GlobalSettings.get_solo().deadline
+    now_on_time = (now.date() == target_date and now.time().replace(tzinfo=None) <= cutoff_deadline)
+    existing_rec = DgprDailyRecord.objects.filter(site=site, date=target_date).first()
+    if existing_rec:
+        if existing_rec.is_on_time:
+            final_on_time = True
+        elif existing_rec.filed_at is None:
+            upd_local = timezone.localtime(existing_rec.updated_at)
+            final_on_time = (upd_local.date() == target_date and upd_local.time().replace(tzinfo=None) <= cutoff_deadline)
+        else:
+            final_on_time = now_on_time
+        final_filed_at = existing_rec.filed_at or now
+    else:
+        final_on_time = now_on_time
+        final_filed_at = now
+
     with transaction.atomic():
         rec, _ = DgprDailyRecord.objects.update_or_create(
             site=site,
@@ -314,6 +347,9 @@ def save_daily(request):
             defaults={
                 "irradiation": cleaned["irradiation"],
                 "net_billed": cleaned["net_billed"],
+                "filled_by": filled_by_val,
+                "is_on_time": final_on_time,
+                "filed_at": final_filed_at,
                 "updated_by": request.user,
             },
         )

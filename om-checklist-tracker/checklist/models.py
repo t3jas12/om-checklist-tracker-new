@@ -197,6 +197,7 @@ class Submission(models.Model):
     remarks = models.TextField(blank=True)
     signer_name = models.CharField(max_length=160, blank=True)
     equipment_snapshot = models.TextField(blank=True)
+    is_on_time = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["-checklist_date", "site__name"]
@@ -231,6 +232,15 @@ class Answer(models.Model):
 
 class GlobalSettings(models.Model):
     deadline = models.TimeField(default=time(17, 0))
+    reward_enabled = models.BooleanField(default=True)
+    checklist_daily_points = models.PositiveIntegerField(default=5)
+    dgpr_daily_points = models.PositiveIntegerField(default=5)
+    combo_daily_bonus = models.PositiveIntegerField(default=2)
+    checklist_only_daily_points = models.PositiveIntegerField(default=10)
+    silver_points = models.PositiveIntegerField(default=200)
+    silver_reward_name = models.CharField(max_length=160, default="Silver O&M Appreciation Voucher", blank=True)
+    gold_points = models.PositiveIntegerField(default=280)
+    gold_reward_name = models.CharField(max_length=160, default="Gold Monthly Excellence Gift", blank=True)
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
 
@@ -400,3 +410,39 @@ def can_user_edit_checklist_date(user, site, target_date, now=None):
     if target_date == today and GlobalSettings.is_open(now=now):
         return True
     return has_active_checklist_permission_for_date(site, target_date, now=now)
+
+
+class MonthlyRewardRecord(models.Model):
+    """Admin tracking of monthly reward eligibility & dispatch per site/operator."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="monthly_rewards")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="monthly_rewards",
+    )
+    year = models.PositiveIntegerField()
+    month = models.PositiveSmallIntegerField()
+    reward_given = models.BooleanField(default=False)
+    reward_tier = models.CharField(max_length=40, blank=True)
+    reward_label = models.CharField(max_length=160, blank=True)
+    note = models.CharField(max_length=250, blank=True)
+    marked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="marked_rewards",
+    )
+    marked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-year", "-month", "site__name"]
+        constraints = [
+            models.UniqueConstraint(fields=["site", "year", "month"], name="unique_reward_record_per_site_month"),
+        ]
+
+    def __str__(self):
+        return f"{self.site.name} · {self.year}-{self.month:02d} ({'Given' if self.reward_given else 'Pending'})"

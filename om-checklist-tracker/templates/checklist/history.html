@@ -102,7 +102,12 @@
           <td><strong>{{ submission.template.name }}</strong><small>{{ submission.category }}</small></td>
           {% if request.user.is_staff %}
             <td>{{ submission.site.name }}</td>
-            <td>{{ submission.submitted_by.get_full_name|default:submission.submitted_by.username }}</td>
+            <td>
+              {{ submission.signer_name|default:submission.submitted_by.get_full_name|default:submission.submitted_by.username }}
+              {% if submission.signer_name and submission.signer_name != submission.submitted_by.username %}
+                <small>Acct: {{ submission.submitted_by.username }}</small>
+              {% endif %}
+            </td>
           {% endif %}
           <td>{% if submission.choice_summary %}<div style="display:flex;gap:0.35rem;flex-wrap:wrap;"><span class="badge" style="{% if submission.choice_summary.non_operational_count > 0 %}background:#fee2e2;color:#a43d31;{% else %}background:#e8f5ef;color:#18835e;{% endif %}">{{ submission.choice_summary.non_operational_count }} Non-Op / {{ submission.choice_summary.total_items }}</span>{% if submission.choice_summary.spare_count %}<span class="badge" style="background:#fef3c7;color:#92400e;">{{ submission.choice_summary.spare_count }} Spare</span>{% endif %}</div>{% else %}<span class="muted">—</span>{% endif %}</td>
           <td>{{ submission.submitted_at|date:'H:i' }} IST</td>
