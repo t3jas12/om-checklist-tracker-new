@@ -25,10 +25,10 @@ class DailyReportSettingsForm(forms.ModelForm):
         }
         labels = {
             "enabled": "Enable automated daily emails",
-            "send_time": "Daily send time (IST · 24-hour format)",
+            "send_time": "Daily send time (IST)",
             "weekly_enabled": "Enable automated weekly 7-day summary",
             "weekly_day": "Weekly summary day (IST)",
-            "weekly_send_time": "Weekly send time (IST · 24-hour format)",
+            "weekly_send_time": "Weekly send time (IST)",
             "include_checklist": "Include Daily Checklist summary",
             "include_dgpr": "Include Daily DGPR summary",
             "attach_checklist_excel": "Attach Checklist Excel (.xlsx)",
