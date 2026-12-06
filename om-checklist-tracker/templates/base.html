@@ -19,6 +19,7 @@
           <a href="{% url 'manage-checklists' %}" {% if request.resolver_match.url_name == 'manage-checklists' or request.resolver_match.url_name == 'edit-checklist-template' or request.resolver_match.url_name == 'preview-checklist-template' %}style="color:var(--green)"{% endif %}>Checklists</a>
           <a href="{% url 'manage-permissions' %}" {% if request.resolver_match.url_name == 'manage-permissions' %}style="color:var(--green)"{% endif %}>Permissions</a>
           <a href="{% url 'admin-settings' %}" {% if request.resolver_match.url_name == 'admin-settings' %}style="color:var(--green)"{% endif %}>Settings</a>
+          <a href="{% url 'reports:mail-settings' %}" {% if request.resolver_match.app_name == 'reports' %}style="color:var(--green)"{% endif %}>Mail Reports</a>
           {% if request.user|has_dgpr_access %}<span class="nav-sep" aria-hidden="true"></span><a href="{% url 'dgpr:dashboard' %}" class="dgpr-nav-btn {% if request.resolver_match.app_name == 'dgpr' %}active{% endif %}">DGPR</a>{% endif %}
         {% else %}
           <a href="{% url 'dashboard' %}" {% if request.resolver_match.url_name == 'dashboard' or request.resolver_match.url_name == 'checklist-form' or request.resolver_match.url_name == 'finalize-checklist' %}style="color:var(--green)"{% endif %}>Checklist</a>

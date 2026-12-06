@@ -1,0 +1,242 @@
+{% extends 'base.html' %}
+{% block title %}Mail Reports · O&amp;M{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">ADMINISTRATION</div>
+    <h1>Automated Daily Mail Reports</h1>
+    <p>Configure when today's Checklist and DGPR summaries are emailed, attach Excel workbooks, and choose which reports each recipient receives.</p>
+  </div>
+  <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+    <a class="button secondary" href="{% url 'reports:preview-digest' %}" target="_blank" rel="noopener">Preview Today's Email ↗</a>
+    <form method="post" style="margin:0;">
+      {% csrf_token %}
+      <button class="button primary" type="submit" name="send_now" onclick="return confirm('Send today\'s summary email now to all active recipients?');">
+        Send Today's Summary Now
+      </button>
+    </form>
+  </div>
+</div>
+
+<div class="admin-tabs">
+  <a class="admin-tab" href="{% url 'manage-users' %}">Users</a>
+  <a class="admin-tab" href="{% url 'manage-sites' %}">Sites</a>
+  <a class="admin-tab" href="{% url 'manage-checklists' %}">Checklists</a>
+  <a class="admin-tab" href="{% url 'manage-permissions' %}">Permissions</a>
+  <a class="admin-tab" href="{% url 'admin-settings' %}">Settings</a>
+  <a class="admin-tab active" href="{% url 'reports:mail-settings' %}">Mail Reports</a>
+</div>
+
+{% if not smtp_configured %}
+  <div class="panel" style="background:#fffbeb;border-color:#f6e0b5;margin-bottom:1.25rem;padding:0.9rem 1.2rem;">
+    <strong style="color:#92580c;">SMTP not configured yet:</strong>
+    <span style="color:#785015;font-size:0.9rem;">
+      Using <code>{{ email_backend }}</code> (emails are printed to server console, not delivered over the internet).
+      Set <code>EMAIL_HOST</code>, <code>EMAIL_PORT</code>, <code>EMAIL_HOST_USER</code>, <code>EMAIL_HOST_PASSWORD</code>, and <code>DEFAULT_FROM_EMAIL</code> in <code>.env</code> (AWS SES SMTP recommended).
+    </span>
+  </div>
+{% endif %}
+
+<div class="split-layout">
+  <!-- Schedule & Content Settings -->
+  <section class="panel settings-panel">
+    <h2>Schedule &amp; Report Content</h2>
+    <p>Choose the daily send time (IST) and whether Checklist/DGPR Excel files are attached.</p>
+    <form method="post">
+      {% csrf_token %}
+      {% if settings_form.non_field_errors %}
+        <div class="field-error">{{ settings_form.non_field_errors }}</div>
+      {% endif %}
+
+      <div style="margin-bottom:0.85rem;">
+        <label style="display:flex;align-items:center;gap:0.5rem;font-weight:700;cursor:pointer;">
+          {{ settings_form.enabled }}
+          <span>{{ settings_form.enabled.label }}</span>
+        </label>
+      </div>
+
+      <label for="{{ settings_form.send_time.id_for_label }}">{{ settings_form.send_time.label }}</label>
+      {{ settings_form.send_time }}
+      {% for error in settings_form.send_time.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+
+      <div style="margin-top:1rem;display:grid;gap:0.5rem;">
+        <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
+          {{ settings_form.include_checklist }} <span>{{ settings_form.include_checklist.label }}</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
+          {{ settings_form.include_dgpr }} <span>{{ settings_form.include_dgpr.label }}</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
+          {{ settings_form.attach_checklist_excel }} <span>{{ settings_form.attach_checklist_excel.label }}</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
+          {{ settings_form.attach_dgpr_excel }} <span>{{ settings_form.attach_dgpr_excel.label }}</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
+          {{ settings_form.send_when_no_submissions }} <span>{{ settings_form.send_when_no_submissions.label }}</span>
+        </label>
+      </div>
+
+      <button class="button primary" style="margin-top:1.15rem;" type="submit" name="save_mail_settings">Save Mail Settings</button>
+    </form>
+
+    <hr style="margin:1.5rem 0;border:none;border-top:1px solid #e2eae6;">
+
+    <h3 style="margin-top:0;">Send Test Email</h3>
+    <form method="post">
+      {% csrf_token %}
+      <label for="{{ test_form.test_email.id_for_label }}">{{ test_form.test_email.label }}</label>
+      {{ test_form.test_email }}
+      {% for error in test_form.test_email.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+
+      <label for="{{ test_form.target_date.id_for_label }}" style="margin-top:0.75rem;">{{ test_form.target_date.label }}</label>
+      {{ test_form.target_date }}
+      {% for error in test_form.target_date.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+
+      <button class="button secondary" style="margin-top:0.9rem;" type="submit" name="send_test_mail">Send Test Mail</button>
+    </form>
+  </section>
+
+  <!-- Add Recipient Form -->
+  <section class="panel settings-panel">
+    <h2>Add Recipient</h2>
+    <p>Route specific sites and report types (Checklist, DGPR, or both) to each email address.</p>
+    <form method="post">
+      {% csrf_token %}
+      {% if recipient_form.non_field_errors %}
+        <div class="field-error" style="margin-bottom:0.75rem;">{{ recipient_form.non_field_errors }}</div>
+      {% endif %}
+
+      <label for="{{ recipient_form.name.id_for_label }}">{{ recipient_form.name.label }}</label>
+      {{ recipient_form.name }}
+
+      <label for="{{ recipient_form.email.id_for_label }}" style="margin-top:0.75rem;">{{ recipient_form.email.label }}</label>
+      {{ recipient_form.email }}
+      {% for error in recipient_form.email.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+
+      <div style="margin-top:0.9rem;display:grid;gap:0.45rem;">
+        <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;font-weight:600;">
+          {{ recipient_form.receive_checklist }} <span>{{ recipient_form.receive_checklist.label }}</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;font-weight:600;">
+          {{ recipient_form.receive_dgpr }} <span>{{ recipient_form.receive_dgpr.label }}</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;font-weight:600;margin-top:0.35rem;">
+          {{ recipient_form.all_sites }} <span>{{ recipient_form.all_sites.label }}</span>
+        </label>
+      </div>
+
+      <div style="margin-top:0.75rem;">
+        <label style="font-weight:600;">{{ recipient_form.sites.label }}</label>
+        <div style="max-height:170px;overflow:auto;border:1px solid #d7e1dc;border-radius:8px;padding:0.6rem 0.75rem;background:#f8faf9;">
+          {{ recipient_form.sites }}
+        </div>
+        {% for error in recipient_form.sites.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+      </div>
+
+      <div style="margin-top:0.75rem;">
+        <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
+          {{ recipient_form.is_active }} <span>{{ recipient_form.is_active.label }}</span>
+        </label>
+      </div>
+
+      <button class="button primary full" style="margin-top:1rem;" type="submit" name="add_recipient">Add Recipient</button>
+    </form>
+  </section>
+</div>
+
+<!-- Configured Recipients Table -->
+<section class="panel" style="margin-top:1.25rem;">
+  <h2>Configured Recipients ({{ recipients|length }})</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Recipient</th>
+          <th>Reports</th>
+          <th>Site Scope</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rec in recipients %}
+          <tr>
+            <td>
+              <strong>{{ rec.email }}</strong>
+              {% if rec.name %}<br><small class="muted">{{ rec.name }}</small>{% endif %}
+            </td>
+            <td>{{ rec.report_types_display }}</td>
+            <td>{{ rec.scope_display }}</td>
+            <td>
+              {% if rec.is_active %}
+                <span class="badge success">Active</span>
+              {% else %}
+                <span class="badge pending">Paused</span>
+              {% endif %}
+            </td>
+            <td>
+              <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+                <form method="post" action="{% url 'reports:toggle-recipient' rec.id %}" style="margin:0;">
+                  {% csrf_token %}
+                  <button class="button secondary" style="padding:0.3rem 0.65rem;font-size:0.8rem;" type="submit">
+                    {% if rec.is_active %}Pause{% else %}Activate{% endif %}
+                  </button>
+                </form>
+                <form method="post" action="{% url 'reports:delete-recipient' rec.id %}" style="margin:0;">
+                  {% csrf_token %}
+                  <button class="button secondary" style="padding:0.3rem 0.65rem;font-size:0.8rem;color:#b91c1c;" type="submit" onclick="return confirm('Remove {{ rec.email }}?');">
+                    Remove
+                  </button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="muted">No recipients configured yet. Add an email address above.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Delivery History Log -->
+<section class="panel" style="margin-top:1.25rem;">
+  <h2>Recent Delivery Log</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Sent At (IST)</th>
+          <th>Report Date</th>
+          <th>Recipient</th>
+          <th>Trigger</th>
+          <th>Status</th>
+          <th>Details / Error</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in logs %}
+          <tr>
+            <td>{{ log.sent_at|date:'d M Y H:i' }}</td>
+            <td>{{ log.report_date|date:'d M Y' }}</td>
+            <td>{{ log.recipient_email }}</td>
+            <td>{{ log.get_trigger_source_display }}</td>
+            <td>
+              <span class="badge {% if log.status == 'sent' %}success{% elif log.status == 'failed' %}fault{% else %}pending{% endif %}">
+                {{ log.get_status_display }}
+              </span>
+            </td>
+            <td style="font-size:0.85rem;">
+              {{ log.details }}
+              {% if log.error_message %}<div style="color:#b91c1c;">{{ log.error_message }}</div>{% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="muted">No emails sent yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

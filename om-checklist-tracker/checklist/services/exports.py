@@ -1124,9 +1124,14 @@ def build_monthly_workbook_preview(submissions, site, start_date, end_date):
     }
 
 
+def build_range_excel_bytes(submissions, site, start_date, end_date):
+    """Return raw XLSX bytes for a single-day or multi-day checklist export."""
+    return _build_range_excel(submissions, site, start_date, end_date)
+
+
 def range_excel_response(submissions, site, start_date, end_date):
     """Django HttpResponse for a full-month / multi-day Excel export."""
-    data = _build_range_excel(submissions, site, start_date, end_date)
+    data = build_range_excel_bytes(submissions, site, start_date, end_date)
     site_slug = site.name.replace(" ", "_") if site else "All_Sites"
     if start_date.year == end_date.year and start_date.month == end_date.month and start_date.day == 1:
         label = f"{site_slug}_{start_date:%Y-%m}"

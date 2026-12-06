@@ -1,0 +1,28 @@
+O&M TRACKER — DAILY OPERATIONS SUMMARY
+Date: {{ digest.target_date|date:'l, d M Y' }} (IST)
+Scope: {{ scope_label }}
+{% if digest.include_checklist and digest.checklist %}
+============================================================
+1. DAILY CHECKLIST SUMMARY
+============================================================
+Sites Complete: {{ digest.checklist.sites_complete }} / {{ digest.checklist.sites_total }}
+Total Submissions: {{ digest.checklist.total_submissions }}
+Non-Op / Faults: {{ digest.checklist.total_non_op }}
+Exceeded / Notes: {{ digest.checklist.total_exceeded|add:digest.checklist.total_comments }}
+
+{% for row in digest.checklist.site_rows %}- {{ row.site.name }}: {{ row.status }} ({{ row.completed_count }}/{{ row.total_required }}){% if row.non_operational_count %} | {{ row.non_operational_count }} Non-Op{% endif %}{% if row.pending_names %} | Pending: {{ row.pending_names|join:", " }}{% endif %}
+{% endfor %}{% endif %}
+{% if digest.include_dgpr and digest.dgpr and digest.dgpr.sites_total > 0 %}
+============================================================
+DAILY DGPR SUMMARY
+============================================================
+DGPR Filed: {{ digest.dgpr.sites_logged }} / {{ digest.dgpr.sites_total }}
+Total Plant Gen: {{ digest.dgpr.total_plant_gen_kwh|floatformat:1 }} kWh
+Total Net Billed: {{ digest.dgpr.total_net_billed_kwh|floatformat:1 }} kWh
+Avg Net PR: {% if digest.dgpr.avg_net_pr_pct != None %}{{ digest.dgpr.avg_net_pr_pct|floatformat:1 }}%{% else %}—{% endif %}
+
+{% for row in digest.dgpr.site_rows %}- {{ row.site.name }}: {% if row.is_logged %}Logged | Irr={{ row.irradiation|floatformat:2 }} | Gen={{ row.plant_gen_kwh|floatformat:1 }} kWh | Net={{ row.net_billed_kwh|floatformat:1 }} kWh | PR={% if row.net_pr_pct != None %}{{ row.net_pr_pct|floatformat:1 }}%{% else %}—{% endif %}{% else %}Pending{% endif %}
+{% endfor %}{% endif %}
+{% if attachments_list %}
+Attached Excel files: {{ attachments_list|join:", " }}
+{% endif %}
