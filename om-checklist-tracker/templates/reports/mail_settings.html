@@ -8,11 +8,18 @@
     <p>Configure when today's Checklist and DGPR summaries are emailed, attach Excel workbooks, and choose which reports each recipient receives.</p>
   </div>
   <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
-    <a class="button secondary" href="{% url 'reports:preview-digest' %}" target="_blank" rel="noopener">Preview Today's Email ↗</a>
+    <a class="button secondary" href="{% url 'reports:preview-digest' %}" target="_blank" rel="noopener">Preview Daily ↗</a>
+    <a class="button secondary" href="{% url 'reports:preview-weekly-digest' %}" target="_blank" rel="noopener">Preview Weekly ↗</a>
     <form method="post" style="margin:0;">
       {% csrf_token %}
-      <button class="button primary" type="submit" name="send_now" onclick="return confirm('Send today\'s summary email now to all active recipients?');">
-        Send Today's Summary Now
+      <button class="button primary" type="submit" name="send_now" onclick="return confirm('Send today\'s daily summary email now to all active recipients?');">
+        Send Daily Now
+      </button>
+    </form>
+    <form method="post" style="margin:0;">
+      {% csrf_token %}
+      <button class="button secondary" type="submit" name="send_weekly_now" onclick="return confirm('Send the 7-day weekly summary email now to all active weekly recipients?');">
+        Send Weekly Now
       </button>
     </form>
   </div>
@@ -58,6 +65,23 @@
       <label for="{{ settings_form.send_time.id_for_label }}">{{ settings_form.send_time.label }}</label>
       {{ settings_form.send_time }}
       {% for error in settings_form.send_time.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+
+      <div style="margin-top:1rem;padding-top:0.85rem;border-top:1px dashed #d7e1dc;">
+        <label style="display:flex;align-items:center;gap:0.5rem;font-weight:700;cursor:pointer;margin-bottom:0.65rem;">
+          {{ settings_form.weekly_enabled }}
+          <span>{{ settings_form.weekly_enabled.label }}</span>
+        </label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.65rem;">
+          <div>
+            <label for="{{ settings_form.weekly_day.id_for_label }}">{{ settings_form.weekly_day.label }}</label>
+            {{ settings_form.weekly_day }}
+          </div>
+          <div>
+            <label for="{{ settings_form.weekly_send_time.id_for_label }}">{{ settings_form.weekly_send_time.label }}</label>
+            {{ settings_form.weekly_send_time }}
+          </div>
+        </div>
+      </div>
 
       <div style="margin-top:1rem;display:grid;gap:0.5rem;">
         <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
@@ -120,6 +144,9 @@
         </label>
         <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;font-weight:600;">
           {{ recipient_form.receive_dgpr }} <span>{{ recipient_form.receive_dgpr.label }}</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;font-weight:600;">
+          {{ recipient_form.receive_weekly }} <span>{{ recipient_form.receive_weekly.label }}</span>
         </label>
         <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;font-weight:600;margin-top:0.35rem;">
           {{ recipient_form.all_sites }} <span>{{ recipient_form.all_sites.label }}</span>
@@ -219,7 +246,7 @@
         {% for log in logs %}
           <tr>
             <td>{{ log.sent_at|date:'d M Y H:i' }}</td>
-            <td>{{ log.report_date|date:'d M Y' }}</td>
+            <td>{{ log.report_date|date:'d M Y' }} <small class="muted">({{ log.get_report_kind_display }})</small></td>
             <td>{{ log.recipient_email }}</td>
             <td>{{ log.get_trigger_source_display }}</td>
             <td>

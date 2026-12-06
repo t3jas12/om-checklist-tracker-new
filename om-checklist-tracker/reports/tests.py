@@ -19,8 +19,8 @@ from checklist.models import (
 )
 from dgpr.models import DgprDailyRecord, DgprInverter, DgprInverterGeneration
 from reports.models import DailyReportLog, DailyReportRecipient, DailyReportSettings
-from reports.services.digest import build_daily_digest
-from reports.services.mailer import dispatch_daily_reports
+from reports.services.digest import build_daily_digest, build_weekly_digest
+from reports.services.mailer import dispatch_daily_reports, dispatch_weekly_reports
 
 User = get_user_model()
 IST = ZoneInfo("Asia/Kolkata")
@@ -238,6 +238,9 @@ class DailyMailReportsTests(TestCase):
                 "save_mail_settings": "1",
                 "enabled": "on",
                 "send_time": "18:30",
+                "weekly_enabled": "on",
+                "weekly_day": "0",
+                "weekly_send_time": "09:15",
                 "include_checklist": "on",
                 "include_dgpr": "on",
                 "attach_checklist_excel": "on",
@@ -271,3 +274,65 @@ class DailyMailReportsTests(TestCase):
         preview_resp = self.client.get(reverse("reports:preview-digest") + "?date=2026-12-06")
         self.assertEqual(preview_resp.status_code, 200)
         self.assertIn(b"Alpha Solar", preview_resp.content)
+
+        # Weekly preview works
+        weekly_preview = self.client.get(reverse("reports:preview-weekly-digest") + "?date=2026-12-06")
+        self.assertEqual(weekly_preview.status_code, 200)
+        self.assertIn(b"WEEKLY", weekly_preview.content.upper())
+
+    def test_weekly_digest_and_monday_dispatch(self):
+        # target_date is Sunday 2026-12-06; Monday is 2026-12-07
+        weekly_digest = build_weekly_digest(self.target_date, sites=[self.site_a])
+        self.assertEqual(weekly_digest["start_date"], date(2026, 11, 30))
+        self.assertEqual(weekly_digest["end_date"], date(2026, 12, 6))
+        self.assertEqual(weekly_digest["checklist"]["total_days_complete"], 1)
+        self.assertEqual(weekly_digest["checklist"]["total_non_op"], 1)
+        self.assertEqual(weekly_digest["dgpr"]["total_logged_site_days"], 1)
+        self.assertAlmostEqual(weekly_digest["dgpr"]["total_plant_gen_kwh"], 210.0)
+
+        settings_obj = DailyReportSettings.get_solo()
+        settings_obj.enabled = True
+        settings_obj.send_time = time(17, 15)
+        settings_obj.weekly_enabled = True
+        settings_obj.weekly_day = 0  # Monday
+        settings_obj.weekly_send_time = time(9, 0)
+        settings_obj.save()
+
+        DailyReportRecipient.objects.create(
+            email="monday@example.com",
+            all_sites=True,
+            receive_checklist=True,
+            receive_dgpr=True,
+            receive_weekly=True,
+        )
+
+        # Sunday (wrong weekday) -> skipped
+        res_sun = dispatch_weekly_reports(now=datetime(2026, 12, 6, 10, 0, tzinfo=IST))
+        self.assertEqual(res_sun["status"], "wrong_weekday")
+        self.assertEqual(len(mail.outbox), 0)
+
+        # Monday 08:30 (before weekly_send_time) -> skipped
+        res_early = dispatch_weekly_reports(now=datetime(2026, 12, 7, 8, 30, tzinfo=IST))
+        self.assertEqual(res_early["status"], "before_send_time")
+        self.assertEqual(len(mail.outbox), 0)
+
+        # Monday 09:05 -> sends weekly email with weekly Excel attachment
+        res_mon = dispatch_weekly_reports(now=datetime(2026, 12, 7, 9, 5, tzinfo=IST))
+        self.assertEqual(res_mon["sent"], 1)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("[O&M Weekly Summary]", mail.outbox[0].subject)
+        att_names = [a[0] for a in mail.outbox[0].attachments]
+        self.assertIn("Checklist_Weekly_All_Sites_2026-11-30_to_2026-12-06.xlsx", att_names)
+
+        # Second check on Monday -> idempotent
+        res_mon2 = dispatch_weekly_reports(now=datetime(2026, 12, 7, 9, 10, tzinfo=IST))
+        self.assertEqual(res_mon2["sent"], 0)
+        self.assertEqual(res_mon2["skipped"], 1)
+
+        # Daily report on Monday 17:20 still sends independently
+        res_daily = dispatch_daily_reports(
+            target_date=date(2026, 12, 7),
+            now=datetime(2026, 12, 7, 17, 20, tzinfo=IST),
+        )
+        self.assertEqual(res_daily["sent"], 1)
+        self.assertEqual(len(mail.outbox), 2)

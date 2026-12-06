@@ -10,6 +10,9 @@ class DailyReportSettingsForm(forms.ModelForm):
         fields = [
             "enabled",
             "send_time",
+            "weekly_enabled",
+            "weekly_day",
+            "weekly_send_time",
             "include_checklist",
             "include_dgpr",
             "attach_checklist_excel",
@@ -18,10 +21,14 @@ class DailyReportSettingsForm(forms.ModelForm):
         ]
         widgets = {
             "send_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+            "weekly_send_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
         }
         labels = {
             "enabled": "Enable automated daily emails",
             "send_time": "Daily send time (IST · 24-hour format)",
+            "weekly_enabled": "Enable automated weekly 7-day summary",
+            "weekly_day": "Weekly summary day (IST)",
+            "weekly_send_time": "Weekly send time (IST · 24-hour format)",
             "include_checklist": "Include Daily Checklist summary",
             "include_dgpr": "Include Daily DGPR summary",
             "attach_checklist_excel": "Attach Checklist Excel (.xlsx)",
@@ -47,6 +54,7 @@ class DailyReportRecipientForm(forms.ModelForm):
             "sites",
             "receive_checklist",
             "receive_dgpr",
+            "receive_weekly",
             "is_active",
         ]
         labels = {
@@ -55,6 +63,7 @@ class DailyReportRecipientForm(forms.ModelForm):
             "all_sites": "Include all active sites",
             "receive_checklist": "Send Checklist report",
             "receive_dgpr": "Send DGPR report",
+            "receive_weekly": "Include in weekly Monday 7-day summary",
             "is_active": "Active",
         }
 

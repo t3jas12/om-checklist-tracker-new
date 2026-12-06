@@ -22,6 +22,24 @@ class DailyReportSettings(models.Model):
         default=True,
         help_text="Still send the daily summary even if no sites have submitted data yet.",
     )
+    weekly_enabled = models.BooleanField(default=False)
+    weekly_day = models.PositiveSmallIntegerField(
+        default=0,
+        choices=[
+            (0, "Monday"),
+            (1, "Tuesday"),
+            (2, "Wednesday"),
+            (3, "Thursday"),
+            (4, "Friday"),
+            (5, "Saturday"),
+            (6, "Sunday"),
+        ],
+        help_text="Day of the week (IST) when the weekly 7-day summary is sent.",
+    )
+    weekly_send_time = models.TimeField(
+        default=time(9, 0),
+        help_text="Time of day in IST when the weekly summary is dispatched.",
+    )
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -58,6 +76,7 @@ class DailyReportRecipient(models.Model):
     sites = models.ManyToManyField(Site, blank=True, related_name="report_recipients")
     receive_checklist = models.BooleanField(default=True)
     receive_dgpr = models.BooleanField(default=True)
+    receive_weekly = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -74,7 +93,10 @@ class DailyReportRecipient(models.Model):
             parts.append("Checklist")
         if self.receive_dgpr:
             parts.append("DGPR")
-        return " + ".join(parts) or "None"
+        label = " + ".join(parts) or "None"
+        if self.receive_weekly:
+            label = f"{label} (Daily & Weekly)"
+        return label
 
     def scope_display(self):
         if self.all_sites:
@@ -100,7 +122,16 @@ class DailyReportLog(models.Model):
         FAILED = "failed", "Failed"
         SKIPPED = "skipped", "Skipped"
 
+    class ReportKind(models.TextChoices):
+        DAILY = "daily", "Daily"
+        WEEKLY = "weekly", "Weekly"
+
     report_date = models.DateField(db_index=True)
+    report_kind = models.CharField(
+        max_length=12,
+        choices=ReportKind.choices,
+        default=ReportKind.DAILY,
+    )
     recipient_email = models.EmailField()
     trigger_source = models.CharField(
         max_length=20,

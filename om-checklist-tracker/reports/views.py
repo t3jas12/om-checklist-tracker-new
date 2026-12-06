@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.conf import settings as django_settings
 from django.contrib import messages
@@ -11,8 +11,14 @@ from django.views.decorators.http import require_POST
 from checklist.models import Site
 from reports.forms import DailyReportRecipientForm, DailyReportSettingsForm, TestMailForm
 from reports.models import DailyReportLog, DailyReportRecipient, DailyReportSettings
-from reports.services.digest import build_daily_digest
-from reports.services.mailer import dispatch_daily_reports, render_digest_email, send_digest_to_recipient
+from reports.services.digest import build_daily_digest, build_weekly_digest
+from reports.services.mailer import (
+    dispatch_daily_reports,
+    dispatch_weekly_reports,
+    render_digest_email,
+    render_weekly_email,
+    send_digest_to_recipient,
+)
 
 
 def is_admin(user):
@@ -92,6 +98,27 @@ def mail_settings(request):
                 )
             return redirect("reports:mail-settings")
 
+        elif "send_weekly_now" in request.POST:
+            end_date = timezone.localdate() - timedelta(days=1)
+            result = dispatch_weekly_reports(
+                end_date=end_date,
+                trigger_source=DailyReportLog.TriggerSource.MANUAL,
+                force=True,
+            )
+            if result["status"] == "no_recipients":
+                messages.warning(request, "No active recipients configured for weekly reports.")
+            elif result["failed"] > 0:
+                messages.warning(
+                    request,
+                    f"Weekly manual send finished: {result['sent']} sent, {result['failed']} failed, {result['skipped']} skipped.",
+                )
+            else:
+                messages.success(
+                    request,
+                    f"Weekly manual send finished (ending {end_date:%d %b %Y}): {result['sent']} sent, {result['skipped']} skipped.",
+                )
+            return redirect("reports:mail-settings")
+
     recipients = list(DailyReportRecipient.objects.prefetch_related("sites").order_by("email"))
     logs = list(DailyReportLog.objects.all()[:30])
     smtp_configured = bool(getattr(django_settings, "EMAIL_HOST", ""))
@@ -156,6 +183,34 @@ def preview_digest(request):
         include_dgpr=settings_obj.include_dgpr,
     )
     _, _, html_body, _ = render_digest_email(
+        digest,
+        recipient_name="Admin Preview",
+        scope_label="All active sites",
+        attach_checklist_excel=settings_obj.attach_checklist_excel,
+        attach_dgpr_excel=settings_obj.attach_dgpr_excel,
+    )
+    return HttpResponse(html_body)
+
+
+@login_required
+@user_passes_test(is_admin)
+def preview_weekly_digest(request):
+    settings_obj = DailyReportSettings.get_solo()
+    raw_date = (request.GET.get("date") or "").strip()
+    if raw_date:
+        try:
+            end_date = datetime.strptime(raw_date, "%Y-%m-%d").date()
+        except ValueError:
+            end_date = timezone.localdate() - timedelta(days=1)
+    else:
+        end_date = timezone.localdate() - timedelta(days=1)
+
+    digest = build_weekly_digest(
+        end_date,
+        include_checklist=settings_obj.include_checklist,
+        include_dgpr=settings_obj.include_dgpr,
+    )
+    _, _, html_body, _ = render_weekly_email(
         digest,
         recipient_name="Admin Preview",
         scope_label="All active sites",

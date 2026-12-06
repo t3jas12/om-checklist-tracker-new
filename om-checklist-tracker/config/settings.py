@@ -66,6 +66,16 @@ SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+_raw_csrf_origins = os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").strip()
+if _raw_csrf_origins:
+    CSRF_TRUSTED_ORIGINS = [o.strip() for o in _raw_csrf_origins.split(",") if o.strip()]
+else:
+    CSRF_TRUSTED_ORIGINS = [
+        f"https://{h}"
+        for h in ALLOWED_HOSTS
+        if h not in {"localhost", "127.0.0.1", "testserver"}
+    ]
 
 # Email / SMTP configuration (works with AWS SES SMTP, Gmail, Zoho, etc.)
 EMAIL_HOST = os.environ.get("EMAIL_HOST", "").strip()
