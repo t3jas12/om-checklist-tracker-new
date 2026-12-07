@@ -537,7 +537,6 @@ class DgprSystemTests(TestCase):
         self.assertEqual(DgprInverterGeneration.objects.filter(daily_record__site=site).count(), 310)
         rec_day1 = DgprDailyRecord.objects.get(site=site, date=date(2026, 10, 1))
         self.assertAlmostEqual(rec_day1.net_billed, 19005.0, places=1)
-<<<<<<< HEAD
 
     def test_cleaning_register_calculations_tab_export_and_import(self):
         from dgpr.services.importer import import_dgpr_generation_sheet
@@ -839,6 +838,3 @@ class DgprSystemTests(TestCase):
             self.assertEqual(op_resp.status_code, 200)
             self.assertContains(op_resp, "3300.0 kWh")
             self.assertNotContains(op_resp, "6600.0 kWh")
-
-=======
->>>>>>> 3afaf09e85c92cb87d1d87f925c7d10c9012828f
