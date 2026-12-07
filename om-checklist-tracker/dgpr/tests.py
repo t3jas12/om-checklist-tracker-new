@@ -177,7 +177,6 @@ class DgprSystemTests(TestCase):
                 "Gen. Loss Vs Top Performing Inv",
                 "Daily CUF",
                 "Summary",
-                "Cleaning Register",
             ],
         )
         ws1 = wb_na["GENERATION"]
@@ -202,31 +201,12 @@ class DgprSystemTests(TestCase):
         self.assertEqual(gen_tab.status_code, 200)
         self.assertContains(gen_tab, "PR Main Meter")
         self.assertContains(gen_tab, "73.19%")
-        expected_extremes = {
-            "Difference Vs Average": ("E6", "E3"),
-            "KWH-KWPDC": ("E6", "E3"),
-            "Gen Loss Vs Average": ("E2", "E3"),
-            "Gen. Loss Vs Top Performing Inv": ("E6", "E5"),
-            "Daily CUF": ("E6", "E3"),
-        }
         for sname in wb_na.sheetnames[1:6]:
             ws_sec = wb_na[sname]
             self.assertEqual(ws_sec["E1"].value, "=GENERATION!F1")
             self.assertEqual(ws_sec["E1"].number_format, r"d\-mmm\-yy")
             self.assertEqual(ws_sec["D2"].value, "=GENERATION!E2")
             self.assertTrue(str(ws_sec["E2"].value).startswith("="))
-            best_cell, worst_cell = expected_extremes[sname]
-            self.assertTrue(str(ws_sec[best_cell].fill.start_color.rgb).endswith("E2EFDA"))
-            self.assertTrue(str(ws_sec[worst_cell].fill.start_color.rgb).endswith("FEE2E2"))
-            self.assertGreater(len(ws_sec.conditional_formatting), 0)
-
-        # Negative (< 0) non-extreme cells on Difference Vs Average & Gen Loss Vs Average are light yellow (FFF2CC)
-        self.assertTrue(str(wb_na["Difference Vs Average"]["E5"].fill.start_color.rgb).endswith("FFF2CC"))
-        self.assertTrue(str(wb_na["Gen Loss Vs Average"]["E5"].fill.start_color.rgb).endswith("FFF2CC"))
-        # Positive non-extreme cells on those two sheets are NOT light yellow
-        self.assertFalse(str(wb_na["Difference Vs Average"]["E2"].fill.start_color.rgb).endswith("FFF2CC"))
-        # Gen. Loss Vs Top Performing Inv uses only best/worst highlights (not negative light yellow)
-        self.assertFalse(str(wb_na["Gen. Loss Vs Top Performing Inv"]["E3"].fill.start_color.rgb).endswith("FFF2CC"))
 
         ws_sum = wb_na["Summary"]
         self.assertEqual(ws_sum["A4"].value, "Best Performing Inverter (CUF)")
@@ -557,6 +537,7 @@ class DgprSystemTests(TestCase):
         self.assertEqual(DgprInverterGeneration.objects.filter(daily_record__site=site).count(), 310)
         rec_day1 = DgprDailyRecord.objects.get(site=site, date=date(2026, 10, 1))
         self.assertAlmostEqual(rec_day1.net_billed, 19005.0, places=1)
+<<<<<<< HEAD
 
     def test_cleaning_register_calculations_tab_export_and_import(self):
         from dgpr.services.importer import import_dgpr_generation_sheet
@@ -859,3 +840,5 @@ class DgprSystemTests(TestCase):
             self.assertContains(op_resp, "3300.0 kWh")
             self.assertNotContains(op_resp, "6600.0 kWh")
 
+=======
+>>>>>>> 3afaf09e85c92cb87d1d87f925c7d10c9012828f

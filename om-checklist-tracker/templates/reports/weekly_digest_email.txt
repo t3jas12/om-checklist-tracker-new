@@ -1,0 +1,28 @@
+O&M TRACKER — WEEKLY OPERATIONS SUMMARY
+Period: {{ digest.start_date|date:'d M Y' }} to {{ digest.end_date|date:'d M Y' }} (IST)
+Scope: {{ scope_label }}
+{% if digest.include_checklist and digest.checklist %}
+============================================================
+1. WEEKLY CHECKLIST COMPLIANCE (7 DAYS)
+============================================================
+Complete Site-Days: {{ digest.checklist.total_days_complete }} / {{ digest.checklist.total_possible_site_days }}
+Total Submissions: {{ digest.checklist.total_submissions }}
+Non-Op / Faults: {{ digest.checklist.total_non_op }}
+Exceeded / Notes: {{ digest.checklist.total_exceeded|add:digest.checklist.total_comments }}
+
+{% for row in digest.checklist.site_rows %}- {{ row.site.name }}: {{ row.days_complete }}/{{ row.total_days }} days complete | {{ row.total_submissions }} submissions | {{ row.non_operational_count }} Non-Op
+{% endfor %}{% endif %}
+{% if digest.include_dgpr and digest.dgpr and digest.dgpr.sites_total > 0 %}
+============================================================
+WEEKLY DGPR PERFORMANCE (7 DAYS)
+============================================================
+Logged Site-Days: {{ digest.dgpr.total_logged_site_days }} / {{ digest.dgpr.total_possible_site_days }}
+7-Day Plant Gen: {{ digest.dgpr.total_plant_gen_kwh|floatformat:1 }} kWh
+7-Day Net Billed: {{ digest.dgpr.total_net_billed_kwh|floatformat:1 }} kWh
+Avg Net PR: {% if digest.dgpr.avg_net_pr_pct != None %}{{ digest.dgpr.avg_net_pr_pct|floatformat:1 }}%{% else %}—{% endif %}
+
+{% for row in digest.dgpr.site_rows %}- {{ row.site.name }}: {{ row.days_logged }}/{{ row.total_days }} days | Gen={{ row.week_plant_gen_kwh|floatformat:1 }} kWh | Net={{ row.week_net_billed_kwh|floatformat:1 }} kWh | PR={% if row.avg_net_pr_pct != None %}{{ row.avg_net_pr_pct|floatformat:1 }}%{% else %}—{% endif %}
+{% endfor %}{% endif %}
+{% if attachments_list %}
+Attached Excel files: {{ attachments_list|join:", " }}
+{% endif %}

@@ -1,0 +1,301 @@
+{% extends 'base.html' %}
+{% block title %}Mail Reports · O&amp;M{% endblock %}
+{% block content %}
+<style>
+  .mail-header-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: flex-end; flex-shrink: 0; }
+  .mail-panel { padding: 27px; max-width: none; }
+  .mail-panel > p { margin: 5px 0 20px; color: var(--muted); font-size: 12px; }
+  .mail-field { margin-bottom: 14px; }
+  .mail-field label.mail-label { display: block; font-weight: 700; color: #53645d; font-size: 11px; margin-bottom: 6px; }
+  .mail-panel input[type="text"],
+  .mail-panel input[type="email"],
+  .mail-panel input[type="time"],
+  .mail-panel input[type="date"],
+  .mail-panel select {
+    width: 100%;
+    border: 1px solid #dfe7e2;
+    background: #fff;
+    border-radius: 7px;
+    padding: 9px 11px;
+    color: #324942;
+    font-size: 12px;
+    outline: none;
+    display: block;
+  }
+  .mail-panel input[type="time"],
+  .mail-panel input[type="date"] { max-width: 210px; }
+  .mail-panel .mail-weekly-grid input[type="time"] { max-width: none; }
+  .mail-panel input:focus,
+  .mail-panel select:focus { border-color: #64a88e; box-shadow: 0 0 0 3px #e9f5ef; }
+  .mail-weekly-box { margin: 14px 0; padding-top: 14px; border-top: 1px dashed #d7e1dc; }
+  .mail-weekly-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+  .mail-check-group { display: grid; gap: 8px; margin: 14px 0; }
+  .mail-check { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); cursor: pointer; font-weight: 500; margin: 0; }
+  .mail-check.strong { font-weight: 700; color: var(--ink); }
+  .mail-check input[type="checkbox"],
+  .mail-sites-box input[type="checkbox"] { width: auto; flex: 0 0 auto; margin: 0; accent-color: var(--green); cursor: pointer; }
+  .mail-sites-box { max-height: 170px; overflow-y: auto; border: 1px solid #dfe7e2; border-radius: 7px; padding: 8px 10px; background: #fbfcfb; display: flex; flex-direction: column; gap: 6px; }
+  .mail-sites-box > div { display: flex; flex-direction: column; gap: 6px; }
+  .mail-sites-box label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); cursor: pointer; font-weight: 500; margin: 0; }
+  @media (max-width: 620px) {
+    .mail-header-actions { justify-content: flex-start; }
+    .mail-weekly-grid { grid-template-columns: 1fr; }
+  }
+</style>
+
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">ADMINISTRATION</div>
+    <h1>Automated Daily Mail Reports</h1>
+    <p>Configure when Checklist and DGPR summaries are emailed, attach Excel workbooks, and choose which reports each recipient receives.</p>
+  </div>
+  <div class="mail-header-actions">
+    <a class="button secondary" href="{% url 'reports:preview-digest' %}" target="_blank" rel="noopener">Preview Daily ↗</a>
+    <a class="button secondary" href="{% url 'reports:preview-weekly-digest' %}" target="_blank" rel="noopener">Preview Weekly ↗</a>
+    <form method="post" style="margin:0;">
+      {% csrf_token %}
+      <button class="button primary" type="submit" name="send_now" onclick="return confirm('Send the daily summary email for today to all active recipients?');">
+        Send Daily Now
+      </button>
+    </form>
+    <form method="post" style="margin:0;">
+      {% csrf_token %}
+      <button class="button secondary" type="submit" name="send_weekly_now" onclick="return confirm('Send the 7-day weekly summary email now to all active weekly recipients?');">
+        Send Weekly Now
+      </button>
+    </form>
+  </div>
+</div>
+
+<div class="admin-tabs">
+  <a class="admin-tab" href="{% url 'manage-users' %}">Users</a>
+  <a class="admin-tab" href="{% url 'manage-sites' %}">Sites</a>
+  <a class="admin-tab" href="{% url 'manage-checklists' %}">Checklists</a>
+  <a class="admin-tab" href="{% url 'manage-permissions' %}">Permissions</a>
+  <a class="admin-tab" href="{% url 'admin-settings' %}">Settings</a>
+  <a class="admin-tab active" href="{% url 'reports:mail-settings' %}">Mail Reports</a>
+</div>
+
+{% if not smtp_configured %}
+  <div class="panel" style="background:#fffbeb;border-color:#f6e0b5;margin-bottom:1.25rem;padding:0.9rem 1.2rem;">
+    <strong style="color:#92580c;">SMTP not configured yet:</strong>
+    <span style="color:#785015;font-size:0.9rem;">
+      Using <code>{{ email_backend }}</code> (emails are printed to server console, not delivered over the internet).
+      Set <code>EMAIL_HOST</code>, <code>EMAIL_PORT</code>, <code>EMAIL_HOST_USER</code>, <code>EMAIL_HOST_PASSWORD</code>, and <code>DEFAULT_FROM_EMAIL</code> in <code>.env</code> (AWS SES SMTP recommended).
+    </span>
+  </div>
+{% endif %}
+
+<div class="split-layout">
+  <!-- Schedule & Content Settings -->
+  <section class="panel mail-panel">
+    <h2>Schedule &amp; Report Content</h2>
+    <p>Configure daily and weekly send times (IST) and whether Checklist/DGPR Excel files are attached.</p>
+    <form method="post">
+      {% csrf_token %}
+      {% if settings_form.non_field_errors %}
+        <div class="field-error" style="margin-bottom:10px;">{{ settings_form.non_field_errors }}</div>
+      {% endif %}
+
+      <div class="mail-field">
+        <label class="mail-check strong">
+          {{ settings_form.enabled }}
+          <span>{{ settings_form.enabled.label }}</span>
+        </label>
+      </div>
+
+      <div class="mail-field">
+        <label class="mail-label" for="{{ settings_form.send_time.id_for_label }}">{{ settings_form.send_time.label }}</label>
+        {{ settings_form.send_time }}
+        {% for error in settings_form.send_time.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+      </div>
+
+      <div class="mail-weekly-box">
+        <label class="mail-check strong">
+          {{ settings_form.weekly_enabled }}
+          <span>{{ settings_form.weekly_enabled.label }}</span>
+        </label>
+        <div class="mail-weekly-grid">
+          <div class="mail-field" style="margin-bottom:0;">
+            <label class="mail-label" for="{{ settings_form.weekly_day.id_for_label }}">{{ settings_form.weekly_day.label }}</label>
+            {{ settings_form.weekly_day }}
+          </div>
+          <div class="mail-field" style="margin-bottom:0;">
+            <label class="mail-label" for="{{ settings_form.weekly_send_time.id_for_label }}">{{ settings_form.weekly_send_time.label }}</label>
+            {{ settings_form.weekly_send_time }}
+          </div>
+        </div>
+      </div>
+
+      <div class="mail-check-group">
+        <label class="mail-check">{{ settings_form.include_checklist }} <span>{{ settings_form.include_checklist.label }}</span></label>
+        <label class="mail-check">{{ settings_form.include_dgpr }} <span>{{ settings_form.include_dgpr.label }}</span></label>
+        <label class="mail-check">{{ settings_form.attach_checklist_excel }} <span>{{ settings_form.attach_checklist_excel.label }}</span></label>
+        <label class="mail-check">{{ settings_form.attach_dgpr_excel }} <span>{{ settings_form.attach_dgpr_excel.label }}</span></label>
+        <label class="mail-check">{{ settings_form.send_when_no_submissions }} <span>{{ settings_form.send_when_no_submissions.label }}</span></label>
+      </div>
+
+      <button class="button primary" type="submit" name="save_mail_settings">Save Mail Settings</button>
+    </form>
+
+    <hr style="margin:1.5rem 0;border:none;border-top:1px solid #e2eae6;">
+
+    <h3 style="margin:0 0 10px 0;font-size:14px;">Send Test Email</h3>
+    <form method="post">
+      {% csrf_token %}
+      <div class="mail-field">
+        <label class="mail-label" for="{{ test_form.test_email.id_for_label }}">{{ test_form.test_email.label }}</label>
+        {{ test_form.test_email }}
+        {% for error in test_form.test_email.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+      </div>
+
+      <div class="mail-field">
+        <label class="mail-label" for="{{ test_form.target_date.id_for_label }}">{{ test_form.target_date.label }}</label>
+        {{ test_form.target_date }}
+        {% for error in test_form.target_date.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+      </div>
+
+      <button class="button secondary" type="submit" name="send_test_mail">Send Test Mail</button>
+    </form>
+  </section>
+
+  <!-- Add Recipient Form -->
+  <section class="panel mail-panel">
+    <h2>Add Recipient</h2>
+    <p>Route specific sites and report types (Checklist, DGPR, or both) to each email address.</p>
+    <form method="post">
+      {% csrf_token %}
+      {% if recipient_form.non_field_errors %}
+        <div class="field-error" style="margin-bottom:10px;">{{ recipient_form.non_field_errors }}</div>
+      {% endif %}
+
+      <div class="mail-field">
+        <label class="mail-label" for="{{ recipient_form.name.id_for_label }}">{{ recipient_form.name.label }}</label>
+        {{ recipient_form.name }}
+      </div>
+
+      <div class="mail-field">
+        <label class="mail-label" for="{{ recipient_form.email.id_for_label }}">{{ recipient_form.email.label }}</label>
+        {{ recipient_form.email }}
+        {% for error in recipient_form.email.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+      </div>
+
+      <div class="mail-check-group">
+        <label class="mail-check strong">{{ recipient_form.receive_checklist }} <span>{{ recipient_form.receive_checklist.label }}</span></label>
+        <label class="mail-check strong">{{ recipient_form.receive_dgpr }} <span>{{ recipient_form.receive_dgpr.label }}</span></label>
+        <label class="mail-check strong">{{ recipient_form.receive_weekly }} <span>{{ recipient_form.receive_weekly.label }}</span></label>
+        <label class="mail-check strong" style="margin-top:4px;">{{ recipient_form.all_sites }} <span>{{ recipient_form.all_sites.label }}</span></label>
+      </div>
+
+      <div class="mail-field">
+        <label class="mail-label">{{ recipient_form.sites.label }}</label>
+        <div class="mail-sites-box">
+          {{ recipient_form.sites }}
+        </div>
+        {% for error in recipient_form.sites.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+      </div>
+
+      <div class="mail-field">
+        <label class="mail-check">{{ recipient_form.is_active }} <span>{{ recipient_form.is_active.label }}</span></label>
+      </div>
+
+      <button class="button primary full" type="submit" name="add_recipient">Add Recipient</button>
+    </form>
+  </section>
+</div>
+
+<!-- Configured Recipients Table -->
+<section class="panel" style="margin-top:1.25rem;">
+  <h2>Configured Recipients ({{ recipients|length }})</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Recipient</th>
+          <th>Reports</th>
+          <th>Site Scope</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rec in recipients %}
+          <tr>
+            <td>
+              <strong>{{ rec.email }}</strong>
+              {% if rec.name %}<br><small class="muted">{{ rec.name }}</small>{% endif %}
+            </td>
+            <td>{{ rec.report_types_display }}</td>
+            <td>{{ rec.scope_display }}</td>
+            <td>
+              {% if rec.is_active %}
+                <span class="badge success">Active</span>
+              {% else %}
+                <span class="badge pending">Paused</span>
+              {% endif %}
+            </td>
+            <td>
+              <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+                <form method="post" action="{% url 'reports:toggle-recipient' rec.id %}" style="margin:0;">
+                  {% csrf_token %}
+                  <button class="button secondary" style="padding:0.3rem 0.65rem;font-size:0.8rem;" type="submit">
+                    {% if rec.is_active %}Pause{% else %}Activate{% endif %}
+                  </button>
+                </form>
+                <form method="post" action="{% url 'reports:delete-recipient' rec.id %}" style="margin:0;">
+                  {% csrf_token %}
+                  <button class="button secondary" style="padding:0.3rem 0.65rem;font-size:0.8rem;color:#b91c1c;" type="submit" onclick="return confirm('Remove {{ rec.email }}?');">
+                    Remove
+                  </button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="muted">No recipients configured yet. Add an email address above.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Delivery History Log -->
+<section class="panel" style="margin-top:1.25rem;">
+  <h2>Recent Delivery Log</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Sent At (IST)</th>
+          <th>Report Date</th>
+          <th>Recipient</th>
+          <th>Trigger</th>
+          <th>Status</th>
+          <th>Details / Error</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in logs %}
+          <tr>
+            <td>{{ log.sent_at|date:'d M Y H:i' }}</td>
+            <td>{{ log.report_date|date:'d M Y' }} <small class="muted">({{ log.get_report_kind_display }})</small></td>
+            <td>{{ log.recipient_email }}</td>
+            <td>{{ log.get_trigger_source_display }}</td>
+            <td>
+              <span class="badge {% if log.status == 'sent' %}success{% elif log.status == 'failed' %}fault{% else %}pending{% endif %}">
+                {{ log.get_status_display }}
+              </span>
+            </td>
+            <td style="font-size:0.85rem;">
+              {{ log.details }}
+              {% if log.error_message %}<div style="color:#b91c1c;">{{ log.error_message }}</div>{% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="muted">No emails sent yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

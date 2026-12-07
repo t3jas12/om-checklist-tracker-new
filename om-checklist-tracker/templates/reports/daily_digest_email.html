@@ -1,0 +1,219 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>O&amp;M Daily Summary · {{ digest.target_date|date:'d M Y' }}</title>
+</head>
+<body style="margin:0;padding:0;background:#f3f6f4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#1b2e27;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f3f6f4;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:720px;background:#ffffff;border:1px solid #d7e1dc;border-radius:10px;overflow:hidden;">
+          <!-- Header -->
+          <tr>
+            <td style="background:#123b32;padding:20px 24px;color:#ffffff;">
+              <div style="font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#9cd3bc;font-weight:700;">O&amp;M TRACKER · DAILY REPORT</div>
+              <h1 style="margin:6px 0 4px 0;font-size:20px;font-weight:700;color:#ffffff;">Daily Operations Summary — {{ digest.target_date|date:'l, d M Y' }}</h1>
+              <div style="font-size:13px;color:#d6ebe2;">
+                {% if recipient_name %}Prepared for {{ recipient_name }} · {% endif %}
+                Scope: {{ scope_label }} · Timezone: IST (Asia/Kolkata)
+              </div>
+            </td>
+          </tr>
+
+          <!-- Body -->
+          <tr>
+            <td style="padding:20px 24px;">
+              {% if digest.include_checklist and digest.checklist %}
+                <h2 style="margin:0 0 10px 0;font-size:16px;color:#123b32;border-bottom:2px solid #e6eeea;padding-bottom:6px;">
+                  1. Daily Checklist Summary
+                </h2>
+
+                <!-- Checklist KPIs -->
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:14px;">
+                  <tr>
+                    <td width="25%" style="padding:4px;">
+                      <div style="background:#f7faf8;border:1px solid #dce6e1;border-radius:8px;padding:10px 12px;">
+                        <div style="font-size:11px;color:#5a7068;font-weight:600;">Sites Complete</div>
+                        <div style="font-size:18px;font-weight:700;color:#123b32;margin-top:2px;">{{ digest.checklist.sites_complete }} / {{ digest.checklist.sites_total }}</div>
+                      </div>
+                    </td>
+                    <td width="25%" style="padding:4px;">
+                      <div style="background:#f7faf8;border:1px solid #dce6e1;border-radius:8px;padding:10px 12px;">
+                        <div style="font-size:11px;color:#5a7068;font-weight:600;">Submissions</div>
+                        <div style="font-size:18px;font-weight:700;color:#123b32;margin-top:2px;">{{ digest.checklist.total_submissions }}</div>
+                      </div>
+                    </td>
+                    <td width="25%" style="padding:4px;">
+                      <div style="background:{% if digest.checklist.total_non_op > 0 %}#fef2f2;border:1px solid #fecaca{% else %}#f7faf8;border:1px solid #dce6e1{% endif %};border-radius:8px;padding:10px 12px;">
+                        <div style="font-size:11px;color:#5a7068;font-weight:600;">Non-Op / Faults</div>
+                        <div style="font-size:18px;font-weight:700;color:{% if digest.checklist.total_non_op > 0 %}#b91c1c{% else %}#15803d{% endif %};margin-top:2px;">{{ digest.checklist.total_non_op }}</div>
+                      </div>
+                    </td>
+                    <td width="25%" style="padding:4px;">
+                      <div style="background:{% if digest.checklist.total_exceeded > 0 or digest.checklist.total_comments > 0 %}#fffbeb;border:1px solid #fde68a{% else %}#f7faf8;border:1px solid #dce6e1{% endif %};border-radius:8px;padding:10px 12px;">
+                        <div style="font-size:11px;color:#5a7068;font-weight:600;">Alerts / Notes</div>
+                        <div style="font-size:18px;font-weight:700;color:#92400e;margin-top:2px;">{{ digest.checklist.total_exceeded|add:digest.checklist.total_comments }}</div>
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+
+                <!-- Checklist Site Table -->
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="8" style="border-collapse:collapse;font-size:13px;margin-bottom:16px;">
+                  <thead>
+                    <tr style="background:#edf3f0;color:#123b32;text-align:left;">
+                      <th style="border:1px solid #d7e1dc;">Site</th>
+                      <th style="border:1px solid #d7e1dc;">Status</th>
+                      <th style="border:1px solid #d7e1dc;">Completed</th>
+                      <th style="border:1px solid #d7e1dc;">Faults / Alerts</th>
+                      <th style="border:1px solid #d7e1dc;">Pending Checklists</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for row in digest.checklist.site_rows %}
+                      <tr>
+                        <td style="border:1px solid #e2eae6;font-weight:600;">{{ row.site.name }}</td>
+                        <td style="border:1px solid #e2eae6;">
+                          <span style="display:inline-block;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;{% if row.status == 'Complete' %}background:#e8f5ef;color:#15803d;{% elif row.status == 'Partial' %}background:#fef3c7;color:#92400e;{% else %}background:#fee2e2;color:#b91c1c;{% endif %}">
+                            {{ row.status }}
+                          </span>
+                        </td>
+                        <td style="border:1px solid #e2eae6;">{{ row.completed_count }} / {{ row.total_required }}</td>
+                        <td style="border:1px solid #e2eae6;">
+                          {% if row.non_operational_count > 0 %}
+                            <span style="color:#b91c1c;font-weight:700;">{{ row.non_operational_count }} Non-Op</span>
+                          {% else %}
+                            <span style="color:#15803d;">0 Non-Op</span>
+                          {% endif %}
+                          {% if row.exceeded_count > 0 %} · <span style="color:#b45309;">{{ row.exceeded_count }} Exceeded</span>{% endif %}
+                          {% if row.comments_count > 0 %} · <span style="color:#475569;">{{ row.comments_count }} Note{{ row.comments_count|pluralize }}</span>{% endif %}
+                        </td>
+                        <td style="border:1px solid #e2eae6;color:#536b63;font-size:12px;">
+                          {% if row.pending_names %}
+                            {{ row.pending_names|join:", " }}
+                          {% else %}
+                            —
+                          {% endif %}
+                        </td>
+                      </tr>
+                    {% empty %}
+                      <tr><td colspan="5" style="border:1px solid #e2eae6;text-align:center;color:#64748b;">No active sites in scope.</td></tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+
+                <!-- Faults & Remarks Details -->
+                {% for row in digest.checklist.site_rows %}
+                  {% if row.review_checklists %}
+                    <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 14px;margin-bottom:12px;">
+                      <div style="font-size:13px;font-weight:700;color:#92400e;margin-bottom:6px;">{{ row.site.name }} — Observations &amp; Faults</div>
+                      {% for rc in row.review_checklists %}
+                        <div style="font-size:12px;font-weight:600;color:#1e293b;margin-top:4px;">{{ rc.template_name }}</div>
+                        <ul style="margin:4px 0 6px 18px;padding:0;font-size:12px;color:#334155;">
+                          {% for entry in rc.entries %}
+                            <li>
+                              <strong>{{ entry.label }}</strong> ({{ entry.issue_type }}): {{ entry.value }}
+                              {% if entry.exceed_reason %} — <em>{{ entry.exceed_reason }}</em>{% endif %}
+                              {% if entry.comment %} — "{{ entry.comment }}"{% endif %}
+                            </li>
+                          {% endfor %}
+                        </ul>
+                      {% endfor %}
+                    </div>
+                  {% endif %}
+                {% endfor %}
+              {% endif %}
+
+              {% if digest.include_dgpr and digest.dgpr and digest.dgpr.sites_total > 0 %}
+                <h2 style="margin:18px 0 10px 0;font-size:16px;color:#123b32;border-bottom:2px solid #e6eeea;padding-bottom:6px;">
+                  {% if digest.include_checklist and digest.checklist %}2. {% else %}1. {% endif %}Daily DGPR Summary
+                </h2>
+
+                <!-- DGPR KPIs -->
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:14px;">
+                  <tr>
+                    <td width="25%" style="padding:4px;">
+                      <div style="background:#f7faf8;border:1px solid #dce6e1;border-radius:8px;padding:10px 12px;">
+                        <div style="font-size:11px;color:#5a7068;font-weight:600;">DGPR Filed</div>
+                        <div style="font-size:18px;font-weight:700;color:#123b32;margin-top:2px;">{{ digest.dgpr.sites_logged }} / {{ digest.dgpr.sites_total }}</div>
+                      </div>
+                    </td>
+                    <td width="25%" style="padding:4px;">
+                      <div style="background:#fffaf0;border:1px solid #f6dfb5;border-radius:8px;padding:10px 12px;">
+                        <div style="font-size:11px;color:#7c5a1f;font-weight:600;">Plant Gen</div>
+                        <div style="font-size:18px;font-weight:700;color:#7c5a1f;margin-top:2px;">{{ digest.dgpr.total_plant_gen_kwh|floatformat:1 }} kWh</div>
+                      </div>
+                    </td>
+                    <td width="25%" style="padding:4px;">
+                      <div style="background:#f7faf8;border:1px solid #dce6e1;border-radius:8px;padding:10px 12px;">
+                        <div style="font-size:11px;color:#5a7068;font-weight:600;">Net Billed</div>
+                        <div style="font-size:18px;font-weight:700;color:#123b32;margin-top:2px;">{{ digest.dgpr.total_net_billed_kwh|floatformat:1 }} kWh</div>
+                      </div>
+                    </td>
+                    <td width="25%" style="padding:4px;">
+                      <div style="background:#f7faf8;border:1px solid #dce6e1;border-radius:8px;padding:10px 12px;">
+                        <div style="font-size:11px;color:#5a7068;font-weight:600;">Avg Net PR</div>
+                        <div style="font-size:18px;font-weight:700;color:#123b32;margin-top:2px;">{% if digest.dgpr.avg_net_pr_pct != None %}{{ digest.dgpr.avg_net_pr_pct|floatformat:1 }}%{% else %}—{% endif %}</div>
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+
+                <!-- DGPR Site Table -->
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="8" style="border-collapse:collapse;font-size:12px;margin-bottom:12px;">
+                  <thead>
+                    <tr style="background:#edf3f0;color:#123b32;text-align:left;">
+                      <th style="border:1px solid #d7e1dc;">Site</th>
+                      <th style="border:1px solid #d7e1dc;">Status</th>
+                      <th style="border:1px solid #d7e1dc;">Irr (kWh/m²)</th>
+                      <th style="border:1px solid #d7e1dc;">Plant Gen (kWh)</th>
+                      <th style="border:1px solid #d7e1dc;">Net Billed (kWh)</th>
+                      <th style="border:1px solid #d7e1dc;">Net PR</th>
+                      <th style="border:1px solid #d7e1dc;">Cleaned</th>
+                      <th style="border:1px solid #d7e1dc;">MTD Gen (kWh)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for row in digest.dgpr.site_rows %}
+                      <tr>
+                        <td style="border:1px solid #e2eae6;font-weight:600;">{{ row.site.name }}</td>
+                        <td style="border:1px solid #e2eae6;">
+                          {% if row.is_logged %}
+                            <span style="display:inline-block;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;background:#e8f5ef;color:#15803d;">Logged</span>
+                          {% else %}
+                            <span style="display:inline-block;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;background:#fee2e2;color:#b91c1c;">Pending</span>
+                          {% endif %}
+                        </td>
+                        <td style="border:1px solid #e2eae6;">{% if row.irradiation != None %}{{ row.irradiation|floatformat:2 }}{% else %}—{% endif %}</td>
+                        <td style="border:1px solid #e2eae6;">{% if row.plant_gen_kwh != None %}{{ row.plant_gen_kwh|floatformat:1 }}{% else %}—{% endif %}</td>
+                        <td style="border:1px solid #e2eae6;">{% if row.net_billed_kwh != None %}{{ row.net_billed_kwh|floatformat:1 }}{% else %}—{% endif %}</td>
+                        <td style="border:1px solid #e2eae6;">{% if row.net_pr_pct != None %}{{ row.net_pr_pct|floatformat:1 }}%{% else %}—{% endif %}</td>
+                        <td style="border:1px solid #e2eae6;">{% if row.is_logged %}{{ row.cleaned_total }}{% else %}—{% endif %}</td>
+                        <td style="border:1px solid #e2eae6;">{% if row.mtd_plant_gen_kwh != None %}{{ row.mtd_plant_gen_kwh|floatformat:1 }}{% else %}—{% endif %}</td>
+                      </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              {% endif %}
+
+              {% if attachments_list %}
+                <div style="margin-top:14px;padding:10px 14px;background:#f7faf8;border:1px solid #dce6e1;border-radius:8px;font-size:12px;color:#475569;">
+                  <strong>Attached Excel Reports:</strong> {{ attachments_list|join:", " }}
+                </div>
+              {% endif %}
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background:#f7faf8;border-top:1px solid #e2eae6;padding:12px 24px;font-size:11px;color:#64748b;">
+              Automated report from O&amp;M Checklist Tracker · All timestamps in IST (Asia/Kolkata).
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
