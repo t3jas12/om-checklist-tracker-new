@@ -154,4 +154,88 @@
     {% endif %}
   </section>
 </div>
+
+<!-- 3D India Map Sites & MWh Generation Panel -->
+<section class="panel" id="map-settings" style="margin-top: 20px;">
+  <div class="panel-head">
+    <div>
+      <h2>3D India Map Sites</h2>
+      <p>Add solar sites with their India coordinates and generation (MWh). Bar heights on the login map scale automatically with each site's MWh generation.</p>
+    </div>
+    <span class="badge success">{{ map_sites|length }} Site{{ map_sites|length|pluralize }}</span>
+  </div>
+
+  <form method="post" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; align-items: end; margin-bottom: 20px;">
+    {% csrf_token %}
+    {% if editing_map_site %}
+      <input type="hidden" name="map_site_id" value="{{ editing_map_site.id }}">
+    {% endif %}
+    <div>
+      <label for="{{ map_form.name.id_for_label }}" style="display:block; font-weight:700; font-size:11px; color:#53645d; margin-bottom:5px;">{{ map_form.name.label }}</label>
+      {{ map_form.name }}
+    </div>
+    <div>
+      <label for="{{ map_form.state.id_for_label }}" style="display:block; font-weight:700; font-size:11px; color:#53645d; margin-bottom:5px;">{{ map_form.state.label }}</label>
+      {{ map_form.state }}
+    </div>
+    <div>
+      <label for="{{ map_form.latitude.id_for_label }}" style="display:block; font-weight:700; font-size:11px; color:#53645d; margin-bottom:5px;">{{ map_form.latitude.label }}</label>
+      {{ map_form.latitude }}
+    </div>
+    <div>
+      <label for="{{ map_form.longitude.id_for_label }}" style="display:block; font-weight:700; font-size:11px; color:#53645d; margin-bottom:5px;">{{ map_form.longitude.label }}</label>
+      {{ map_form.longitude }}
+    </div>
+    <div>
+      <label for="{{ map_form.generation_mwh.id_for_label }}" style="display:block; font-weight:700; font-size:11px; color:#53645d; margin-bottom:5px;">{{ map_form.generation_mwh.label }}</label>
+      {{ map_form.generation_mwh }}
+    </div>
+    <div style="display:flex; gap:8px;">
+      {% if editing_map_site %}
+        <button class="button primary" type="submit" name="save_map_site" style="flex:1;">Save Changes</button>
+        <a class="button secondary" href="{% url 'admin-settings' %}#map-settings">Cancel</a>
+      {% else %}
+        <button class="button primary" type="submit" name="add_map_site" style="width: 100%;">+ Add Map Site</button>
+      {% endif %}
+    </div>
+  </form>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Site Name</th>
+          <th>State / Region</th>
+          <th>Latitude (°N)</th>
+          <th>Longitude (°E)</th>
+          <th>Generation (MWh)</th>
+          <th style="text-align:right;">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in map_sites %}
+        <tr>
+          <td><strong>{{ s.name }}</strong></td>
+          <td>{{ s.state|default:"—" }}</td>
+          <td>{{ s.latitude|floatformat:4 }}</td>
+          <td>{{ s.longitude|floatformat:4 }}</td>
+          <td><strong>{{ s.generation_mwh|floatformat:1 }} MWh</strong></td>
+          <td style="text-align:right; white-space:nowrap;">
+            <a href="{% url 'admin-settings' %}?edit_map_site={{ s.id }}#map-settings" class="table-action" style="margin-right:12px;">Edit</a>
+            <form method="post" style="display:inline; margin:0;">
+              {% csrf_token %}
+              <input type="hidden" name="map_site_id" value="{{ s.id }}">
+              <button type="submit" name="delete_map_site" class="link-button danger-link" style="font-size:11px;">Remove</button>
+            </form>
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="6" class="empty">No map sites configured yet. Add a site above to display it on the 3D India Map.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endblock %}

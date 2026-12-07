@@ -1,58 +1,82 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block title %}Sign in · O&amp;M Checklist Tracker{% endblock %}
+
+{% block extra_head %}
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="{% static 'vendor/maplibre-gl.css' %}" />
+<link rel="stylesheet" href="{% static 'css/india-site-map.css' %}?v=7" />
+{% endblock %}
+
+{% block main_class %}login-page-main{% endblock %}
+
 {% block content %}
-<section class="login-wrap">
-  <div class="login-aside">
-    <div class="login-brand-bar">
-      <img src="{% static 'company-logo-sunburst.png' %}" alt="Company logo" class="login-company-logo">
-      <div class="eyebrow">SOLAR OPERATIONS</div>
-    </div>
-    <h1>Reliable checks.<br>Every single day.</h1>
-    <p>Precision in monitoring. Consistency in reporting. Confidence in operations.</p>
-    <div class="solar-3d-stage" aria-hidden="true">
-      <div class="solar-sun"></div>
-      <div class="solar-3d-panel">
-        <div class="solar-face solar-front">
-          <div class="solar-cells">
-            <span></span><span></span><span></span><span></span><span></span><span></span>
-            <span></span><span></span><span></span><span></span><span></span><span></span>
-            <span></span><span></span><span></span><span></span><span></span><span></span>
+<div class="login-page-layout">
+  <section class="login-wrap">
+    <div class="login-aside">
+      <div class="login-brand-bar">
+        <img src="{% static 'company-logo-sunburst.png' %}" alt="Company logo" class="login-company-logo">
+        <div class="eyebrow">SOLAR OPERATIONS</div>
+      </div>
+      <h1>Reliable checks.<br>Every single day.</h1>
+      <p>Precision in monitoring. Consistency in reporting. Confidence in operations.</p>
+      <div class="solar-3d-stage" aria-hidden="true">
+        <div class="solar-sun"></div>
+        <div class="solar-3d-panel">
+          <div class="solar-face solar-front">
+            <div class="solar-cells">
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+            </div>
+            <div class="solar-glass"></div>
           </div>
-          <div class="solar-glass"></div>
+          <div class="solar-edge solar-top"></div>
+          <div class="solar-edge solar-bottom"></div>
+          <div class="solar-edge solar-left"></div>
+          <div class="solar-edge solar-right"></div>
         </div>
-        <div class="solar-edge solar-top"></div>
-        <div class="solar-edge solar-bottom"></div>
-        <div class="solar-edge solar-left"></div>
-        <div class="solar-edge solar-right"></div>
+        <div class="solar-mount">
+          <span class="solar-mount-post"></span>
+          <span class="solar-mount-base"></span>
+        </div>
+        <div class="solar-3d-shadow"></div>
       </div>
-      <div class="solar-mount">
-        <span class="solar-mount-post"></span>
-        <span class="solar-mount-base"></span>
-      </div>
-      <div class="solar-3d-shadow"></div>
+      <div class="aside-caption">Observe · Record · Maintain</div>
     </div>
-    <div class="aside-caption">Observe · Record · Maintain</div>
-  </div>
-  <div class="login-panel">
-    <div class="eyebrow">TEAM ACCESS</div>
-    <h2>Welcome back</h2>
-    <p class="muted">Sign in with your operations account.</p>
-    <form method="post">
-      {% csrf_token %}
-      {% if form.errors %}
-        <div class="error-box">Please check your user ID and password and try again.</div>
-      {% endif %}
-      <label for="id_username">User ID</label>
-      {{ form.username }}
-      <label for="id_password">Password</label>
-      {{ form.password }}
-      {% if next %}
-        <input type="hidden" name="next" value="{{ next }}">
-      {% endif %}
-      <button class="button primary full">Sign in <span>→</span></button>
-    </form>
-    <p class="small muted">Need access? Ask your administrator to create an account.</p>
-  </div>
-</section>
+    <div class="login-panel">
+      <div class="eyebrow">TEAM ACCESS</div>
+      <h2>Welcome back</h2>
+      <p class="muted">Sign in with your operations account.</p>
+      <form method="post">
+        {% csrf_token %}
+        {% if form.errors %}
+          <div class="error-box">Please check your user ID and password and try again.</div>
+        {% endif %}
+        <label for="id_username">User ID</label>
+        {{ form.username }}
+        <label for="id_password">Password</label>
+        {{ form.password }}
+        {% if next %}
+          <input type="hidden" name="next" value="{{ next }}">
+        {% endif %}
+        <button class="button primary full">Sign in <span>→</span></button>
+      </form>
+      <p class="small muted">Need access? Ask your administrator to create an account.</p>
+    </div>
+  </section>
+
+  <section class="login-map-panel" aria-label="India Operations Site Map">
+    {% include 'components/india_site_map.html' %}
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{% static 'vendor/maplibre-gl.js' %}"></script>
+<script src="{% static 'vendor/deck.gl.min.js' %}"></script>
+<script src="{% static 'js/sites-config.js' %}?v=8"></script>
+<script src="{% static 'js/india-site-map.js' %}?v=8"></script>
 {% endblock %}

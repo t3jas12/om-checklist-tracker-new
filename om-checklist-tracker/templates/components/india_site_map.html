@@ -1,0 +1,26 @@
+{% load static %}
+<div class="india-site-map" data-india-site-map>
+  <div class="ism-map-canvas" data-ism-canvas></div>
+  <canvas class="ism-solar-canvas" data-ism-solar-canvas aria-hidden="true"></canvas>
+  <div class="ism-hud-overlay"></div>
+
+  <!-- Minimal Map Controls (Zoom / Auto-Rotate / 3D Tilt / Reset) -->
+  <div class="ism-right-column">
+    <div class="ism-control-dock ism-glass">
+      <button type="button" class="ism-ctrl-btn" data-ism-zoom-in title="Zoom In" aria-label="Zoom In">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <button type="button" class="ism-ctrl-btn" data-ism-zoom-out title="Zoom Out" aria-label="Zoom Out">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg>
+      </button>
+      <div class="ism-ctrl-divider"></div>
+      <button type="button" class="ism-ctrl-btn active" data-ism-tilt title="Toggle 3D Tilt" aria-label="Toggle 3D Tilt">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+      </button>
+      <div class="ism-ctrl-divider"></div>
+      <button type="button" class="ism-ctrl-btn" data-ism-reset title="Reset View" aria-label="Reset View">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+      </button>
+    </div>
+  </div>
+</div>

@@ -446,3 +446,21 @@ class MonthlyRewardRecord(models.Model):
 
     def __str__(self):
         return f"{self.site.name} · {self.year}-{self.month:02d} ({'Given' if self.reward_given else 'Pending'})"
+
+
+class MapSite(models.Model):
+    """Site coordinates and MWh generation displayed on the 3D India Operations Map."""
+
+    name = models.CharField(max_length=120, unique=True)
+    state = models.CharField(max_length=120, blank=True)
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    generation_mwh = models.FloatField(default=0.0)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.generation_mwh:.1f} MWh)"

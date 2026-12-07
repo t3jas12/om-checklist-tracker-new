@@ -1,0 +1,559 @@
+/**
+ * IndiaSiteMap — 3D Earth Globe & India Operations Site Map (Fixed Fit-to-India Default)
+ * Powered by deck.gl _GlobeView.
+ */
+(function (global) {
+  'use strict';
+
+  const INDIA_GEOJSON_URL = '/static/data/india-states.geojson';
+  const WORLD_LAND_GEOJSON_URL = '/static/data/world-land.geojson';
+  const MAP_SITES_API_URL = '/api/map-sites/';
+  const STATE_ZOOM_THRESHOLD = 3.6;
+  const SPACE_ZOOM_THRESHOLD = 1.1;
+
+  const INDIA_EXTREMES = [
+    [68.1, 23.5], // West (Gujarat)
+    [97.4, 28.0], // East (Arunachal Pradesh)
+    [77.5, 8.0],  // South (Kanyakumari)
+    [76.5, 35.5], // North (Ladakh)
+  ];
+
+  const CYBER_DARK_THEME = {
+    accent: '#00ffa3',
+    onlineColor: [0, 255, 163],
+    labelColor: [248, 250, 252, 250],
+    labelBg: [8, 13, 24, 225],
+  };
+
+  const FALLBACK_GLOBE_VIEW = {
+    longitude: 82.0,
+    latitude: 21.8,
+    zoom: 3.1,
+    minZoom: -0.35,
+    maxZoom: 13.5,
+  };
+
+  const EARTH_SPHERE_POLYGON = {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[-180, -89.9], [180, -89.9], [180, 89.9], [-180, 89.9], [-180, -89.9]]],
+        },
+      },
+    ],
+  };
+
+  class IndiaSiteMap {
+    constructor(rootEl, config) {
+      this.root = rootEl;
+      const cfg = config || global.INDIA_SITE_MAP_CONFIG || {};
+      this.sites = Array.isArray(cfg.sites) ? cfg.sites : [];
+
+      this.indiaGeoJson = null;
+      this.worldLandGeoJson = null;
+      this.is3D = true;
+      this.animTime = 0;
+      this.rafId = null;
+
+      this._cacheElements();
+      this.viewState = this._getFitIndiaView();
+      this._initDeckGL();
+      this._bindControls();
+      this._observeResize();
+      this._animate();
+    }
+
+    _cacheElements() {
+      this.canvasEl = this.root.querySelector('[data-ism-canvas]');
+      this.solarCanvasEl = this.root.querySelector('[data-ism-solar-canvas]');
+      this.btnZoomIn = this.root.querySelector('[data-ism-zoom-in]');
+      this.btnZoomOut = this.root.querySelector('[data-ism-zoom-out]');
+      this.btnTilt = this.root.querySelector('[data-ism-tilt]');
+      this.btnReset = this.root.querySelector('[data-ism-reset]');
+    }
+
+    _getFitIndiaView() {
+      const rect = this.root.getBoundingClientRect();
+      const width = Math.max(300, Math.round(rect.width || this.root.clientWidth || 560));
+      const height = Math.max(300, Math.round(rect.height || this.root.clientHeight || 600));
+      const pad = 34;
+      const centerLon = 82.75;
+      const centerLat = 21.8;
+
+      const GlobeViewportCtor = global.deck && (global.deck._GlobeViewport || global.deck.GlobeViewport);
+      if (GlobeViewportCtor) {
+        try {
+          let lo = 0.5;
+          let hi = 6.0;
+          for (let i = 0; i < 16; i++) {
+            const mid = (lo + hi) / 2;
+            const vp = new GlobeViewportCtor({
+              width,
+              height,
+              longitude: centerLon,
+              latitude: centerLat,
+              zoom: mid,
+            });
+            const fits = INDIA_EXTREMES.every(([lon, lat]) => {
+              const [x, y] = vp.project([lon, lat]);
+              return x >= pad && x <= width - pad && y >= pad && y <= height - pad;
+            });
+            if (fits) lo = mid;
+            else hi = mid;
+          }
+          return {
+            longitude: centerLon,
+            latitude: centerLat,
+            zoom: Number(lo.toFixed(2)),
+            minZoom: -0.35,
+            maxZoom: 13.5,
+          };
+        } catch (_e) {
+          // Fall back below
+        }
+      }
+      return { ...FALLBACK_GLOBE_VIEW };
+    }
+
+    _syncSpaceClass(zoom) {
+      this.root.classList.toggle('is-globe', zoom <= SPACE_ZOOM_THRESHOLD);
+    }
+
+    async _initDeckGL() {
+      if (!global.deck || !this.canvasEl) return;
+
+      const [geoJson, worldLand, apiSites] = await Promise.all([
+        fetch(INDIA_GEOJSON_URL)
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+        fetch(WORLD_LAND_GEOJSON_URL)
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+        fetch(MAP_SITES_API_URL)
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+      ]);
+
+      this.indiaGeoJson = geoJson;
+      this.worldLandGeoJson = worldLand;
+      if (apiSites && Array.isArray(apiSites.sites) && apiSites.sites.length > 0) {
+        this.sites = apiSites.sites;
+      }
+
+      const GlobeViewCtor = global.deck._GlobeView || global.deck.GlobeView;
+      const views = GlobeViewCtor ? new GlobeViewCtor({ id: 'globe', resolution: 10 }) : undefined;
+
+      this.deckgl = new global.deck.DeckGL({
+        container: this.canvasEl,
+        views,
+        initialViewState: this.viewState,
+        controller: true,
+        onViewStateChange: ({ viewState: next }) => {
+          this.viewState = next;
+          this._syncSpaceClass(next.zoom);
+          this.deckgl.setProps({ viewState: this.viewState, layers: this._buildLayers() });
+        },
+        getTooltip: ({ object }) => {
+          if (!object || !object.name) return null;
+          const mwhText =
+            typeof object.generation_mwh === 'number'
+              ? `${object.generation_mwh.toFixed(1)} MWh`
+              : object.role || 'Operations Site';
+          return {
+            html: `
+              <div style="padding: 8px 10px; font-family: Inter, sans-serif;">
+                <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
+                  <span style="width:7px;height:7px;border-radius:50%;background:${CYBER_DARK_THEME.accent};display:inline-block;"></span>
+                  <strong style="font-size:13px;">${object.name}</strong>
+                </div>
+                <div style="font-size:11.5px;opacity:0.9;">${object.state ? object.state + ' • ' : ''}<b>${mwhText}</b></div>
+                <div style="font-size:10.5px;opacity:0.65;font-family:JetBrains Mono,monospace;margin-top:3px;">
+                  ${object.coordinates[1].toFixed(4)}°N, ${object.coordinates[0].toFixed(4)}°E
+                </div>
+              </div>
+            `,
+            style: {
+              backgroundColor: 'rgba(8,13,24,0.95)',
+              color: '#f8fafc',
+              border: `1px solid ${CYBER_DARK_THEME.accent}`,
+              borderRadius: '10px',
+              boxShadow: '0 10px 28px rgba(0,0,0,0.45)',
+            },
+          };
+        },
+        layers: this._buildLayers(),
+      });
+    }
+
+    _buildLayers() {
+      if (!global.deck) return [];
+      const tpl = CYBER_DARK_THEME;
+      const pulse = this.animTime % 1;
+      const zoom = this.viewState.zoom;
+      const isSpaceView = zoom <= SPACE_ZOOM_THRESHOLD;
+      const showStates = zoom >= STATE_ZOOM_THRESHOLD;
+      const layers = [];
+
+      // 1. Earth sphere floating in pitch-black space
+      layers.push(
+        new global.deck.GeoJsonLayer({
+          id: 'ism-earth-sphere',
+          data: EARTH_SPHERE_POLYGON,
+          filled: true,
+          stroked: false,
+          getFillColor: [4, 9, 20, 255],
+        })
+      );
+
+      // 2. Subtle world continents (visible when zoomed out to globe in space)
+      if (this.worldLandGeoJson) {
+        layers.push(
+          new global.deck.GeoJsonLayer({
+            id: 'ism-world-land',
+            data: this.worldLandGeoJson,
+            filled: true,
+            stroked: true,
+            getFillColor: isSpaceView ? [16, 28, 48, 255] : [8, 12, 20, 255],
+            getLineColor: isSpaceView ? [56, 189, 248, 95] : [255, 255, 255, 25],
+            lineWidthMinPixels: 1,
+            updateTriggers: { getFillColor: [isSpaceView], getLineColor: [isSpaceView] },
+          })
+        );
+      }
+
+      // 3. Complete India crisp white outline + pitch-black landmass + zoom-in state borders
+      if (this.indiaGeoJson) {
+        layers.push(
+          new global.deck.GeoJsonLayer({
+            id: 'ism-india-outer-outline',
+            data: this.indiaGeoJson,
+            filled: false,
+            stroked: true,
+            getLineColor: [255, 255, 255, 245],
+            lineWidthMinPixels: isSpaceView ? 2.5 : 4.5,
+            lineWidthMaxPixels: 6,
+            lineJointRounded: true,
+            lineCapRounded: true,
+            updateTriggers: { lineWidthMinPixels: [isSpaceView] },
+          }),
+          new global.deck.GeoJsonLayer({
+            id: 'ism-india-landmass',
+            data: this.indiaGeoJson,
+            filled: true,
+            stroked: false,
+            getFillColor: [0, 0, 0, 255],
+          }),
+          new global.deck.GeoJsonLayer({
+            id: 'ism-india-state-borders',
+            data: this.indiaGeoJson,
+            visible: showStates,
+            filled: false,
+            stroked: true,
+            getLineColor: [255, 255, 255, 165],
+            lineWidthMinPixels: 1.1,
+            lineWidthMaxPixels: 2,
+            updateTriggers: { visible: [showStates] },
+          })
+        );
+      }
+
+      const maxGen = Math.max(
+        ...this.sites.map((d) => (typeof d.generation_mwh === 'number' ? d.generation_mwh : d.load || 85)),
+        1
+      );
+      const getSiteElevation = (d) => {
+        const val = typeof d.generation_mwh === 'number' ? d.generation_mwh : d.load || 85;
+        return 30000 + (val / maxGen) * 240000;
+      };
+
+      // 4. Subtle pulsing ring at the base of each site pillar
+      layers.push(
+        new global.deck.ScatterplotLayer({
+          id: 'ism-site-pulse',
+          data: this.sites,
+          filled: false,
+          stroked: true,
+          lineWidthMinPixels: 1.5,
+          radiusMinPixels: 6,
+          radiusMaxPixels: 28,
+          getPosition: (d) => d.coordinates,
+          getRadius: 12000 + pulse * 40000,
+          getLineColor: [tpl.onlineColor[0], tpl.onlineColor[1], tpl.onlineColor[2], Math.round((1 - pulse) * 185)],
+          updateTriggers: { getRadius: [pulse], getLineColor: [pulse] },
+        }),
+
+        // 5. 3D Vertical Site Pillars / Bars (height scaled by MWh generation)
+        new global.deck.ColumnLayer({
+          id: 'ism-site-pillars',
+          data: this.sites,
+          diskResolution: 18,
+          radius: 11000,
+          extruded: this.is3D,
+          pickable: true,
+          elevationScale: this.is3D ? 1 : 0,
+          getPosition: (d) => d.coordinates,
+          getElevation: getSiteElevation,
+          getFillColor: [...tpl.onlineColor, 230],
+          onClick: ({ object }) => {
+            if (object) this.focusSite(object);
+          },
+          updateTriggers: {
+            extruded: [this.is3D],
+            elevationScale: [this.is3D],
+            getElevation: [this.sites.length, maxGen],
+          },
+        }),
+
+        // 6. Site Name & MWh Pointers
+        new global.deck.TextLayer({
+          id: 'ism-site-labels',
+          data: this.sites,
+          visible: !isSpaceView,
+          pickable: true,
+          getPosition: (d) => [d.coordinates[0], d.coordinates[1], (this.is3D ? getSiteElevation(d) : 0) + 22000],
+          getText: (d) =>
+            typeof d.generation_mwh === 'number' ? `${d.name} • ${d.generation_mwh.toFixed(1)} MWh` : d.name,
+          getSize: 11.5,
+          getTextAnchor: 'start',
+          getAlignmentBaseline: 'center',
+          getPixelOffset: [12, 0],
+          fontFamily: 'Inter, sans-serif',
+          fontWeight: 600,
+          background: true,
+          backgroundPadding: [6, 3],
+          getBackgroundColor: tpl.labelBg,
+          getColor: tpl.labelColor,
+          onClick: ({ object }) => {
+            if (object) this.focusSite(object);
+          },
+          updateTriggers: {
+            visible: [isSpaceView],
+            getPosition: [this.sites.length, maxGen, this.is3D],
+            getText: [this.sites.length],
+          },
+        })
+      );
+
+      return layers;
+    }
+
+    focusSite(site) {
+      this.viewState = {
+        ...this.viewState,
+        longitude: site.coordinates[0],
+        latitude: site.coordinates[1],
+        zoom: 9.2,
+        transitionDuration: 1000,
+        transitionInterpolator: global.deck ? new global.deck.FlyToInterpolator() : undefined,
+      };
+      this._syncSpaceClass(this.viewState.zoom);
+      if (this.deckgl) {
+        this.deckgl.setProps({ viewState: this.viewState, layers: this._buildLayers() });
+      }
+    }
+
+    _bindControls() {
+      if (this.btnZoomIn) {
+        this.btnZoomIn.addEventListener('click', () => {
+          const nextZoom = Math.min(this.viewState.maxZoom, this.viewState.zoom + 1.0);
+          this.viewState = {
+            ...this.viewState,
+            zoom: nextZoom,
+            transitionDuration: 300,
+          };
+          this._syncSpaceClass(nextZoom);
+          if (this.deckgl) this.deckgl.setProps({ viewState: this.viewState, layers: this._buildLayers() });
+        });
+      }
+
+      if (this.btnZoomOut) {
+        this.btnZoomOut.addEventListener('click', () => {
+          const nextZoom = Math.max(this.viewState.minZoom, this.viewState.zoom - 1.0);
+          this.viewState = {
+            ...this.viewState,
+            zoom: nextZoom,
+            transitionDuration: 300,
+          };
+          this._syncSpaceClass(nextZoom);
+          if (this.deckgl) this.deckgl.setProps({ viewState: this.viewState, layers: this._buildLayers() });
+        });
+      }
+
+      if (this.btnTilt) {
+        this.btnTilt.addEventListener('click', () => {
+          this.is3D = !this.is3D;
+          this.btnTilt.classList.toggle('active', this.is3D);
+          if (this.deckgl) this.deckgl.setProps({ layers: this._buildLayers() });
+        });
+      }
+
+      if (this.btnReset) {
+        this.btnReset.addEventListener('click', () => {
+          this.is3D = true;
+          if (this.btnTilt) this.btnTilt.classList.add('active');
+
+          const fit = this._getFitIndiaView();
+          this.viewState = {
+            ...fit,
+            transitionDuration: 900,
+            transitionInterpolator: global.deck ? new global.deck.FlyToInterpolator() : undefined,
+          };
+          this._syncSpaceClass(fit.zoom);
+          if (this.deckgl) {
+            this.deckgl.setProps({ viewState: this.viewState, layers: this._buildLayers() });
+          }
+        });
+      }
+    }
+
+    _observeResize() {
+      if (!global.ResizeObserver || !this.canvasEl) return;
+      this.resizeObserver = new global.ResizeObserver(() => {
+        if (this.deckgl && this.deckgl.redraw) {
+          this.deckgl.redraw(true);
+        }
+      });
+      this.resizeObserver.observe(this.root);
+    }
+
+    _getIstSolarState() {
+      const now = new Date();
+      let hours = 12;
+      let minutes = 0;
+      try {
+        const parts = new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Kolkata',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }).formatToParts(now);
+        const hPart = parts.find((p) => p.type === 'hour');
+        const mPart = parts.find((p) => p.type === 'minute');
+        hours = hPart ? parseInt(hPart.value, 10) : 12;
+        minutes = mPart ? parseInt(mPart.value, 10) : 0;
+      } catch (_e) {
+        const utcMin = now.getUTCHours() * 60 + now.getUTCMinutes() + 330;
+        hours = Math.floor((utcMin % 1440) / 60);
+        minutes = utcMin % 60;
+      }
+      const istHourFloat = hours + minutes / 60;
+      // Daylight curve peaking at 12:30 IST (0.35 floor at night so twilight rays remain visible)
+      const dayAngle = ((istHourFloat - 6.5) / 12) * Math.PI;
+      const rawDaylight = istHourFloat >= 6 && istHourFloat <= 18.5 ? Math.max(0, Math.sin(dayAngle)) : 0;
+      const intensity = 0.35 + 0.65 * rawDaylight;
+      return { istHourFloat, intensity, label: `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')} IST` };
+    }
+
+    _renderSolarSpaceScene() {
+      const canvas = this.solarCanvasEl;
+      if (!canvas) return;
+      const width = Math.max(300, Math.round(this.root.clientWidth || 560));
+      const height = Math.max(300, Math.round(this.root.clientHeight || 600));
+      const dpr = Math.min(global.devicePixelRatio || 1, 2);
+
+      if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
+        canvas.width = width * dpr;
+        canvas.height = height * dpr;
+      }
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      if (this.viewState.zoom > SPACE_ZOOM_THRESHOLD) return;
+
+      const { istHourFloat, intensity } = this._getIstSolarState();
+      const glow = Math.max(0.65, intensity);
+
+      // Position Sun behind the upper limb of the Earth globe according to IST
+      const dayProgress = Math.max(0, Math.min(1, (istHourFloat - 6) / 12));
+      const sunX = istHourFloat >= 6 && istHourFloat <= 18 ? width * (0.66 - dayProgress * 0.32) : width * 0.32;
+      const sunY = istHourFloat >= 6 && istHourFloat <= 18 ? height * (0.24 - Math.sin(dayProgress * Math.PI) * 0.06) : height * 0.22;
+      const sunR = 64;
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      // 1. Wide atmospheric solar corona & lens bloom
+      const outerCorona = ctx.createRadialGradient(sunX, sunY, sunR * 0.5, sunX, sunY, sunR * 4.6);
+      outerCorona.addColorStop(0, `rgba(255, 250, 220, ${0.85 * glow})`);
+      outerCorona.addColorStop(0.18, `rgba(253, 224, 71, ${0.55 * glow})`);
+      outerCorona.addColorStop(0.42, `rgba(249, 115, 22, ${0.26 * glow})`);
+      outerCorona.addColorStop(0.72, `rgba(234, 88, 12, ${0.08 * glow})`);
+      outerCorona.addColorStop(1, 'rgba(234, 88, 12, 0)');
+      ctx.fillStyle = outerCorona;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, sunR * 4.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2. Inner radiant chromosphere ring
+      const innerCorona = ctx.createRadialGradient(sunX, sunY, sunR * 0.85, sunX, sunY, sunR * 1.85);
+      innerCorona.addColorStop(0, `rgba(255, 255, 255, ${0.95 * glow})`);
+      innerCorona.addColorStop(0.35, `rgba(254, 240, 138, ${0.72 * glow})`);
+      innerCorona.addColorStop(0.75, `rgba(251, 146, 60, ${0.25 * glow})`);
+      innerCorona.addColorStop(1, 'rgba(251, 146, 60, 0)');
+      ctx.fillStyle = innerCorona;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, sunR * 1.85, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3. Realistic 3D-shaded photosphere disc (bright white-gold center with warm limb darkening)
+      const sphere = ctx.createRadialGradient(
+        sunX - sunR * 0.18,
+        sunY - sunR * 0.18,
+        sunR * 0.08,
+        sunX,
+        sunY,
+        sunR
+      );
+      sphere.addColorStop(0, '#ffffff');
+      sphere.addColorStop(0.45, '#fef9c3');
+      sphere.addColorStop(0.78, '#fbbf24');
+      sphere.addColorStop(0.95, '#f97316');
+      sphere.addColorStop(1, 'rgba(234, 88, 12, 0.2)');
+      ctx.fillStyle = sphere;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 4. Subtle, faded natural sunlight wash falling gently across space toward Earth
+      const lightWash = ctx.createRadialGradient(sunX, sunY, sunR, width * 0.5, height * 0.52, Math.max(width, height) * 0.72);
+      lightWash.addColorStop(0, `rgba(255, 248, 220, ${0.14 * glow})`);
+      lightWash.addColorStop(0.45, `rgba(253, 224, 130, ${0.055 * glow})`);
+      lightWash.addColorStop(1, 'rgba(253, 224, 130, 0)');
+      ctx.fillStyle = lightWash;
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.restore();
+    }
+
+    _animate() {
+      this.animTime += 0.008;
+      if (this.deckgl) {
+        this.deckgl.setProps({ layers: this._buildLayers() });
+      }
+      this._renderSolarSpaceScene();
+      this.rafId = global.requestAnimationFrame(() => this._animate());
+    }
+
+    destroy() {
+      if (this.rafId) global.cancelAnimationFrame(this.rafId);
+      if (this.resizeObserver) this.resizeObserver.disconnect();
+      if (this.deckgl && this.deckgl.finalize) this.deckgl.finalize();
+    }
+  }
+
+  global.IndiaSiteMap = IndiaSiteMap;
+
+  document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('[data-india-site-map]').forEach((el) => {
+      if (!el.__indiaSiteMapInstance) {
+        el.__indiaSiteMapInstance = new IndiaSiteMap(el, global.INDIA_SITE_MAP_CONFIG);
+      }
+    });
+  });
+})(window);

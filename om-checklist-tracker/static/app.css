@@ -213,3 +213,12 @@ a.shift-cal-cell:hover{transform:translateY(-1px);box-shadow:0 3px 8px rgba(15,3
 @media(max-width:960px){.operator-main-layout{grid-template-columns:1fr}.operator-side-col{position:static;max-width:340px}}
 @media(max-width:920px){.solar-pulse-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.operator-hub-grid{grid-template-columns:1fr}}
 @media(max-width:620px){.solar-pulse-grid{grid-template-columns:1fr}.plant-hero{flex-direction:column;align-items:flex-start}.operator-side-col{max-width:none}}
+
+/* Login Page Layout: Original Login + 3D Solar Module on Left, 600px IndiaSiteMap on Right */
+.login-page-main{max-width:1460px;margin:0 auto;padding:28px 24px 48px;min-height:calc(100vh - 134px);display:flex;align-items:center}
+.login-page-layout{width:100%;display:grid;grid-template-columns:minmax(0,860px) 1fr;gap:24px;align-items:stretch}
+.login-page-layout .login-wrap{margin:0;max-width:none;width:100%;min-height:600px}
+.login-map-panel{position:relative;height:600px;min-height:600px;border-radius:16px;overflow:hidden;border:1px solid var(--line);box-shadow:0 15px 45px rgba(23,60,46,.09);background:#04070f}
+@media(max-width:1180px){.login-page-main{padding:20px 16px 36px;display:block}.login-page-layout{grid-template-columns:1fr;gap:20px}.login-page-layout .login-wrap{min-height:490px}.login-map-panel{height:500px;min-height:500px}}
+#map-settings input{width:100%;border:1px solid #dfe7e2;background:#fff;border-radius:7px;padding:9px 11px;color:#324942;font-size:12px;outline:none}
+#map-settings input:focus{border-color:#64a88e;box-shadow:0 0 0 3px #e9f5ef}

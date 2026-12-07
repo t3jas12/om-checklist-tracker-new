@@ -6,7 +6,7 @@ from django.contrib.auth.forms import UserCreationForm
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import CATEGORY_CHOICES, ChecklistItem, ChecklistTemplate, GlobalSettings, Site, SiteChecklist, SiteEquipment
+from .models import CATEGORY_CHOICES, ChecklistItem, ChecklistTemplate, GlobalSettings, MapSite, Site, SiteChecklist, SiteEquipment
 
 User = get_user_model()
 
@@ -427,3 +427,41 @@ class MissedDatePermissionForm(forms.Form):
         cleaned["end_date"] = end_d
         cleaned["selected_dates"] = [d.isoformat() for d in parsed_selected]
         return cleaned
+
+
+class MapSiteForm(forms.ModelForm):
+    class Meta:
+        model = MapSite
+        fields = ["name", "state", "latitude", "longitude", "generation_mwh"]
+        labels = {
+            "name": "Site Name",
+            "state": "State / Region",
+            "latitude": "Latitude (°N)",
+            "longitude": "Longitude (°E)",
+            "generation_mwh": "Generation (MWh)",
+        }
+        widgets = {
+            "name": forms.TextInput(attrs={"placeholder": "e.g., Bhadla Solar Park"}),
+            "state": forms.TextInput(attrs={"placeholder": "e.g., Rajasthan"}),
+            "latitude": forms.NumberInput(attrs={"step": "0.0001", "min": "5.0", "max": "38.5", "placeholder": "e.g., 27.5396"}),
+            "longitude": forms.NumberInput(attrs={"step": "0.0001", "min": "67.0", "max": "98.5", "placeholder": "e.g., 71.9153"}),
+            "generation_mwh": forms.NumberInput(attrs={"step": "0.1", "min": "0", "placeholder": "e.g., 150.0"}),
+        }
+
+    def clean_latitude(self):
+        lat = self.cleaned_data["latitude"]
+        if not (5.0 <= lat <= 38.5):
+            raise forms.ValidationError("Latitude must be within India (5.0°N to 38.5°N).")
+        return lat
+
+    def clean_longitude(self):
+        lon = self.cleaned_data["longitude"]
+        if not (67.0 <= lon <= 98.5):
+            raise forms.ValidationError("Longitude must be within India (67.0°E to 98.5°E).")
+        return lon
+
+    def clean_generation_mwh(self):
+        mwh = self.cleaned_data["generation_mwh"]
+        if mwh < 0:
+            raise forms.ValidationError("Generation (MWh) cannot be negative.")
+        return mwh

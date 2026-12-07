@@ -8,7 +8,7 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, models, transaction
 from django.db.models import Count, ProtectedError, Q
-from django.http import HttpResponseForbidden
+from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -20,6 +20,7 @@ from .forms import (
     ChecklistUploadForm,
     DeadlineForm,
     EquipmentForm,
+    MapSiteForm,
     MissedDatePermissionForm,
     RewardSettingsForm,
     SiteChecklistAssignForm,
@@ -35,6 +36,7 @@ from .models import (
     ChecklistItem,
     ChecklistTemplate,
     GlobalSettings,
+    MapSite,
     MonthlyRewardRecord,
     Site,
     SiteChecklist,
@@ -1574,6 +1576,11 @@ def admin_settings(request):
     settings_obj = GlobalSettings.get_solo()
     deadline_form = DeadlineForm(instance=settings_obj)
     reward_form = RewardSettingsForm(instance=settings_obj)
+    editing_map_site = None
+    edit_map_site_id = request.GET.get("edit_map_site")
+    if edit_map_site_id:
+        editing_map_site = MapSite.objects.filter(pk=edit_map_site_id).first()
+    map_form = MapSiteForm(instance=editing_map_site)
     target_admin = request.user
     credential_form = AdminCredentialChangeForm(user=target_admin)
 
@@ -1597,6 +1604,26 @@ def admin_settings(request):
             for field_errors in reward_form.errors.values():
                 for err in field_errors:
                     messages.error(request, err)
+        elif "add_map_site" in request.POST or "save_map_site" in request.POST:
+            map_site_id = request.POST.get("map_site_id")
+            instance = get_object_or_404(MapSite, pk=map_site_id) if map_site_id else None
+            map_form = MapSiteForm(request.POST, instance=instance)
+            if map_form.is_valid():
+                site_obj = map_form.save()
+                action_word = "Updated" if instance else "Added"
+                messages.success(request, f"{action_word} '{site_obj.name}' ({site_obj.generation_mwh:.1f} MWh) on the 3D India Map.")
+                return redirect("admin-settings")
+            editing_map_site = instance
+            for field_errors in map_form.errors.values():
+                for err in field_errors:
+                    messages.error(request, err)
+        elif "delete_map_site" in request.POST:
+            map_site_id = request.POST.get("map_site_id")
+            site_obj = get_object_or_404(MapSite, pk=map_site_id)
+            site_name = site_obj.name
+            site_obj.delete()
+            messages.success(request, f"Removed '{site_name}' from the 3D India Map.")
+            return redirect("admin-settings")
         elif "change_credentials" in request.POST:
             credential_form = AdminCredentialChangeForm(request.POST, user=target_admin)
             if credential_form.is_valid():
@@ -1615,15 +1642,34 @@ def admin_settings(request):
         + settings_obj.dgpr_daily_points
         + settings_obj.combo_daily_bonus
     )
+    map_sites = MapSite.objects.order_by("name")
 
     return render(request, "checklist/admin_settings.html", {
         "form": deadline_form,
         "reward_form": reward_form,
+        "map_form": map_form,
+        "editing_map_site": editing_map_site,
+        "map_sites": map_sites,
         "credential_form": credential_form,
         "target_admin": target_admin,
         "settings_obj": settings_obj,
         "daily_max_with_dgpr": daily_max_with_dgpr,
     })
+
+
+def map_sites_json(request):
+    sites = [
+        {
+            "id": s.id,
+            "name": s.name,
+            "state": s.state,
+            "coordinates": [s.longitude, s.latitude],
+            "generation_mwh": s.generation_mwh,
+            "role": f"{s.generation_mwh:.1f} MWh Generation",
+        }
+        for s in MapSite.objects.filter(active=True).order_by("name")
+    ]
+    return JsonResponse({"sites": sites})
 
 
 @login_required
