@@ -16,6 +16,16 @@ class DailyReportSettings(models.Model):
     )
     include_checklist = models.BooleanField(default=True)
     include_dgpr = models.BooleanField(default=True)
+    checklist_date_offset = models.PositiveSmallIntegerField(
+        default=0,
+        choices=[(0, "Today (same day)"), (1, "Yesterday (previous day)")],
+        help_text="Which day's Checklist summary and Excel to send.",
+    )
+    dgpr_date_offset = models.PositiveSmallIntegerField(
+        default=0,
+        choices=[(0, "Today (same day)"), (1, "Yesterday (previous day)")],
+        help_text="Which day's DGPR summary and Excel to send.",
+    )
     attach_checklist_excel = models.BooleanField(default=True)
     attach_dgpr_excel = models.BooleanField(default=True)
     send_when_no_submissions = models.BooleanField(

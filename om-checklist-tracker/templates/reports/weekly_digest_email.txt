@@ -1,5 +1,5 @@
 O&M TRACKER — WEEKLY OPERATIONS SUMMARY
-Period: {{ digest.start_date|date:'d M Y' }} to {{ digest.end_date|date:'d M Y' }} (IST)
+Period: {{ digest.start_date|date:'d/m/y' }} to {{ digest.end_date|date:'d/m/y' }} (IST)
 Scope: {{ scope_label }}
 {% if digest.include_checklist and digest.checklist %}
 ============================================================

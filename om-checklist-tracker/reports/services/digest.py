@@ -6,11 +6,23 @@ from dgpr.models import DgprInverter
 from dgpr.services.calculations import compute_monthly_dgpr
 
 
-def build_daily_digest(target_date, sites=None, *, include_checklist=True, include_dgpr=True):
+def build_daily_digest(
+    target_date,
+    sites=None,
+    *,
+    include_checklist=True,
+    include_dgpr=True,
+    checklist_date=None,
+    dgpr_date=None,
+):
     """
-    Build a structured daily summary for `target_date` scoped to `sites`
-    (or all active sites if `sites is None`).
+    Build a structured daily summary for `target_date` (or independent
+    `checklist_date` / `dgpr_date` when Today/Yesterday offsets differ)
+    scoped to `sites` (or all active sites if `sites is None`).
     """
+    checklist_target_date = checklist_date or target_date
+    dgpr_target_date = dgpr_date or target_date
+
     if sites is None:
         scoped_sites = list(Site.objects.filter(active=True).order_by("name"))
     else:
@@ -22,7 +34,7 @@ def build_daily_digest(target_date, sites=None, *, include_checklist=True, inclu
     checklist_submissions = []
     if include_checklist:
         checklist_submissions = list(
-            Submission.objects.filter(checklist_date=target_date, site_id__in=site_ids)
+            Submission.objects.filter(checklist_date=checklist_target_date, site_id__in=site_ids)
             .select_related("site", "template", "submitted_by")
             .prefetch_related("answers__item")
             .order_by("site__name", "template__name")
@@ -113,8 +125,8 @@ def build_daily_digest(target_date, sites=None, *, include_checklist=True, inclu
         pr_samples = []
 
         for site in dgpr_sites:
-            report = compute_monthly_dgpr(site, target_date.year, target_date.month)
-            day_entry = report["daily"].get(target_date, {})
+            report = compute_monthly_dgpr(site, dgpr_target_date.year, dgpr_target_date.month)
+            day_entry = report["daily"].get(dgpr_target_date, {})
             is_logged = bool(day_entry.get("is_logged"))
             plant_gen = day_entry.get("plant_total")
             net_billed = day_entry.get("net_billed")
@@ -173,6 +185,8 @@ def build_daily_digest(target_date, sites=None, *, include_checklist=True, inclu
 
     return {
         "target_date": target_date,
+        "checklist_date": checklist_target_date,
+        "dgpr_date": dgpr_target_date,
         "sites": scoped_sites,
         "dgpr_sites": dgpr_sites,
         "include_checklist": include_checklist,

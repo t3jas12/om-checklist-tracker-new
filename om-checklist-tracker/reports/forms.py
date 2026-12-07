@@ -10,6 +10,8 @@ class DailyReportSettingsForm(forms.ModelForm):
         fields = [
             "enabled",
             "send_time",
+            "checklist_date_offset",
+            "dgpr_date_offset",
             "weekly_enabled",
             "weekly_day",
             "weekly_send_time",
@@ -26,6 +28,8 @@ class DailyReportSettingsForm(forms.ModelForm):
         labels = {
             "enabled": "Enable automated daily emails",
             "send_time": "Daily send time (IST)",
+            "checklist_date_offset": "Checklist report date",
+            "dgpr_date_offset": "DGPR report date",
             "weekly_enabled": "Enable automated weekly 7-day summary",
             "weekly_day": "Weekly summary day (IST)",
             "weekly_send_time": "Weekly send time (IST)",

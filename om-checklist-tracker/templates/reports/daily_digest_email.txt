@@ -1,9 +1,9 @@
 O&M TRACKER — DAILY OPERATIONS SUMMARY
-Date: {{ digest.target_date|date:'l, d M Y' }} (IST)
+Date: {{ digest.target_date|date:'l, d/m/y' }} (IST)
 Scope: {{ scope_label }}
 {% if digest.include_checklist and digest.checklist %}
 ============================================================
-1. DAILY CHECKLIST SUMMARY
+1. DAILY CHECKLIST SUMMARY ({{ digest.checklist_date|date:'d/m/y' }})
 ============================================================
 Sites Complete: {{ digest.checklist.sites_complete }} / {{ digest.checklist.sites_total }}
 Total Submissions: {{ digest.checklist.total_submissions }}
@@ -14,7 +14,7 @@ Exceeded / Notes: {{ digest.checklist.total_exceeded|add:digest.checklist.total_
 {% endfor %}{% endif %}
 {% if digest.include_dgpr and digest.dgpr and digest.dgpr.sites_total > 0 %}
 ============================================================
-DAILY DGPR SUMMARY
+DAILY DGPR SUMMARY ({{ digest.dgpr_date|date:'d/m/y' }})
 ============================================================
 DGPR Filed: {{ digest.dgpr.sites_logged }} / {{ digest.dgpr.sites_total }}
 Total Plant Gen: {{ digest.dgpr.total_plant_gen_kwh|floatformat:1 }} kWh

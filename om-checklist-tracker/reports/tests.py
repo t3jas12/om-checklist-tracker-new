@@ -238,6 +238,8 @@ class DailyMailReportsTests(TestCase):
                 "save_mail_settings": "1",
                 "enabled": "on",
                 "send_time": "18:30",
+                "checklist_date_offset": "0",
+                "dgpr_date_offset": "1",
                 "weekly_enabled": "on",
                 "weekly_day": "0",
                 "weekly_send_time": "09:15",
@@ -252,6 +254,8 @@ class DailyMailReportsTests(TestCase):
         s = DailyReportSettings.get_solo()
         self.assertTrue(s.enabled)
         self.assertEqual(s.send_time, time(18, 30))
+        self.assertEqual(s.checklist_date_offset, 0)
+        self.assertEqual(s.dgpr_date_offset, 1)
 
         # Add site-specific recipient
         resp_add = self.client.post(
@@ -336,3 +340,50 @@ class DailyMailReportsTests(TestCase):
         )
         self.assertEqual(res_daily["sent"], 1)
         self.assertEqual(len(mail.outbox), 2)
+
+    def test_today_yesterday_split_dates(self):
+        # Run on Dec 7 with Checklist=Today (Dec 7) and DGPR=Yesterday (Dec 6)
+        dec_7 = date(2026, 12, 7)
+        Submission.objects.create(
+            site=self.site_a,
+            template=self.template,
+            submitted_by=self.operator,
+            checklist_date=dec_7,
+        )
+
+        settings_obj = DailyReportSettings.get_solo()
+        settings_obj.enabled = True
+        settings_obj.send_time = time(17, 15)
+        settings_obj.checklist_date_offset = 0  # Today (Dec 7)
+        settings_obj.dgpr_date_offset = 1       # Yesterday (Dec 6)
+        settings_obj.attach_checklist_excel = True
+        settings_obj.attach_dgpr_excel = True
+        settings_obj.save()
+
+        rec = DailyReportRecipient.objects.create(
+            email="split@example.com",
+            all_sites=False,
+            receive_checklist=True,
+            receive_dgpr=True,
+        )
+        rec.sites.add(self.site_a)
+
+        res = dispatch_daily_reports(
+            target_date=dec_7,
+            now=datetime(2026, 12, 7, 17, 20, tzinfo=IST),
+        )
+        self.assertEqual(res["sent"], 1)
+        self.assertEqual(len(mail.outbox), 1)
+        msg = mail.outbox[0]
+        self.assertIn("Checklist (07/12/26)", msg.subject)
+        self.assertIn("DGPR (06/12/26) 210.0 kWh", msg.subject)
+        self.assertIn("07/12/26", msg.body)
+        self.assertIn("06/12/26", msg.body)
+        att_names = [a[0] for a in msg.attachments]
+        self.assertIn("Checklist_Alpha_Solar_2026-12-07.xlsx", att_names)
+        self.assertIn("DGPR_Alpha_Solar_2026-12.xlsx", att_names)
+        self.assertNotIn("company-logo-sunburst.png", att_names)
+        html_alt = next(content for content, mime in msg.alternatives if mime == "text/html")
+        self.assertIn("cid:company-logo", html_alt)
+        raw_mime = msg.message().as_string()
+        self.assertIn("Content-ID: <company-logo>", raw_mime)

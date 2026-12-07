@@ -5,6 +5,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.templatetags.static import static
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
@@ -17,6 +18,7 @@ from reports.services.mailer import (
     dispatch_weekly_reports,
     render_digest_email,
     render_weekly_email,
+    resolve_daily_report_dates,
     send_digest_to_recipient,
 )
 
@@ -60,9 +62,12 @@ def mail_settings(request):
             if test_form.is_valid():
                 target_email = test_form.cleaned_data["test_email"]
                 target_date = test_form.cleaned_data["target_date"] or timezone.localdate()
+                checklist_date, dgpr_date = resolve_daily_report_dates(target_date, settings_obj)
                 status, err = send_digest_to_recipient(
                     target_email,
                     target_date,
+                    checklist_date=checklist_date,
+                    dgpr_date=dgpr_date,
                     sites=list(Site.objects.filter(active=True).order_by("name")),
                     include_checklist=settings_obj.include_checklist,
                     include_dgpr=settings_obj.include_dgpr,
@@ -72,7 +77,7 @@ def mail_settings(request):
                     scope_label="All active sites (Test)",
                 )
                 if status == DailyReportLog.Status.SENT:
-                    messages.success(request, f"Test summary for {target_date:%d %b %Y} sent to {target_email}.")
+                    messages.success(request, f"Test summary for {target_date:%d/%m/%y} sent to {target_email}.")
                 else:
                     messages.error(request, f"Failed to send test mail: {err}")
                 return redirect("reports:mail-settings")
@@ -115,7 +120,7 @@ def mail_settings(request):
             else:
                 messages.success(
                     request,
-                    f"Weekly manual send finished (ending {end_date:%d %b %Y}): {result['sent']} sent, {result['skipped']} skipped.",
+                    f"Weekly manual send finished (ending {end_date:%d/%m/%y}): {result['sent']} sent, {result['skipped']} skipped.",
                 )
             return redirect("reports:mail-settings")
 
@@ -177,10 +182,13 @@ def preview_digest(request):
     else:
         target_date = timezone.localdate()
 
+    checklist_date, dgpr_date = resolve_daily_report_dates(target_date, settings_obj)
     digest = build_daily_digest(
         target_date,
         include_checklist=settings_obj.include_checklist,
         include_dgpr=settings_obj.include_dgpr,
+        checklist_date=checklist_date,
+        dgpr_date=dgpr_date,
     )
     _, _, html_body, _ = render_digest_email(
         digest,
@@ -188,6 +196,7 @@ def preview_digest(request):
         scope_label="All active sites",
         attach_checklist_excel=settings_obj.attach_checklist_excel,
         attach_dgpr_excel=settings_obj.attach_dgpr_excel,
+        logo_src=static("company-logo-sunburst.png"),
     )
     return HttpResponse(html_body)
 
@@ -216,5 +225,6 @@ def preview_weekly_digest(request):
         scope_label="All active sites",
         attach_checklist_excel=settings_obj.attach_checklist_excel,
         attach_dgpr_excel=settings_obj.attach_dgpr_excel,
+        logo_src=static("company-logo-sunburst.png"),
     )
     return HttpResponse(html_body)

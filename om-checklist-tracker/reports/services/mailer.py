@@ -1,7 +1,9 @@
 from datetime import timedelta
+from email.mime.image import MIMEImage
+from pathlib import Path
 
 from django.conf import settings
-from django.core.mail import EmailMultiAlternatives
+from django.core.mail import EmailMultiAlternatives, SafeMIMEMultipart
 from django.template.loader import render_to_string
 from django.utils import timezone
 
@@ -13,23 +15,81 @@ from reports.services.digest import build_daily_digest, build_weekly_digest
 
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+LOGO_CID = "company-logo"
+
+
+def _load_company_logo_bytes():
+    logo_path = Path(settings.BASE_DIR) / "static" / "company-logo-sunburst.png"
+    if logo_path.is_file():
+        return logo_path.read_bytes()
+    return None
+
+
+class _RelatedEmailMultiAlternatives(EmailMultiAlternatives):
+    """Wrap multipart/alternative inside multipart/related when inline CID images exist."""
+
+    def __init__(self, *args, inline_images=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.inline_images = list(inline_images or [])
+
+    def _create_alternatives(self, msg):
+        msg = super()._create_alternatives(msg)
+        if self.inline_images:
+            encoding = self.encoding or settings.DEFAULT_CHARSET
+            related_msg = SafeMIMEMultipart(_subtype="related", encoding=encoding)
+            related_msg.attach(msg)
+            for cid, data, subtype, filename in self.inline_images:
+                img = MIMEImage(data, _subtype=subtype)
+                img.add_header("Content-ID", f"<{cid}>")
+                img.add_header("Content-Disposition", "inline", filename=filename)
+                related_msg.attach(img)
+            return related_msg
+        return msg
+
+
+def _build_digest_email_message(subject, text_body, html_body, recipient_email, attachments, logo_bytes):
+    inline_images = [(LOGO_CID, logo_bytes, "png", "company-logo-sunburst.png")] if logo_bytes else []
+    msg = _RelatedEmailMultiAlternatives(
+        subject=subject,
+        body=text_body,
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        to=[recipient_email],
+        inline_images=inline_images,
+    )
+    msg.attach_alternative(html_body, "text/html")
+    for filename, content, mimetype in attachments:
+        msg.attach(filename, content, mimetype)
+    return msg
 
 
 def _slugify_filename(name):
     return "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in (name or "").strip()).strip("_") or "Site"
 
 
+def resolve_daily_report_dates(run_date, settings_obj):
+    """Return `(checklist_date, dgpr_date)` for `run_date` using configured Today/Yesterday offsets."""
+    cl_date = run_date - timedelta(days=int(getattr(settings_obj, "checklist_date_offset", 0) or 0))
+    dg_date = run_date - timedelta(days=int(getattr(settings_obj, "dgpr_date_offset", 0) or 0))
+    return cl_date, dg_date
+
+
 def build_digest_subject(digest):
-    d_str = digest["target_date"].strftime("%d %b %Y")
+    d_str = digest["target_date"].strftime("%d/%m/%y")
+    cl_date = digest.get("checklist_date", digest["target_date"])
+    dg_date = digest.get("dgpr_date", digest["target_date"])
+    dates_differ = cl_date != dg_date
+
     parts = []
     if digest["include_checklist"] and digest["checklist"]:
         cl = digest["checklist"]
-        parts.append(f"Checklist {cl['sites_complete']}/{cl['sites_total']} Complete")
+        cl_tag = f" ({cl_date:%d/%m/%y})" if (dates_differ or cl_date != digest["target_date"]) else ""
+        parts.append(f"Checklist{cl_tag} {cl['sites_complete']}/{cl['sites_total']} Complete")
         if cl["total_non_op"] > 0:
             parts.append(f"{cl['total_non_op']} Non-Op")
     if digest["include_dgpr"] and digest["dgpr"] and digest["dgpr"]["sites_total"] > 0:
         dg = digest["dgpr"]
-        parts.append(f"DGPR {dg['total_plant_gen_kwh']:.1f} kWh")
+        dg_tag = f" ({dg_date:%d/%m/%y})" if (dates_differ or dg_date != digest["target_date"]) else ""
+        parts.append(f"DGPR{dg_tag} {dg['total_plant_gen_kwh']:.1f} kWh")
     summary_tail = " · ".join(parts) if parts else "Daily Report"
     return f"[O&M Daily Summary] {d_str} — {summary_tail}"
 
@@ -37,7 +97,8 @@ def build_digest_subject(digest):
 def build_digest_attachments(digest, *, attach_checklist_excel=True, attach_dgpr_excel=True):
     """Return list of `(filename, bytes, mimetype)` tuples for Excel attachments."""
     attachments = []
-    target_date = digest["target_date"]
+    checklist_date = digest.get("checklist_date", digest["target_date"])
+    dgpr_date = digest.get("dgpr_date", digest["target_date"])
 
     if attach_checklist_excel and digest["include_checklist"] and digest["checklist_submissions"]:
         scoped_sites = digest["sites"]
@@ -46,11 +107,11 @@ def build_digest_attachments(digest, *, attach_checklist_excel=True, attach_dgpr
         xlsx_bytes = build_range_excel_bytes(
             digest["checklist_submissions"],
             single_site,
-            target_date,
-            target_date,
+            checklist_date,
+            checklist_date,
         )
         attachments.append((
-            f"Checklist_{site_slug}_{target_date:%Y-%m-%d}.xlsx",
+            f"Checklist_{site_slug}_{checklist_date:%Y-%m-%d}.xlsx",
             xlsx_bytes,
             XLSX_MIME,
         ))
@@ -58,9 +119,9 @@ def build_digest_attachments(digest, *, attach_checklist_excel=True, attach_dgpr
     if attach_dgpr_excel and digest["include_dgpr"] and digest["dgpr_sites"]:
         for site in digest["dgpr_sites"]:
             site_slug = _slugify_filename(site.name)
-            xlsx_bytes = build_dgpr_excel_bytes(site, target_date.year, target_date.month)
+            xlsx_bytes = build_dgpr_excel_bytes(site, dgpr_date.year, dgpr_date.month)
             attachments.append((
-                f"DGPR_{site_slug}_{target_date:%Y-%m}.xlsx",
+                f"DGPR_{site_slug}_{dgpr_date:%Y-%m}.xlsx",
                 xlsx_bytes,
                 XLSX_MIME,
             ))
@@ -75,6 +136,7 @@ def render_digest_email(
     scope_label="All active sites",
     attach_checklist_excel=True,
     attach_dgpr_excel=True,
+    logo_src=f"cid:{LOGO_CID}",
 ):
     attachments = build_digest_attachments(
         digest,
@@ -87,6 +149,7 @@ def render_digest_email(
         "recipient_name": recipient_name,
         "scope_label": scope_label,
         "attachments_list": attachments_list,
+        "logo_src": logo_src,
     }
     subject = build_digest_subject(digest)
     text_body = render_to_string("reports/daily_digest_email.txt", ctx)
@@ -98,6 +161,8 @@ def send_digest_to_recipient(
     recipient_email,
     target_date,
     *,
+    checklist_date=None,
+    dgpr_date=None,
     sites=None,
     include_checklist=True,
     include_dgpr=True,
@@ -108,11 +173,15 @@ def send_digest_to_recipient(
     scope_label=None,
     send_when_no_submissions=True,
 ):
+    resolved_cl_date = checklist_date or target_date
+    resolved_dg_date = dgpr_date or target_date
     digest = build_daily_digest(
         target_date,
         sites=sites,
         include_checklist=include_checklist,
         include_dgpr=include_dgpr,
+        checklist_date=resolved_cl_date,
+        dgpr_date=resolved_dg_date,
     )
 
     if (
@@ -138,31 +207,32 @@ def send_digest_to_recipient(
             names = [s.name for s in sites]
             resolved_scope = ", ".join(names) if names else "No sites"
 
+    logo_bytes = _load_company_logo_bytes()
     subject, text_body, html_body, attachments = render_digest_email(
         digest,
         recipient_name=recipient_name,
         scope_label=resolved_scope,
         attach_checklist_excel=attach_checklist_excel,
         attach_dgpr_excel=attach_dgpr_excel,
+        logo_src=f"cid:{LOGO_CID}" if logo_bytes else "",
     )
 
     report_parts = []
     if include_checklist:
-        report_parts.append("Checklist")
+        report_parts.append(f"Checklist ({resolved_cl_date:%d/%m/%y})")
     if include_dgpr:
-        report_parts.append("DGPR")
+        report_parts.append(f"DGPR ({resolved_dg_date:%d/%m/%y})")
     details = f"{' + '.join(report_parts)} · {len(attachments)} attachment(s)"
 
     try:
-        msg = EmailMultiAlternatives(
-            subject=subject,
-            body=text_body,
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            to=[recipient_email],
+        msg = _build_digest_email_message(
+            subject,
+            text_body,
+            html_body,
+            recipient_email,
+            attachments,
+            logo_bytes,
         )
-        msg.attach_alternative(html_body, "text/html")
-        for filename, content, mimetype in attachments:
-            msg.attach(filename, content, mimetype)
         msg.send(fail_silently=False)
 
         DailyReportLog.objects.create(
@@ -206,6 +276,7 @@ def dispatch_daily_reports(
         target_date = now_local.date()
 
     settings_obj = DailyReportSettings.get_solo()
+    checklist_date, dgpr_date = resolve_daily_report_dates(target_date, settings_obj)
 
     if trigger_source == DailyReportLog.TriggerSource.SCHEDULED and not force:
         if not settings_obj.enabled:
@@ -245,6 +316,8 @@ def dispatch_daily_reports(
         status, _ = send_digest_to_recipient(
             rec.email,
             target_date,
+            checklist_date=checklist_date,
+            dgpr_date=dgpr_date,
             sites=scoped_sites,
             include_checklist=inc_cl,
             include_dgpr=inc_dgpr,
@@ -271,8 +344,8 @@ def dispatch_daily_reports(
 
 
 def build_weekly_subject(digest):
-    s_str = digest["start_date"].strftime("%d %b")
-    e_str = digest["end_date"].strftime("%d %b %Y")
+    s_str = digest["start_date"].strftime("%d/%m/%y")
+    e_str = digest["end_date"].strftime("%d/%m/%y")
     parts = []
     if digest["include_checklist"] and digest["checklist"]:
         cl = digest["checklist"]
@@ -329,6 +402,7 @@ def render_weekly_email(
     scope_label="All active sites",
     attach_checklist_excel=True,
     attach_dgpr_excel=True,
+    logo_src=f"cid:{LOGO_CID}",
 ):
     attachments = build_weekly_attachments(
         digest,
@@ -341,6 +415,7 @@ def render_weekly_email(
         "recipient_name": recipient_name,
         "scope_label": scope_label,
         "attachments_list": attachments_list,
+        "logo_src": logo_src,
     }
     subject = build_weekly_subject(digest)
     text_body = render_to_string("reports/weekly_digest_email.txt", ctx)
@@ -395,12 +470,14 @@ def send_weekly_digest_to_recipient(
             names = [s.name for s in sites]
             resolved_scope = ", ".join(names) if names else "No sites"
 
+    logo_bytes = _load_company_logo_bytes()
     subject, text_body, html_body, attachments = render_weekly_email(
         digest,
         recipient_name=recipient_name,
         scope_label=resolved_scope,
         attach_checklist_excel=attach_checklist_excel,
         attach_dgpr_excel=attach_dgpr_excel,
+        logo_src=f"cid:{LOGO_CID}" if logo_bytes else "",
     )
 
     report_parts = []
@@ -411,15 +488,14 @@ def send_weekly_digest_to_recipient(
     details = f"Weekly ({' + '.join(report_parts)}) · {len(attachments)} attachment(s)"
 
     try:
-        msg = EmailMultiAlternatives(
-            subject=subject,
-            body=text_body,
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            to=[recipient_email],
+        msg = _build_digest_email_message(
+            subject,
+            text_body,
+            html_body,
+            recipient_email,
+            attachments,
+            logo_bytes,
         )
-        msg.attach_alternative(html_body, "text/html")
-        for filename, content, mimetype in attachments:
-            msg.attach(filename, content, mimetype)
         msg.send(fail_silently=False)
 
         DailyReportLog.objects.create(

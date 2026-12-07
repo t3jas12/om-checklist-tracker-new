@@ -11,6 +11,7 @@ from reports.services.mailer import (
     build_weekly_subject,
     dispatch_daily_reports,
     dispatch_weekly_reports,
+    resolve_daily_report_dates,
     send_digest_to_recipient,
     send_weekly_digest_to_recipient,
 )
@@ -96,11 +97,14 @@ class Command(BaseCommand):
                     raise CommandError(f"Failed to send weekly email to {to_email}: {err}")
                 return
 
+            checklist_date, dgpr_date = resolve_daily_report_dates(target_date, settings_obj)
             if dry_run:
                 digest = build_daily_digest(
                     target_date,
                     include_checklist=settings_obj.include_checklist,
                     include_dgpr=settings_obj.include_dgpr,
+                    checklist_date=checklist_date,
+                    dgpr_date=dgpr_date,
                 )
                 self.stdout.write(
                     f"[DRY RUN] Would send to {to_email}: {build_digest_subject(digest)}"
@@ -110,6 +114,8 @@ class Command(BaseCommand):
             status, err = send_digest_to_recipient(
                 to_email,
                 target_date,
+                checklist_date=checklist_date,
+                dgpr_date=dgpr_date,
                 sites=list(Site.objects.filter(active=True).order_by("name")),
                 include_checklist=settings_obj.include_checklist,
                 include_dgpr=settings_obj.include_dgpr,
@@ -143,11 +149,14 @@ class Command(BaseCommand):
                     )
                     subj = build_weekly_subject(digest)
                 else:
+                    checklist_date, dgpr_date = resolve_daily_report_dates(target_date, settings_obj)
                     digest = build_daily_digest(
                         target_date,
                         sites=rec.target_sites(),
                         include_checklist=settings_obj.include_checklist and rec.receive_checklist,
                         include_dgpr=settings_obj.include_dgpr and rec.receive_dgpr,
+                        checklist_date=checklist_date,
+                        dgpr_date=dgpr_date,
                     )
                     subj = build_digest_subject(digest)
                 self.stdout.write(
