@@ -73,6 +73,47 @@
       this.btnZoomOut = this.root.querySelector('[data-ism-zoom-out]');
       this.btnTilt = this.root.querySelector('[data-ism-tilt]');
       this.btnReset = this.root.querySelector('[data-ism-reset]');
+      this.modeButtons = Array.from(this.root.querySelectorAll('[data-ism-mode]'));
+    }
+
+    _getViewInstance(is3D) {
+      if (is3D) {
+        const GlobeViewCtor = global.deck._GlobeView || global.deck.GlobeView;
+        if (GlobeViewCtor) {
+          return new GlobeViewCtor({ id: 'globe', resolution: 10 });
+        }
+      }
+      return new global.deck.MapView({ id: 'map' });
+    }
+
+    setDimensionMode(mode) {
+      const nextIs3D = mode === '3d';
+      if (nextIs3D === this.is3D) return;
+      this.is3D = nextIs3D;
+
+      if (this.btnTilt) this.btnTilt.classList.toggle('active', this.is3D);
+      this.modeButtons.forEach((btn) => {
+        btn.classList.toggle('active', btn.getAttribute('data-ism-mode') === mode);
+      });
+
+      const nextViewState = {
+        ...this.viewState,
+        minZoom: this.is3D ? -0.35 : 2.5,
+        maxZoom: 13.5,
+        zoom: this.is3D ? this.viewState.zoom : Math.max(2.5, this.viewState.zoom),
+        pitch: 0,
+        bearing: 0,
+      };
+      this.viewState = nextViewState;
+      this._syncSpaceClass(this.viewState.zoom);
+
+      if (this.deckgl) {
+        this.deckgl.setProps({
+          views: this._getViewInstance(this.is3D),
+          viewState: this.viewState,
+          layers: this._buildLayers(),
+        });
+      }
     }
 
     _getFitIndiaView() {
@@ -119,7 +160,7 @@
     }
 
     _syncSpaceClass(zoom) {
-      this.root.classList.toggle('is-globe', zoom <= SPACE_ZOOM_THRESHOLD);
+      this.root.classList.toggle('is-globe', this.is3D && zoom <= SPACE_ZOOM_THRESHOLD);
     }
 
     async _initDeckGL() {
@@ -143,8 +184,7 @@
         this.sites = apiSites.sites;
       }
 
-      const GlobeViewCtor = global.deck._GlobeView || global.deck.GlobeView;
-      const views = GlobeViewCtor ? new GlobeViewCtor({ id: 'globe', resolution: 10 }) : undefined;
+      const views = this._getViewInstance(this.is3D);
 
       this.deckgl = new global.deck.DeckGL({
         container: this.canvasEl,
@@ -193,20 +233,22 @@
       const tpl = CYBER_DARK_THEME;
       const pulse = this.animTime % 1;
       const zoom = this.viewState.zoom;
-      const isSpaceView = zoom <= SPACE_ZOOM_THRESHOLD;
+      const isSpaceView = this.is3D && zoom <= SPACE_ZOOM_THRESHOLD;
       const showStates = zoom >= STATE_ZOOM_THRESHOLD;
       const layers = [];
 
-      // 1. Earth sphere floating in pitch-black space
-      layers.push(
-        new global.deck.GeoJsonLayer({
-          id: 'ism-earth-sphere',
-          data: EARTH_SPHERE_POLYGON,
-          filled: true,
-          stroked: false,
-          getFillColor: [4, 9, 20, 255],
-        })
-      );
+      // 1. Earth sphere (only in 3D Globe mode)
+      if (this.is3D) {
+        layers.push(
+          new global.deck.GeoJsonLayer({
+            id: 'ism-earth-sphere',
+            data: EARTH_SPHERE_POLYGON,
+            filled: true,
+            stroked: false,
+            getFillColor: [4, 9, 20, 255],
+          })
+        );
+      }
 
       // 2. Subtle world continents (visible when zoomed out to globe in space)
       if (this.worldLandGeoJson) {
@@ -285,27 +327,46 @@
           updateTriggers: { getRadius: [pulse], getLineColor: [pulse] },
         }),
 
-        // 5. 3D Vertical Site Pillars / Bars (height scaled by MWh generation)
-        new global.deck.ColumnLayer({
-          id: 'ism-site-pillars',
-          data: this.sites,
-          diskResolution: 18,
-          radius: 11000,
-          extruded: this.is3D,
-          pickable: true,
-          elevationScale: this.is3D ? 1 : 0,
-          getPosition: (d) => d.coordinates,
-          getElevation: getSiteElevation,
-          getFillColor: [...tpl.onlineColor, 230],
-          onClick: ({ object }) => {
-            if (object) this.focusSite(object);
-          },
-          updateTriggers: {
-            extruded: [this.is3D],
-            elevationScale: [this.is3D],
-            getElevation: [this.sites.length, maxGen],
-          },
-        }),
+        // 5. Site Pillars (3D mode) or Flat Markers (2D mode)
+        this.is3D
+          ? new global.deck.ColumnLayer({
+              id: 'ism-site-pillars',
+              data: this.sites,
+              diskResolution: 18,
+              radius: 11000,
+              extruded: true,
+              pickable: true,
+              elevationScale: 1,
+              getPosition: (d) => d.coordinates,
+              getElevation: getSiteElevation,
+              getFillColor: [...tpl.onlineColor, 230],
+              onClick: ({ object }) => {
+                if (object) this.focusSite(object);
+              },
+              updateTriggers: {
+                getElevation: [this.sites.length, maxGen],
+              },
+            })
+          : new global.deck.ScatterplotLayer({
+              id: 'ism-site-markers-2d',
+              data: this.sites,
+              filled: true,
+              stroked: true,
+              pickable: true,
+              radiusMinPixels: 6,
+              radiusMaxPixels: 14,
+              lineWidthMinPixels: 1.5,
+              getPosition: (d) => d.coordinates,
+              getRadius: (d) => 12000 + ((typeof d.generation_mwh === 'number' ? d.generation_mwh : 100) / maxGen) * 18000,
+              getFillColor: [...tpl.onlineColor, 220],
+              getLineColor: [255, 255, 255, 220],
+              onClick: ({ object }) => {
+                if (object) this.focusSite(object);
+              },
+              updateTriggers: {
+                getRadius: [this.sites.length, maxGen],
+              },
+            }),
 
         // 6. Site Name & MWh Pointers
         new global.deck.TextLayer({
@@ -384,20 +445,23 @@
 
       if (this.btnTilt) {
         this.btnTilt.addEventListener('click', () => {
-          this.is3D = !this.is3D;
-          this.btnTilt.classList.toggle('active', this.is3D);
-          if (this.deckgl) this.deckgl.setProps({ layers: this._buildLayers() });
+          this.setDimensionMode(this.is3D ? '2d' : '3d');
         });
       }
 
+      this.modeButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.getAttribute('data-ism-mode') || '3d';
+          this.setDimensionMode(mode);
+        });
+      });
+
       if (this.btnReset) {
         this.btnReset.addEventListener('click', () => {
-          this.is3D = true;
-          if (this.btnTilt) this.btnTilt.classList.add('active');
-
           const fit = this._getFitIndiaView();
           this.viewState = {
             ...fit,
+            minZoom: this.is3D ? -0.35 : 2.5,
             transitionDuration: 900,
             transitionInterpolator: global.deck ? new global.deck.FlyToInterpolator() : undefined,
           };
@@ -464,7 +528,7 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
 
-      if (this.viewState.zoom > SPACE_ZOOM_THRESHOLD) return;
+      if (!this.is3D || this.viewState.zoom > SPACE_ZOOM_THRESHOLD) return;
 
       const { istHourFloat, intensity } = this._getIstSolarState();
       const glow = Math.max(0.65, intensity);

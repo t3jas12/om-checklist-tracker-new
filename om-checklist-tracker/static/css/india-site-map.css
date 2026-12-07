@@ -125,3 +125,41 @@
   background: var(--ism-border);
   margin: 2px 4px;
 }
+
+/* 2D / 3D Mode Toggle */
+.ism-mode-toggle {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 11px;
+}
+
+.ism-mode-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ism-text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 6px 11px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.ism-mode-btn:hover {
+  color: var(--ism-text-primary);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.ism-mode-btn.active {
+  background: var(--ism-accent-glow);
+  border-color: var(--ism-accent);
+  color: var(--ism-text-primary);
+}

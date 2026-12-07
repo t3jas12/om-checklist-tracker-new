@@ -2267,68 +2267,90 @@ class PreviewBackAndDeleteUserTests(TestCase):
     def test_monthly_rewards_settings_user_tab_calendar_gift_and_admin_manage_rewards(self):
         from datetime import datetime
         from unittest.mock import patch
-        from checklist.models import MonthlyRewardRecord
+        from checklist.models import ChecklistItem, ChecklistTemplate, MonthlyRewardRecord, SiteChecklist
         from dgpr.models import DgprDailyRecord, DgprInverter
 
         DgprInverter.objects.create(
             site=self.site, sr_no=1, name="Inverter 1", inverter_capacity_kw=320, total_modules=500, module_wp_kw=0.55
         )
+        # Add a 2nd active checklist so site daily max = 2 checklists + 1 DGPR = 3 pts/day
+        template_2 = ChecklistTemplate.objects.create(
+            name="Transformer Daily",
+            category="Transformer",
+            version=1,
+            active=True,
+        )
+        ChecklistItem.objects.create(
+            template=template_2,
+            checkpoint_no=1,
+            description="Oil level OK",
+            answer_type="boolean",
+            position=1,
+        )
+        SiteChecklist.objects.create(site=self.site, template=template_2, position=2)
 
-        # 1. Admin configures single monthly reward & points in Settings tab
+        # 1. Admin configures checklist-wise points & monthly % target in Settings tab
         self.client.force_login(self.admin)
         settings_resp = self.client.post("/admin-settings/", {
             "save_rewards": "1",
             "reward_enabled": "on",
-            "checklist_daily_points": "10",
-            "dgpr_daily_points": "10",
-            "combo_daily_bonus": "5",
-            "checklist_only_daily_points": "20",
-            "silver_points": "25",
+            "points_per_checklist": "1",
+            "points_per_dgpr": "1",
+            "reward_required_pct": "90",
             "silver_reward_name": "Solar Champion Gift",
         })
         self.assertRedirects(settings_resp, "/admin-settings/")
         gs = GlobalSettings.get_solo()
+        self.assertEqual(gs.points_per_checklist, 1)
+        self.assertEqual(gs.points_per_dgpr, 1)
+        self.assertEqual(gs.reward_required_pct, 90)
         self.assertEqual(gs.gold_points, 0)
         self.assertEqual(gs.gold_reward_name, "")
 
-        # 2. Operator submits Day 29 ON TIME (Checklist + DGPR -> 10 + 10 + 5 = 25 pts -> Eligible!)
-        day_29_on_time = timezone.make_aware(datetime(2026, 11, 29, 11, 0))
-        sub_29 = Submission.objects.create(
-            site=self.site,
-            template=self.template,
-            submitted_by=self.operator,
-            checklist_date=date(2026, 11, 29),
-            submitted_at=day_29_on_time,
-            signer_name="Vikram Lead",
-            is_on_time=True,
-        )
-        Answer.objects.create(submission=sub_29, item=self.cp_bool, value="YES")
-        DgprDailyRecord.objects.create(
-            site=self.site,
-            date=date(2026, 11, 29),
-            irradiation=5.1,
-            net_billed=1200,
-            filled_by="Vikram Lead",
-            is_on_time=True,
-            filed_at=day_29_on_time,
-            updated_by=self.operator,
-        )
+        # 2. Simulate Days 1, 2 (both full: 3/3 -> 6/6) and Day 3 (missed DGPR -> 8/9)
+        for day_num in (1, 2, 3):
+            dt_on_time = timezone.make_aware(datetime(2026, 11, day_num, 11, 0))
+            d_val = date(2026, 11, day_num)
+            for tpl in (self.template, template_2):
+                s = Submission.objects.create(
+                    site=self.site,
+                    template=tpl,
+                    submitted_by=self.operator,
+                    checklist_date=d_val,
+                    submitted_at=dt_on_time,
+                    signer_name="Vikram Lead",
+                    is_on_time=True,
+                )
+                if tpl == self.template:
+                    Answer.objects.create(submission=s, item=self.cp_bool, value="YES")
+            if day_num in (1, 2):
+                DgprDailyRecord.objects.create(
+                    site=self.site,
+                    date=d_val,
+                    irradiation=5.1,
+                    net_billed=1200,
+                    filled_by="Vikram Lead",
+                    is_on_time=True,
+                    filed_at=dt_on_time,
+                    updated_by=self.operator,
+                )
 
-        # Day 28 is a missed-date backfill submitted on Nov 30 -> MUST earn 0 pts!
-        backfill_time = timezone.make_aware(datetime(2026, 11, 30, 12, 0))
-        sub_28 = Submission.objects.create(
-            site=self.site,
-            template=self.template,
-            submitted_by=self.operator,
-            checklist_date=date(2026, 11, 28),
-            submitted_at=backfill_time,
-            signer_name="Backfill Helper",
-            is_on_time=False,
-        )
-        Answer.objects.create(submission=sub_28, item=self.cp_bool, value="YES")
+        # Verify MTD running ratio after Day 1 = (3/3), Day 2 = (6/6), Day 3 = (8/9)
+        self.client.force_login(self.operator)
+        for day_num, expected_ratio in ((1, "(3/3)"), (2, "(6/6)"), (3, "(8/9)")):
+            day_now = timezone.make_aware(datetime(2026, 11, day_num, 14, 0))
+            with patch("django.utils.timezone.localtime", return_value=day_now), patch(
+                "django.utils.timezone.localdate", return_value=date(2026, 11, day_num)
+            ):
+                r_chk = self.client.get(f"/?cal_month=2026-11")
+                self.assertEqual(r_chk.status_code, 200)
+                self.assertIn(expected_ratio, r_chk.content.decode())
+
+        # Day 3 missed-date backfill attempt (is_on_time=False on DGPR) -> still 0 pts (remains 8/9)
+        backfill_time = timezone.make_aware(datetime(2026, 11, 4, 12, 0))
         DgprDailyRecord.objects.create(
             site=self.site,
-            date=date(2026, 11, 28),
+            date=date(2026, 11, 3),
             irradiation=4.9,
             net_billed=1100,
             filled_by="Backfill Helper",
@@ -2337,42 +2359,63 @@ class PreviewBackAndDeleteUserTests(TestCase):
             updated_by=self.operator,
         )
 
-        # 3. Operator sees top-nav Rewards tab before History AND right-hand Calendar + Admin Reward Card
-        now_dt = timezone.make_aware(datetime(2026, 11, 30, 14, 0))
-        self.client.force_login(self.operator)
-        with patch("django.utils.timezone.localtime", return_value=now_dt), patch(
-            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        # At 90% of Nov (30 * 3 = 90 -> 81 pts required), 8/9 is In Progress (not yet eligible)
+        now_day3 = timezone.make_aware(datetime(2026, 11, 3, 18, 0))
+        with patch("django.utils.timezone.localtime", return_value=now_day3), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 3)
         ):
-            cal_resp = self.client.get("/")
+            rew_inprog = self.client.get("/rewards/?reward_month=2026-11")
+            self.assertEqual(rew_inprog.status_code, 200)
+            rew_inprog_html = rew_inprog.content.decode()
+            self.assertIn("(8/9)", rew_inprog_html)
+            self.assertIn("88.9%", rew_inprog_html)
+            self.assertIn("81", rew_inprog_html)
+            self.assertIn("Backfill Helper", rew_inprog_html)
+            self.assertIn("Late / Backfill", rew_inprog_html)
+
+        # Lower threshold to 8% (ceil(90 * 8 / 100) = 8 pts) to verify full Eligibility + Grant flow
+        self.client.force_login(self.admin)
+        self.client.post("/admin-settings/", {
+            "save_rewards": "1",
+            "reward_enabled": "on",
+            "points_per_checklist": "1",
+            "points_per_dgpr": "1",
+            "reward_required_pct": "8",
+            "silver_reward_name": "Solar Champion Gift",
+        })
+
+        self.client.force_login(self.operator)
+        with patch("django.utils.timezone.localtime", return_value=now_day3), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 3)
+        ):
+            cal_resp = self.client.get("/?cal_month=2026-11")
             self.assertEqual(cal_resp.status_code, 200)
             cal_html = cal_resp.content.decode()
             self.assertLess(cal_html.index('href="/rewards/"'), cal_html.index('href="/history/"'))
             self.assertNotIn("Shift &amp; Checklists", cal_html)
             self.assertIn("shift-reward-card", cal_html)
             self.assertIn("Solar Champion Gift", cal_html)
-            self.assertIn("/ 25 pts", cal_html)
+            self.assertIn("(8/9)", cal_html)
             self.assertIn("Eligible!", cal_html)
 
-            # Dedicated /rewards/ page has points ledger AND same right-hand Calendar + Reward card
             rew_resp = self.client.get("/rewards/?reward_month=2026-11")
             self.assertEqual(rew_resp.status_code, 200)
             rew_html = rew_resp.content.decode()
             self.assertIn("SHIFT CALENDAR", rew_html)
             self.assertIn("shift-reward-card", rew_html)
             self.assertIn("Solar Champion Gift", rew_html)
-            self.assertIn("25 pts", rew_html)
+            self.assertIn("(8/9)", rew_html)
             self.assertIn("Vikram Lead", rew_html)
-            self.assertIn("Late / Backfill", rew_html)
-            self.assertIn("0 pts", rew_html)
 
-        # 4. Admin inspects Users -> Manage rewards and marks reward given
+        # Admin inspects Users -> Manage rewards and marks reward given
         self.client.force_login(self.admin)
-        with patch("django.utils.timezone.localtime", return_value=now_dt), patch(
-            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        with patch("django.utils.timezone.localtime", return_value=now_day3), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 3)
         ):
             users_resp = self.client.get("/manage/users/?reward_month=2026-11")
             self.assertEqual(users_resp.status_code, 200)
             self.assertContains(users_resp, "Manage rewards · November 2026")
+            self.assertContains(users_resp, "(8/9)")
             self.assertContains(users_resp, "Vikram Lead")
             self.assertContains(users_resp, "🎁 Eligible")
             self.assertContains(users_resp, "Solar Champion Gift")

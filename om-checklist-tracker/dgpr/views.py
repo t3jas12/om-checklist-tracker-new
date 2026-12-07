@@ -33,7 +33,12 @@ from .models import (
     compute_grant_active_until_date,
     operator_assigned_site,
 )
-from .services.calculations import compute_monthly_dgpr
+from .services.calculations import (
+    compute_dgpr_period_pulse,
+    compute_monthly_dgpr,
+    list_site_dgpr_months,
+    parse_year_month,
+)
 from .services.exports import dgpr_excel_response
 from .services.importer import import_dgpr_generation_sheet
 
@@ -224,6 +229,11 @@ def dashboard(request):
         else None
     )
     solar_pulse = {
+        "mode": "single",
+        "is_multi_period": False,
+        "period_label": month_name,
+        "logged_days_count": report["logged_days_count"] if report else 0,
+        "period_total_days": report["days_in_month"] if report else 0,
         "total_plant_gen": report["total_plant_gen"] if report else None,
         "total_net_billed": report["total_net_billed"] if report else None,
         "total_irradiation": report["total_irradiation"] if report else None,
@@ -232,6 +242,62 @@ def dashboard(request):
         "total_modules": total_modules,
         "cleaning_pct": cleaning_pct,
     }
+
+    raw_period_mode = (request.GET.get("period_mode") or "").strip()
+    if raw_period_mode not in {"multi", "range", "till_date"}:
+        raw_period_mode = ""
+
+    selected_yms = []
+    seen_yms = set()
+    for x in request.GET.getlist("months"):
+        ym = parse_year_month(x)
+        if ym and ym not in seen_yms:
+            seen_yms.add(ym)
+            selected_yms.append(ym)
+    selected_yms.sort()
+
+    from_ym = parse_year_month(request.GET.get("from_month") or "")
+    to_ym = parse_year_month(request.GET.get("to_month") or "")
+
+    effective_mode = ""
+    if is_dgpr_admin and site:
+        if raw_period_mode == "till_date":
+            effective_mode = "till_date"
+            solar_pulse = compute_dgpr_period_pulse(site, till_date=True, today=today)
+        elif raw_period_mode == "multi" and selected_yms:
+            effective_mode = "multi"
+            solar_pulse = compute_dgpr_period_pulse(
+                site, selected_months=selected_yms, today=today
+            )
+        elif raw_period_mode == "range" and (from_ym or to_ym):
+            effective_mode = "range"
+            solar_pulse = compute_dgpr_period_pulse(
+                site, from_month=from_ym, to_month=to_ym, today=today
+            )
+        elif raw_period_mode == "":
+            if from_ym or to_ym:
+                effective_mode = "range"
+                solar_pulse = compute_dgpr_period_pulse(
+                    site, from_month=from_ym, to_month=to_ym, today=today
+                )
+            elif selected_yms:
+                effective_mode = "multi"
+                solar_pulse = compute_dgpr_period_pulse(
+                    site, selected_months=selected_yms, today=today
+                )
+
+    available_months = (
+        list_site_dgpr_months(
+            site,
+            today=today,
+            extra_months=[(year, month), *selected_yms, from_ym, to_ym],
+        )
+        if (is_dgpr_admin and site)
+        else []
+    )
+    selected_month_strs = {f"{y:04d}-{m:02d}" for y, m in selected_yms} if effective_mode == "multi" else set()
+    from_month_str = f"{from_ym[0]:04d}-{from_ym[1]:02d}" if from_ym else ""
+    to_month_str = f"{to_ym[0]:04d}-{to_ym[1]:02d}" if to_ym else ""
 
     return render(request, "dgpr/dashboard.html", {
         "sites": sites,
@@ -257,6 +323,12 @@ def dashboard(request):
         "permission_form": DgprDatePermissionForm(),
         "settings_form": settings_form,
         "solar_pulse": solar_pulse,
+        "period_mode": effective_mode,
+        "available_months": available_months,
+        "selected_month_strs": selected_month_strs,
+        "selected_months_count": len(selected_month_strs),
+        "from_month_str": from_month_str,
+        "to_month_str": to_month_str,
     })
 
 

@@ -29,10 +29,10 @@
 </div>
 
 {% if site %}
-<form method="get" class="filter-panel" style="display:flex;gap:14px;align-items:end;flex-wrap:wrap;">
+<form method="get" id="dgpr-filter-form" class="filter-panel" style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;">
   <input type="hidden" name="tab" value="{{ tab }}">
   {% if is_dgpr_admin %}
-  <div class="filter-field" style="max-width:280px;">
+  <div class="filter-field" style="max-width:250px;">
     <label>Site (Fleet Switcher)</label>
     <select name="site" onchange="this.form.submit()">
       {% for s in sites %}
@@ -48,21 +48,138 @@
   </div>
   {% endif %}
   <div class="filter-field compact">
-    <label>Month</label>
-    <input type="month" name="month" value="{{ month_str }}" onchange="this.form.submit()">
+    <label>{% if is_dgpr_admin %}Sheet Month{% else %}Month{% endif %}</label>
+    <input type="month" name="month" id="dgpr-primary-month" value="{{ month_str }}" {% if not is_dgpr_admin %}onchange="this.form.submit()"{% endif %}>
   </div>
+
+  {% if is_dgpr_admin %}
+  <div class="filter-field" style="flex:0 0 auto;min-width:170px;">
+    <label>Select Multiple Months</label>
+    <details class="export-dropdown" id="dgpr-multi-month-dd">
+      <summary style="height:33px;padding:7px 11px;width:100%;justify-content:space-between;background:#fff;border-color:#d7e1dc;color:var(--ink);">
+        <span id="dgpr-multi-summary">
+          {% if selected_months_count %}{{ selected_months_count }} month(s) selected{% else %}Pick months…{% endif %}
+        </span>
+        <span aria-hidden="true">▾</span>
+      </summary>
+      <div class="export-menu dgpr-month-checklist" style="left:0;right:auto;">
+        {% for opt in available_months %}
+        <label>
+          <input type="checkbox" name="months" value="{{ opt.str }}" class="dgpr-multi-chk" {% if opt.str in selected_month_strs %}checked{% endif %}>
+          <span>{{ opt.label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+    </details>
+  </div>
+
+  <div class="dgpr-range-box">
+    <div class="filter-field compact" style="flex:0 0 132px;min-width:125px;">
+      <label>From Month</label>
+      <input type="month" name="from_month" id="dgpr-from-month" value="{{ from_month_str }}">
+    </div>
+    <div class="filter-field compact" style="flex:0 0 132px;min-width:125px;">
+      <label>To Month</label>
+      <input type="month" name="to_month" id="dgpr-to-month" value="{{ to_month_str }}">
+    </div>
+    <div class="filter-field compact" style="flex:0 0 142px;min-width:135px;">
+      <label>KPI Scope</label>
+      <select name="period_mode" id="dgpr-period-mode">
+        <option value="" {% if not period_mode %}selected{% endif %}>Single Month</option>
+        <option value="multi" {% if period_mode == "multi" %}selected{% endif %}>Selected Months</option>
+        <option value="range" {% if period_mode == "range" %}selected{% endif %}>Month Range</option>
+        <option value="till_date" {% if period_mode == "till_date" %}selected{% endif %}>Till date</option>
+      </select>
+    </div>
+  </div>
+  {% endif %}
+
   <button class="button secondary" type="submit">Apply</button>
+  {% if is_dgpr_admin and period_mode %}
+  <a class="button secondary" href="?site={{ site.id }}&month={{ month_str }}&tab={{ tab }}">Reset</a>
+  {% endif %}
   <div style="margin-left:auto;font-size:11px;color:var(--muted);">
-    Filed: <strong>{{ report.logged_days_count }} / {{ report.days_in_month }}</strong> day(s)
+    Filed: <strong>{{ solar_pulse.logged_days_count }} / {{ solar_pulse.period_total_days }}</strong> day(s)
   </div>
 </form>
+
+{% if is_dgpr_admin %}
+<script>
+(function () {
+  var form = document.getElementById("dgpr-filter-form");
+  if (!form) return;
+  var modeSel = document.getElementById("dgpr-period-mode");
+  var fromInp = document.getElementById("dgpr-from-month");
+  var toInp = document.getElementById("dgpr-to-month");
+  var primaryInp = document.getElementById("dgpr-primary-month");
+  var chks = form.querySelectorAll(".dgpr-multi-chk");
+  var summary = document.getElementById("dgpr-multi-summary");
+  var dd = document.getElementById("dgpr-multi-month-dd");
+
+  function syncMultiLabel() {
+    var cnt = 0;
+    chks.forEach(function (c) { if (c.checked) cnt++; });
+    if (summary) summary.textContent = cnt ? cnt + " month(s) selected" : "Pick months…";
+    return cnt;
+  }
+
+  chks.forEach(function (c) {
+    c.addEventListener("change", function () {
+      var cnt = syncMultiLabel();
+      if (cnt > 0 && modeSel) {
+        modeSel.value = "multi";
+      } else if (cnt === 0 && modeSel && modeSel.value === "multi") {
+        modeSel.value = "";
+      }
+    });
+  });
+
+  [fromInp, toInp].forEach(function (inp) {
+    if (!inp) return;
+    inp.addEventListener("change", function () {
+      if ((fromInp && fromInp.value) || (toInp && toInp.value)) {
+        if (modeSel) modeSel.value = "range";
+      }
+    });
+  });
+
+  if (modeSel) {
+    modeSel.addEventListener("change", function () {
+      if (modeSel.value === "till_date") {
+        form.submit();
+      } else if (modeSel.value === "") {
+        if (fromInp) fromInp.value = "";
+        if (toInp) toInp.value = "";
+        chks.forEach(function (c) { c.checked = false; });
+        syncMultiLabel();
+        form.submit();
+      }
+    });
+  }
+
+  if (primaryInp) {
+    primaryInp.addEventListener("change", function () {
+      if (modeSel) modeSel.value = "";
+      if (fromInp) fromInp.value = "";
+      if (toInp) toInp.value = "";
+      chks.forEach(function (c) { c.checked = false; });
+      form.submit();
+    });
+  }
+
+  document.addEventListener("click", function (ev) {
+    if (dd && dd.open && !dd.contains(ev.target)) dd.open = false;
+  });
+})();
+</script>
+{% endif %}
 
 {% if report %}
 <div class="solar-pulse-grid">
   <article class="pulse-card">
-    <span>Inverter Gen ({{ month_name }})</span>
+    <span>Inverter Gen ({{ solar_pulse.period_label }})</span>
     <strong>{% if solar_pulse.total_plant_gen is not None %}{{ solar_pulse.total_plant_gen|floatformat:1 }} kWh{% else %}—{% endif %}</strong>
-    <small>{{ report.logged_days_count }} / {{ report.days_in_month }} days logged</small>
+    <small>{{ solar_pulse.logged_days_count }} / {{ solar_pulse.period_total_days }} days logged</small>
   </article>
   <article class="pulse-card">
     <span>Net Billed &amp; Plant PR</span>
@@ -72,12 +189,12 @@
   <article class="pulse-card amber">
     <span>Cumulative Irradiation</span>
     <strong>{% if solar_pulse.total_irradiation is not None %}{{ solar_pulse.total_irradiation|floatformat:2 }} kWh/m²{% else %}—{% endif %}</strong>
-    <small>GII solar insolation MTD</small>
+    <small>GII solar insolation ({{ solar_pulse.period_label }})</small>
   </article>
   <article class="pulse-card">
     <span>Module Cleaning Progress</span>
     <strong>{% if solar_pulse.cleaning_pct is not None %}{{ solar_pulse.cleaning_pct }}%{% else %}0%{% endif %}</strong>
-    <small>{{ solar_pulse.total_cleaned_month }} / {{ solar_pulse.total_modules }} modules cleaned MTD</small>
+    <small>{{ solar_pulse.total_cleaned_month }} / {{ solar_pulse.total_modules }} modules cleaned ({{ solar_pulse.period_label }})</small>
   </article>
 </div>
 {% endif %}

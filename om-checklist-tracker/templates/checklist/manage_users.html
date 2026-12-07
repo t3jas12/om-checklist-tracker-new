@@ -112,9 +112,8 @@
     <span class="badge neutral">{{ reward_rows|length }} active site{{ reward_rows|length|pluralize }}</span>
     <span class="badge success">{{ eligible_count }} eligible in {{ reward_month_label }}</span>
     <span class="badge warn">{{ given_count }} reward{{ given_count|pluralize }} dispatched</span>
-    {% if reward_settings.silver_points > 0 %}
-      <span class="site-tag">Target: {{ reward_settings.silver_points }} pts · 🎁 {{ reward_settings.silver_reward_name|default:'Monthly O&M Reward' }}</span>
-    {% endif %}
+    <span class="site-tag">Rules: {{ reward_settings.points_per_checklist }} pt/checklist · {{ reward_settings.points_per_dgpr }} pt/DGPR</span>
+    <span class="site-tag">Target: ≥ {{ reward_settings.reward_required_pct }}% · 🎁 {{ reward_settings.silver_reward_name|default:'Monthly O&M Excellence Gift' }}</span>
   </div>
 
   <div class="table-wrap">
@@ -167,7 +166,7 @@
             <td>
               <div style="min-width: 155px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                  <strong>{{ row.total_points }} pts</strong>
+                  <strong>({{ row.score_ratio }}) pts · {{ row.mtd_pct }}%</strong>
                   {% if row.eligible %}
                     <span class="badge success">🎁 Eligible</span>
                   {% else %}
@@ -180,7 +179,7 @@
                 {% if row.eligible %}
                   <small style="color: #92400e; font-weight: 600;">{{ row.reward_name }}</small>
                 {% elif row.required_points > 0 %}
-                  <small class="muted">Target: {{ row.required_points }} pts ({{ row.reward_name }})</small>
+                  <small class="muted">Goal: {{ row.required_points }} pts ({{ row.required_pct }}%) · {{ row.reward_name }}</small>
                 {% endif %}
               </div>
             </td>

@@ -537,3 +537,308 @@ class DgprSystemTests(TestCase):
         self.assertEqual(DgprInverterGeneration.objects.filter(daily_record__site=site).count(), 310)
         rec_day1 = DgprDailyRecord.objects.get(site=site, date=date(2026, 10, 1))
         self.assertAlmostEqual(rec_day1.net_billed, 19005.0, places=1)
+<<<<<<< HEAD
+
+    def test_cleaning_register_calculations_tab_export_and_import(self):
+        from dgpr.services.importer import import_dgpr_generation_sheet
+
+        dates = [f"2026-09-{d:02d}" for d in range(1, 31)]
+        lines = [
+            "S.R. No.,Inverter No.,Inverter Capacity (KW),Total Modules,DC Capacity," + ",".join(dates) + ",Total",
+            "1,Inverter 1,320,840,462.0," + ",".join(["2000"] * 30) + ",60000",
+            "2,Inverter 2,320,812,446.6," + ",".join(["1900"] * 30) + ",57000",
+            "3,Inverter 3,320,826,454.3," + ",".join(["1950"] * 30) + ",58500",
+            "4,Inverter 4,320,840,462.0," + ",".join(["1920"] * 30) + ",57600",
+            "5,Inverter 5,320,774,425.7," + ",".join(["1880"] * 30) + ",56400",
+            "Irradiation,,,,," + ",".join(["6.0"] * 30),
+            "Net Billed,,,,," + ",".join(["9500"] * 30),
+            # Appended Cleaning Register block matching user reference
+            "S.R. No.,Inverter No.,Inverter Capacity (KW),Total Modules,DC Capacity," + ",".join(dates) + ",Total,Cycles Completed",
+        ]
+        cleaning_map = {
+            1: {8: 190},
+            2: {1: 400, 4: 250},
+            3: {1: 100, 3: 726},
+            4: {11: 354},
+            5: {10: 180},
+        }
+        specs = [(1, 840, 462.0), (2, 812, 446.6), (3, 826, 454.3), (4, 840, 462.0), (5, 774, 425.7)]
+        for sr, mods, dc in specs:
+            day_cells = [str(cleaning_map[sr].get(d, "")) for d in range(1, 31)]
+            tot = sum(cleaning_map[sr].values())
+            lines.append(f"{sr},Inverter {sr},320,{mods},{dc}," + ",".join(day_cells) + f",{tot},{tot/mods}")
+
+        upload = SimpleUploadedFile("sep_with_cleaning.csv", "\n".join(lines).encode("utf-8"), content_type="text/csv")
+        res = import_dgpr_generation_sheet(site=self.dhansa, uploaded_file=upload, user=self.admin)
+        self.assertEqual(res["inverters"], 5)
+        self.assertEqual(res["days"], 30)
+
+        report = compute_monthly_dgpr(self.dhansa, 2026, 9)
+        invs = report["inverters"]
+        self.assertEqual(report["inv_totals"][invs[0].id]["cleaned_total"], 190)
+        self.assertAlmostEqual(report["inv_totals"][invs[0].id]["cycles_completed"], 190 / 840, places=5)
+        self.assertEqual(report["inv_totals"][invs[1].id]["cleaned_total"], 650)
+        self.assertAlmostEqual(report["inv_totals"][invs[1].id]["cycles_completed"], 650 / 812, places=5)
+        self.assertEqual(report["inv_totals"][invs[2].id]["cleaned_total"], 826)
+        self.assertAlmostEqual(report["inv_totals"][invs[2].id]["cycles_completed"], 1.0, places=5)
+        self.assertEqual(report["total_cleaned_modules"], 2200)
+        self.assertAlmostEqual(report["total_cleaning_cycles"], 2200 / 4092, places=5)
+        self.assertEqual(report["daily"][date(2026, 9, 1)]["cleaned_total"], 500)
+
+        self.client.force_login(self.admin)
+        clean_tab = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-09&tab=cleaning")
+        self.assertEqual(clean_tab.status_code, 200)
+        self.assertContains(clean_tab, "Sheet 8: Cleaning Register")
+        self.assertContains(clean_tab, "2200")
+        self.assertContains(clean_tab, "0.54")
+        self.assertContains(clean_tab, "1.00")
+
+        exp = self.client.get(f"/dgpr/export/xlsx/?site={self.dhansa.pk}&month=2026-09")
+        self.assertEqual(exp.status_code, 200)
+        wb = load_workbook(io.BytesIO(exp.content), data_only=False)
+        self.assertIn("Cleaning Register", wb.sheetnames)
+        ws_clean = wb["Cleaning Register"]
+        self.assertEqual(ws_clean["AK1"].value, "Cycles Completed")
+        self.assertEqual(ws_clean["F3"].value, 400)  # Inverter 2 on Sep 1
+        self.assertEqual(ws_clean["F4"].value, 100)  # Inverter 3 on Sep 1
+        self.assertEqual(ws_clean["AJ2"].value, "=SUM(F2:AI2)")
+        self.assertEqual(ws_clean["AK2"].value, '=IF(D2=0,"",AJ2/D2)')
+        self.assertEqual(ws_clean["F7"].value, "=SUM(F2:F6)")
+        self.assertEqual(ws_clean["AK7"].value, '=IF(D7=0,"",AJ7/D7)')
+        wb.close()
+
+    def test_operator_dgpr_daily_filing_cutoff_and_auto_expiring_missed_date_grants(self):
+        from datetime import datetime, time
+        from unittest.mock import patch
+        from django.utils import timezone
+        from checklist.models import GlobalSettings
+        from dgpr.models import DgprDatePermission
+
+        invs = self._add_default_inverters(self.dhansa)
+        gs = GlobalSettings.get_solo()
+        gs.deadline = time(17, 0)
+        gs.save()
+
+        # Operator sees Checklist -> DGPR -> History in nav once site has inverters, and can only access their own site
+        self.client.force_login(self.operator)
+        dash = self.client.get("/")
+        self.assertContains(dash, 'href="/dgpr/"')
+        dash_html = dash.content.decode()
+        nav_chunk = dash_html[dash_html.index("<nav>"):dash_html.index("</nav>")]
+        self.assertIn(">Checklist<", nav_chunk)
+        self.assertNotIn(">Dashboard<", nav_chunk)
+        self.assertLess(nav_chunk.index(">Checklist<"), nav_chunk.index(">DGPR<"))
+        self.assertLess(nav_chunk.index(">DGPR<"), nav_chunk.index(">History<"))
+        self.assertEqual(self.client.get(f"/dgpr/?site={self.jhatikara.pk}").status_code, 403)
+        self.assertEqual(self.client.get("/dgpr/setup/").status_code, 403)
+        self.assertEqual(self.client.post("/dgpr/settings/save/", {"site": self.dhansa.pk}).status_code, 403)
+        self.assertEqual(self.client.post("/dgpr/permissions/grant/", {"site": self.dhansa.pk}).status_code, 403)
+
+        # Operator can view derived tabs read-only for their own site
+        for t in ("generation", "kwh_kwpdc", "diff_avg", "loss_avg", "loss_top", "daily_cuf", "cleaning", "summary"):
+            r = self.client.get(f"/dgpr/?month=2026-11&tab={t}")
+            self.assertEqual(r.status_code, 200)
+        # Settings tab falls back to filing and does not expose Settings form
+        settings_attempt = self.client.get("/dgpr/?month=2026-11&tab=settings")
+        self.assertEqual(settings_attempt.status_code, 200)
+        self.assertNotContains(settings_attempt, "Save Settings")
+
+        before_cutoff = timezone.make_aware(datetime(2026, 11, 30, 14, 0))
+        after_cutoff = timezone.make_aware(datetime(2026, 11, 30, 17, 5))
+
+        def _payload(target_date):
+            data = {
+                "site": self.dhansa.pk,
+                "month": target_date.strftime("%Y-%m"),
+                "date": target_date.isoformat(),
+                "irradiation": "5.5",
+                "net_billed": "10500",
+            }
+            for idx, inv in enumerate(invs, start=1):
+                data[f"inv_{inv.id}"] = str(2000 + idx * 50)
+                data[f"clean_{inv.id}"] = "120" if idx == 1 else ""
+            return data
+
+        # 1) Before cutoff: Operator CAN file today (2026-11-30) including modules cleaned
+        with patch("django.utils.timezone.localtime", return_value=before_cutoff), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            r_today = self.client.post("/dgpr/daily/save/", _payload(date(2026, 11, 30)))
+            self.assertEqual(r_today.status_code, 302)
+            rec_today = DgprDailyRecord.objects.get(site=self.dhansa, date=date(2026, 11, 30))
+            self.assertEqual(rec_today.net_billed, 10500.0)
+            self.assertEqual(
+                DgprInverterGeneration.objects.get(daily_record=rec_today, inverter=invs[0]).modules_cleaned,
+                120,
+            )
+            self.assertIsNone(
+                DgprInverterGeneration.objects.get(daily_record=rec_today, inverter=invs[1]).modules_cleaned,
+            )
+
+            # Missed past date (2026-11-28) is BLOCKED without admin grant
+            self.client.post("/dgpr/daily/save/", _payload(date(2026, 11, 28)))
+            self.assertFalse(DgprDailyRecord.objects.filter(site=self.dhansa, date=date(2026, 11, 28)).exists())
+
+        # 2) After cutoff: today (2026-11-30) is locked for operator edits
+        with patch("django.utils.timezone.localtime", return_value=after_cutoff), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            locked_payload = _payload(date(2026, 11, 30))
+            locked_payload["net_billed"] = "99999"
+            self.client.post("/dgpr/daily/save/", locked_payload)
+            rec_today.refresh_from_db()
+            self.assertEqual(rec_today.net_billed, 10500.0)
+
+        # 3) Admin grants missed date 2026-11-28 at 14:00 (before cutoff) -> expires at 17:00 on 2026-11-30
+        self.client.force_login(self.admin)
+        with patch("django.utils.timezone.localtime", return_value=before_cutoff), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            g_resp = self.client.post("/dgpr/permissions/grant/", {
+                "site": self.dhansa.pk,
+                "month": "2026-11",
+                "start_date": "2026-11-28",
+                "note": "Operator field outage",
+            })
+            self.assertEqual(g_resp.status_code, 302)
+            perm = DgprDatePermission.objects.get(site=self.dhansa, start_date=date(2026, 11, 28))
+            self.assertEqual(perm.active_until_date, date(2026, 11, 30))
+
+        # Operator can now fill 2026-11-28 before 17:00 cutoff
+        self.client.force_login(self.operator)
+        with patch("django.utils.timezone.localtime", return_value=before_cutoff), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            op_view = self.client.get(f"/dgpr/?month=2026-11&tab=filing&date=2026-11-28")
+            self.assertContains(op_view, "Unlocked missed dates:")
+            self.client.post("/dgpr/daily/save/", _payload(date(2026, 11, 28)))
+            self.assertTrue(DgprDailyRecord.objects.filter(site=self.dhansa, date=date(2026, 11, 28)).exists())
+
+        # Once 17:00 cutoff passes, the grant auto-expires and 2026-11-28 cannot be edited anymore
+        with patch("django.utils.timezone.localtime", return_value=after_cutoff), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            expired_payload = _payload(date(2026, 11, 28))
+            expired_payload["net_billed"] = "77777"
+            self.client.post("/dgpr/daily/save/", expired_payload)
+            self.assertEqual(
+                DgprDailyRecord.objects.get(site=self.dhansa, date=date(2026, 11, 28)).net_billed,
+                10500.0,
+            )
+
+        # 4) Admin grants allow_all_past and can revoke it manually
+        self.client.force_login(self.admin)
+        with patch("django.utils.timezone.localtime", return_value=before_cutoff), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            self.client.post("/dgpr/permissions/grant/", {
+                "site": self.dhansa.pk,
+                "month": "2026-11",
+                "allow_all_past": "on",
+            })
+            all_perm = DgprDatePermission.objects.filter(site=self.dhansa, allow_all_past=True).first()
+            self.assertIsNotNone(all_perm)
+
+        self.client.force_login(self.operator)
+        with patch("django.utils.timezone.localtime", return_value=before_cutoff), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            self.client.post("/dgpr/daily/save/", _payload(date(2026, 11, 15)))
+            self.assertTrue(DgprDailyRecord.objects.filter(site=self.dhansa, date=date(2026, 11, 15)).exists())
+
+        self.client.force_login(self.admin)
+        self.client.post(f"/dgpr/permissions/{all_perm.id}/revoke/", {"month": "2026-11"})
+        self.client.force_login(self.operator)
+        with patch("django.utils.timezone.localtime", return_value=before_cutoff), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 11, 30)
+        ):
+            self.client.post("/dgpr/daily/save/", _payload(date(2026, 11, 14)))
+            self.assertFalse(DgprDailyRecord.objects.filter(site=self.dhansa, date=date(2026, 11, 14)).exists())
+
+    def test_admin_dgpr_multi_month_range_and_till_date_pulse(self):
+        from datetime import datetime
+        from unittest.mock import patch
+        from django.utils import timezone
+
+        invs = self._add_default_inverters(self.dhansa)
+        total_dc = sum(inv.dc_capacity for inv in invs)
+        total_mods = sum(inv.total_modules for inv in invs)
+
+        entries = [
+            (date(2026, 8, 10), 4.0, 1000.0, 1100.0, 100),
+            (date(2026, 9, 15), 5.0, 2000.0, 2200.0, 200),
+            (date(2026, 10, 20), 6.0, 3000.0, 3300.0, 300),
+            # Future record relative to 2026-10-25: must be excluded from "Till date"
+            (date(2026, 12, 5), 9.0, 9000.0, 9900.0, 900),
+        ]
+        for d_val, irr, net_b, inv_gen, cleaned in entries:
+            rec = DgprDailyRecord.objects.create(
+                site=self.dhansa, date=d_val, irradiation=irr, net_billed=net_b
+            )
+            DgprInverterGeneration.objects.create(
+                daily_record=rec,
+                inverter=invs[0],
+                generation_kwh=inv_gen,
+                modules_cleaned=cleaned,
+            )
+
+        now_dt = timezone.make_aware(datetime(2026, 10, 25, 11, 0))
+        self.client.force_login(self.admin)
+
+        with patch("django.utils.timezone.localtime", return_value=now_dt), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 10, 25)
+        ):
+            # 1. Default single month (2026-10) shows October only
+            single_resp = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-10")
+            self.assertEqual(single_resp.status_code, 200)
+            self.assertContains(single_resp, "3300.0 kWh")
+            self.assertContains(single_resp, "1 / 31 days logged")
+
+            # 2. Multi-month checkbox selection (Aug + Oct, non-consecutive)
+            multi_resp = self.client.get(
+                f"/dgpr/?site={self.dhansa.pk}&month=2026-10&months=2026-08&months=2026-10&period_mode=multi"
+            )
+            self.assertEqual(multi_resp.status_code, 200)
+            self.assertContains(multi_resp, "Inverter Gen (Aug 2026, Oct 2026)")
+            self.assertContains(multi_resp, "4400.0 kWh")
+            self.assertContains(multi_resp, "Net Billed: 4000.0 kWh")
+            self.assertContains(multi_resp, "10.00 kWh/m²")
+            self.assertContains(multi_resp, "2 / 62 days logged")
+            self.assertContains(multi_resp, f"400 / {total_mods} modules cleaned")
+            expected_multi_pr = f"{(4000.0 / (total_dc * 10.0)) * 100:.2f}%"
+            self.assertContains(multi_resp, expected_multi_pr)
+
+            # 3. Direct Month Range (Aug -> Oct = 31 + 30 + 31 = 92 days)
+            range_resp = self.client.get(
+                f"/dgpr/?site={self.dhansa.pk}&month=2026-10&from_month=2026-08&to_month=2026-10&period_mode=range"
+            )
+            self.assertEqual(range_resp.status_code, 200)
+            self.assertContains(range_resp, "Inverter Gen (Aug 2026 – Oct 2026)")
+            self.assertContains(range_resp, "6600.0 kWh")
+            self.assertContains(range_resp, "Net Billed: 6000.0 kWh")
+            self.assertContains(range_resp, "15.00 kWh/m²")
+            self.assertContains(range_resp, "3 / 92 days logged")
+            self.assertContains(range_resp, f"600 / {total_mods} modules cleaned")
+
+            # 4. Till date (first recorded date 2026-08-10 through 2026-10-25 = 77 days; excludes 2026-12-05)
+            till_resp = self.client.get(
+                f"/dgpr/?site={self.dhansa.pk}&month=2026-10&period_mode=till_date"
+            )
+            self.assertEqual(till_resp.status_code, 200)
+            self.assertContains(till_resp, "Inverter Gen (Till Date (Aug 2026 – 25 Oct 2026))")
+            self.assertContains(till_resp, "6600.0 kWh")
+            self.assertContains(till_resp, "Net Billed: 6000.0 kWh")
+            self.assertContains(till_resp, "3 / 77 days logged")
+
+        # 5. Operators remain single-month scoped and do not trigger multi-month/till-date aggregation
+        self.client.force_login(self.operator)
+        with patch("django.utils.timezone.localtime", return_value=now_dt), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 10, 25)
+        ):
+            op_resp = self.client.get("/dgpr/?month=2026-10&period_mode=till_date")
+            self.assertEqual(op_resp.status_code, 200)
+            self.assertContains(op_resp, "3300.0 kWh")
+            self.assertNotContains(op_resp, "6600.0 kWh")
+
+=======
+>>>>>>> 3afaf09e85c92cb87d1d87f925c7d10c9012828f

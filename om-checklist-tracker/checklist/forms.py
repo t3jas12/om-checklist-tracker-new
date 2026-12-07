@@ -23,30 +23,30 @@ class RewardSettingsForm(forms.ModelForm):
         model = GlobalSettings
         fields = [
             "reward_enabled",
-            "checklist_daily_points",
-            "dgpr_daily_points",
-            "combo_daily_bonus",
-            "checklist_only_daily_points",
-            "silver_points",
+            "points_per_checklist",
+            "points_per_dgpr",
+            "reward_required_pct",
             "silver_reward_name",
         ]
         labels = {
             "reward_enabled": "Enable monthly operator rewards system",
-            "checklist_daily_points": "Daily Checklist points (on-time)",
-            "dgpr_daily_points": "Daily DGPR points (on-time)",
-            "combo_daily_bonus": "Combo bonus (both Checklist + DGPR on-time)",
-            "checklist_only_daily_points": "Daily points for Checklist-only sites (no DGPR)",
-            "silver_points": "Monthly points required for reward",
+            "points_per_checklist": "Points per Checklist (on-time)",
+            "points_per_dgpr": "Points per DGPR (on-time)",
+            "reward_required_pct": "Monthly % required for reward (1–100%)",
             "silver_reward_name": "Monthly Reward / Gift name",
         }
         widgets = {
-            "checklist_daily_points": forms.NumberInput(attrs={"min": 0, "max": 500}),
-            "dgpr_daily_points": forms.NumberInput(attrs={"min": 0, "max": 500}),
-            "combo_daily_bonus": forms.NumberInput(attrs={"min": 0, "max": 500}),
-            "checklist_only_daily_points": forms.NumberInput(attrs={"min": 0, "max": 500}),
-            "silver_points": forms.NumberInput(attrs={"min": 0, "max": 10000}),
-            "silver_reward_name": forms.TextInput(attrs={"placeholder": "e.g. Monthly Excellence Gift Box"}),
+            "points_per_checklist": forms.NumberInput(attrs={"min": 1, "max": 100}),
+            "points_per_dgpr": forms.NumberInput(attrs={"min": 0, "max": 100}),
+            "reward_required_pct": forms.NumberInput(attrs={"min": 1, "max": 100}),
+            "silver_reward_name": forms.TextInput(attrs={"placeholder": "e.g. Monthly O&M Excellence Gift"}),
         }
+
+    def clean_reward_required_pct(self):
+        val = self.cleaned_data.get("reward_required_pct")
+        if val is None or val < 1 or val > 100:
+            raise forms.ValidationError("Enter a percentage between 1 and 100.")
+        return val
 
     def save(self, commit=True):
         instance = super().save(commit=False)

@@ -39,11 +39,11 @@
     <section class="panel reward-config-panel" style="margin-bottom: 0;" id="reward-settings">
       <div class="panel-head">
         <div>
-          <h2>Monthly rewards &amp; points</h2>
-          <p>Set daily on-time points before {{ settings_obj.deadline|time:'H:i' }} IST (missed-date backfills earn 0 pts) and the monthly reward target.</p>
+          <h2>Monthly rewards &amp; checklist-wise points</h2>
+          <p>Set points per on-time checklist and DGPR before {{ settings_obj.deadline|time:'H:i' }} IST (missed-date backfills earn 0 pts) plus the monthly % threshold.</p>
         </div>
         <span class="badge {% if settings_obj.reward_enabled %}success{% else %}neutral{% endif %}">
-          {% if settings_obj.reward_enabled %}Active · {{ daily_max_with_dgpr }} pts/day max{% else %}Disabled{% endif %}
+          {% if settings_obj.reward_enabled %}{{ settings_obj.points_per_checklist }} pt/checklist · {{ settings_obj.points_per_dgpr }} pt/DGPR · {{ settings_obj.reward_required_pct }}%{% else %}Disabled{% endif %}
         </span>
       </div>
 
@@ -54,38 +54,31 @@
           <span>{{ reward_form.reward_enabled.label }}</span>
         </label>
 
-        <div class="reward-grid-2x2">
+        <div class="reward-grid-3">
           <div>
-            <label for="{{ reward_form.checklist_daily_points.id_for_label }}">{{ reward_form.checklist_daily_points.label }}</label>
-            {{ reward_form.checklist_daily_points }}
+            <label for="{{ reward_form.points_per_checklist.id_for_label }}">{{ reward_form.points_per_checklist.label }}</label>
+            {{ reward_form.points_per_checklist }}
           </div>
           <div>
-            <label for="{{ reward_form.dgpr_daily_points.id_for_label }}">{{ reward_form.dgpr_daily_points.label }}</label>
-            {{ reward_form.dgpr_daily_points }}
+            <label for="{{ reward_form.points_per_dgpr.id_for_label }}">{{ reward_form.points_per_dgpr.label }}</label>
+            {{ reward_form.points_per_dgpr }}
           </div>
           <div>
-            <label for="{{ reward_form.combo_daily_bonus.id_for_label }}">{{ reward_form.combo_daily_bonus.label }}</label>
-            {{ reward_form.combo_daily_bonus }}
-          </div>
-          <div>
-            <label for="{{ reward_form.checklist_only_daily_points.id_for_label }}">{{ reward_form.checklist_only_daily_points.label }}</label>
-            {{ reward_form.checklist_only_daily_points }}
+            <label for="{{ reward_form.reward_required_pct.id_for_label }}">{{ reward_form.reward_required_pct.label }}</label>
+            {{ reward_form.reward_required_pct }}
           </div>
         </div>
 
-        <div class="reward-target-box">
-          <div>
-            <label for="{{ reward_form.silver_points.id_for_label }}">{{ reward_form.silver_points.label }}</label>
-            {{ reward_form.silver_points }}
-          </div>
+        <div class="reward-target-box" style="grid-template-columns: 1fr;">
           <div>
             <label for="{{ reward_form.silver_reward_name.id_for_label }}">{{ reward_form.silver_reward_name.label }}</label>
             {{ reward_form.silver_reward_name }}
+            <small class="muted" style="display:block;margin-top:6px;font-size:10.5px;">Example: 10 checklists + 1 DGPR = 11 pts/day ((11/11), (22/22), missing 1 DGPR = (32/33)). Sites reaching ≥ {{ settings_obj.reward_required_pct }}% of monthly possible points qualify for this reward.</small>
           </div>
         </div>
 
-        {% if reward_form.non_field_errors %}
-          <div class="field-error" style="margin-bottom: 10px;">{{ reward_form.non_field_errors }}</div>
+        {% if reward_form.non_field_errors or reward_form.reward_required_pct.errors %}
+          <div class="field-error" style="margin-bottom: 10px;">{{ reward_form.non_field_errors }} {{ reward_form.reward_required_pct.errors }}</div>
         {% endif %}
 
         <div class="panel-foot">
