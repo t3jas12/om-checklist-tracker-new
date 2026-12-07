@@ -50,6 +50,16 @@ class DailyReportSettings(models.Model):
         default=time(9, 0),
         help_text="Time of day in IST when the weekly summary is dispatched.",
     )
+    monthly_enabled = models.BooleanField(default=False)
+    monthly_day = models.PositiveSmallIntegerField(
+        default=1,
+        choices=[(d, f"Day {d}") for d in range(1, 29)],
+        help_text="Day of the month (1-28, IST) when the previous-month executive rollup is sent.",
+    )
+    monthly_send_time = models.TimeField(
+        default=time(9, 0),
+        help_text="Time of day in IST when the monthly rollup is dispatched.",
+    )
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -87,6 +97,11 @@ class DailyReportRecipient(models.Model):
     receive_checklist = models.BooleanField(default=True)
     receive_dgpr = models.BooleanField(default=True)
     receive_weekly = models.BooleanField(default=True)
+    receive_monthly = models.BooleanField(default=True)
+    alert_only = models.BooleanField(
+        default=False,
+        help_text="Only send scheduled emails when faults, exceeded readings, or missing filings exist.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -104,9 +119,12 @@ class DailyReportRecipient(models.Model):
         if self.receive_dgpr:
             parts.append("DGPR")
         label = " + ".join(parts) or "None"
+        cadences = ["Daily"]
         if self.receive_weekly:
-            label = f"{label} (Daily & Weekly)"
-        return label
+            cadences.append("Weekly")
+        if self.receive_monthly:
+            cadences.append("Monthly")
+        return f"{label} ({', '.join(cadences)})"
 
     def scope_display(self):
         if self.all_sites:
@@ -135,6 +153,7 @@ class DailyReportLog(models.Model):
     class ReportKind(models.TextChoices):
         DAILY = "daily", "Daily"
         WEEKLY = "weekly", "Weekly"
+        MONTHLY = "monthly", "Monthly"
 
     report_date = models.DateField(db_index=True)
     report_kind = models.CharField(

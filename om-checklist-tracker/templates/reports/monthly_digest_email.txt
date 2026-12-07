@@ -1,0 +1,28 @@
+O&M TRACKER — MONTHLY EXECUTIVE SUMMARY
+Month: {{ digest.month_name }} ({{ digest.start_date|date:'d/m/y' }} to {{ digest.end_date|date:'d/m/y' }}) (IST)
+Scope: {{ scope_label }}
+{% if digest.include_checklist and digest.checklist %}
+============================================================
+1. MONTHLY CHECKLIST COMPLIANCE
+============================================================
+Complete Site-Days: {{ digest.checklist.total_days_complete }} / {{ digest.checklist.total_possible_site_days }}
+Total Submissions: {{ digest.checklist.total_submissions }}
+Non-Op / Faults: {{ digest.checklist.total_non_op }}
+Exceeded / Notes: {{ digest.checklist.total_exceeded|add:digest.checklist.total_comments }}
+
+{% for row in digest.checklist.site_rows %}- {{ row.site.name }}: {{ row.days_complete }}/{{ row.total_days }} days complete | {{ row.total_submissions }} submissions | {{ row.non_operational_count }} Non-Op
+{% endfor %}{% endif %}
+{% if digest.include_dgpr and digest.dgpr and digest.dgpr.sites_total > 0 %}
+============================================================
+MONTHLY DGPR PERFORMANCE
+============================================================
+Logged Site-Days: {{ digest.dgpr.total_logged_site_days }} / {{ digest.dgpr.total_possible_site_days }}
+Total Plant Gen: {{ digest.dgpr.total_plant_gen_kwh|floatformat:1 }} kWh
+Total Net Billed: {{ digest.dgpr.total_net_billed_kwh|floatformat:1 }} kWh
+Avg Net PR: {% if digest.dgpr.avg_net_pr_pct != None %}{{ digest.dgpr.avg_net_pr_pct|floatformat:1 }}%{% else %}—{% endif %}
+
+{% for row in digest.dgpr.site_rows %}- {{ row.site.name }}: {{ row.days_logged }}/{{ row.total_days }} days | Gen={{ row.month_plant_gen_kwh|floatformat:1 }} kWh | Net={{ row.month_net_billed_kwh|floatformat:1 }} kWh | PR={% if row.month_net_pr_pct != None %}{{ row.month_net_pr_pct|floatformat:1 }}%{% else %}—{% endif %}
+{% endfor %}{% endif %}
+{% if attachments_list %}
+Attached Excel files: {{ attachments_list|join:", " }}
+{% endif %}

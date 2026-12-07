@@ -52,6 +52,7 @@
   <div class="mail-header-actions">
     <a class="button secondary" href="{% url 'reports:preview-digest' %}" target="_blank" rel="noopener">Preview Daily ↗</a>
     <a class="button secondary" href="{% url 'reports:preview-weekly-digest' %}" target="_blank" rel="noopener">Preview Weekly ↗</a>
+    <a class="button secondary" href="{% url 'reports:preview-monthly-digest' %}" target="_blank" rel="noopener">Preview Monthly ↗</a>
     <form method="post" style="margin:0;">
       {% csrf_token %}
       <button class="button primary" type="submit" name="send_now" onclick="return confirm('Send the daily summary email for today to all active recipients?');">
@@ -62,6 +63,12 @@
       {% csrf_token %}
       <button class="button secondary" type="submit" name="send_weekly_now" onclick="return confirm('Send the 7-day weekly summary email now to all active weekly recipients?');">
         Send Weekly Now
+      </button>
+    </form>
+    <form method="post" style="margin:0;">
+      {% csrf_token %}
+      <button class="button secondary" type="submit" name="send_monthly_now" onclick="return confirm('Send the previous-month executive rollup email now to all active monthly recipients?');">
+        Send Monthly Now
       </button>
     </form>
   </div>
@@ -138,6 +145,23 @@
         </div>
       </div>
 
+      <div class="mail-weekly-box">
+        <label class="mail-check strong">
+          {{ settings_form.monthly_enabled }}
+          <span>{{ settings_form.monthly_enabled.label }}</span>
+        </label>
+        <div class="mail-weekly-grid">
+          <div class="mail-field" style="margin-bottom:0;">
+            <label class="mail-label" for="{{ settings_form.monthly_day.id_for_label }}">{{ settings_form.monthly_day.label }}</label>
+            {{ settings_form.monthly_day }}
+          </div>
+          <div class="mail-field" style="margin-bottom:0;">
+            <label class="mail-label" for="{{ settings_form.monthly_send_time.id_for_label }}">{{ settings_form.monthly_send_time.label }}</label>
+            {{ settings_form.monthly_send_time }}
+          </div>
+        </div>
+      </div>
+
       <div class="mail-check-group">
         <label class="mail-check">{{ settings_form.include_checklist }} <span>{{ settings_form.include_checklist.label }}</span></label>
         <label class="mail-check">{{ settings_form.include_dgpr }} <span>{{ settings_form.include_dgpr.label }}</span></label>
@@ -195,6 +219,8 @@
         <label class="mail-check strong">{{ recipient_form.receive_checklist }} <span>{{ recipient_form.receive_checklist.label }}</span></label>
         <label class="mail-check strong">{{ recipient_form.receive_dgpr }} <span>{{ recipient_form.receive_dgpr.label }}</span></label>
         <label class="mail-check strong">{{ recipient_form.receive_weekly }} <span>{{ recipient_form.receive_weekly.label }}</span></label>
+        <label class="mail-check strong">{{ recipient_form.receive_monthly }} <span>{{ recipient_form.receive_monthly.label }}</span></label>
+        <label class="mail-check strong" style="color:#92400e;">{{ recipient_form.alert_only }} <span>{{ recipient_form.alert_only.label }}</span></label>
         <label class="mail-check strong" style="margin-top:4px;">{{ recipient_form.all_sites }} <span>{{ recipient_form.all_sites.label }}</span></label>
       </div>
 
@@ -236,7 +262,10 @@
               <strong>{{ rec.email }}</strong>
               {% if rec.name %}<br><small class="muted">{{ rec.name }}</small>{% endif %}
             </td>
-            <td>{{ rec.report_types_display }}</td>
+            <td>
+              {{ rec.report_types_display }}
+              {% if rec.alert_only %}<br><span class="badge warn" style="margin-top:4px;">Alert-Only</span>{% endif %}
+            </td>
             <td>{{ rec.scope_display }}</td>
             <td>
               {% if rec.is_active %}
@@ -247,6 +276,9 @@
             </td>
             <td>
               <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+                <a class="button secondary" style="padding:0.3rem 0.65rem;font-size:0.8rem;" href="{% url 'reports:edit-recipient' rec.id %}">
+                  Edit
+                </a>
                 <form method="post" action="{% url 'reports:toggle-recipient' rec.id %}" style="margin:0;">
                   {% csrf_token %}
                   <button class="button secondary" style="padding:0.3rem 0.65rem;font-size:0.8rem;" type="submit">

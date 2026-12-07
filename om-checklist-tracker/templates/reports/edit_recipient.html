@@ -1,0 +1,87 @@
+{% extends 'base.html' %}
+{% block title %}Edit Recipient · Mail Reports{% endblock %}
+{% block content %}
+<style>
+  .mail-panel { padding: 27px; max-width: 680px; }
+  .mail-panel > p { margin: 5px 0 20px; color: var(--muted); font-size: 12px; }
+  .mail-field { margin-bottom: 14px; }
+  .mail-field label.mail-label { display: block; font-weight: 700; color: #53645d; font-size: 11px; margin-bottom: 6px; }
+  .mail-panel input[type="text"],
+  .mail-panel input[type="email"] {
+    width: 100%;
+    border: 1px solid #dfe7e2;
+    background: #fff;
+    border-radius: 7px;
+    padding: 9px 11px;
+    color: #324942;
+    font-size: 12px;
+    outline: none;
+    display: block;
+  }
+  .mail-panel input:focus { border-color: #64a88e; box-shadow: 0 0 0 3px #e9f5ef; }
+  .mail-check-group { display: grid; gap: 8px; margin: 14px 0; }
+  .mail-check { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); cursor: pointer; font-weight: 500; margin: 0; }
+  .mail-check.strong { font-weight: 700; color: var(--ink); }
+  .mail-check input[type="checkbox"],
+  .mail-sites-box input[type="checkbox"] { width: auto; flex: 0 0 auto; margin: 0; accent-color: var(--green); cursor: pointer; }
+  .mail-sites-box { max-height: 190px; overflow-y: auto; border: 1px solid #dfe7e2; border-radius: 7px; padding: 8px 10px; background: #fbfcfb; display: flex; flex-direction: column; gap: 6px; }
+  .mail-sites-box > div { display: flex; flex-direction: column; gap: 6px; }
+  .mail-sites-box label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); cursor: pointer; font-weight: 500; margin: 0; }
+</style>
+
+<div class="crumb"><a href="{% url 'reports:mail-settings' %}">← Back to Mail Reports</a></div>
+
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">MAIL REPORTS</div>
+    <h1>Edit Recipient</h1>
+    <p>Update report types, site scope, and Alert-Only preference for <strong>{{ recipient.email }}</strong>.</p>
+  </div>
+</div>
+
+<section class="panel mail-panel">
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+      <div class="field-error" style="margin-bottom:10px;">{{ form.non_field_errors }}</div>
+    {% endif %}
+
+    <div class="mail-field">
+      <label class="mail-label" for="{{ form.name.id_for_label }}">{{ form.name.label }}</label>
+      {{ form.name }}
+    </div>
+
+    <div class="mail-field">
+      <label class="mail-label" for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
+      {{ form.email }}
+      {% for error in form.email.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+    </div>
+
+    <div class="mail-check-group">
+      <label class="mail-check strong">{{ form.receive_checklist }} <span>{{ form.receive_checklist.label }}</span></label>
+      <label class="mail-check strong">{{ form.receive_dgpr }} <span>{{ form.receive_dgpr.label }}</span></label>
+      <label class="mail-check strong">{{ form.receive_weekly }} <span>{{ form.receive_weekly.label }}</span></label>
+      <label class="mail-check strong">{{ form.receive_monthly }} <span>{{ form.receive_monthly.label }}</span></label>
+      <label class="mail-check strong" style="color:#92400e;">{{ form.alert_only }} <span>{{ form.alert_only.label }}</span></label>
+      <label class="mail-check strong" style="margin-top:4px;">{{ form.all_sites }} <span>{{ form.all_sites.label }}</span></label>
+    </div>
+
+    <div class="mail-field">
+      <label class="mail-label">{{ form.sites.label }}</label>
+      <div class="mail-sites-box">
+        {{ form.sites }}
+      </div>
+      {% for error in form.sites.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+    </div>
+
+    <div class="mail-field">
+      <label class="mail-check">{{ form.is_active }} <span>{{ form.is_active.label }}</span></label>
+    </div>
+
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">
+      <button class="button primary" type="submit">Save Changes</button>
+      <a class="button secondary" href="{% url 'reports:mail-settings' %}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

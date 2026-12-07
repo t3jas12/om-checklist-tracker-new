@@ -11,7 +11,12 @@ from checklist.models import Site
 from checklist.services.exports import build_range_excel_bytes
 from dgpr.services.exports import build_dgpr_excel_bytes
 from reports.models import DailyReportLog, DailyReportRecipient, DailyReportSettings
-from reports.services.digest import build_daily_digest, build_weekly_digest
+from reports.services.digest import (
+    build_daily_digest,
+    build_monthly_digest,
+    build_weekly_digest,
+    digest_needs_attention,
+)
 
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -172,6 +177,7 @@ def send_digest_to_recipient(
     recipient_name="",
     scope_label=None,
     send_when_no_submissions=True,
+    alert_only=False,
 ):
     resolved_cl_date = checklist_date or target_date
     resolved_dg_date = dgpr_date or target_date
@@ -183,6 +189,21 @@ def send_digest_to_recipient(
         checklist_date=resolved_cl_date,
         dgpr_date=resolved_dg_date,
     )
+
+    if (
+        alert_only
+        and trigger_source == DailyReportLog.TriggerSource.SCHEDULED
+        and not digest_needs_attention(digest, kind="daily")
+    ):
+        DailyReportLog.objects.create(
+            report_date=target_date,
+            recipient_email=recipient_email,
+            trigger_source=trigger_source,
+            status=DailyReportLog.Status.SKIPPED,
+            subject=build_digest_subject(digest),
+            details="Skipped (Alert-Only): all filings complete and zero faults.",
+        )
+        return DailyReportLog.Status.SKIPPED, "No faults or missing filings."
 
     if (
         not send_when_no_submissions
@@ -327,6 +348,7 @@ def dispatch_daily_reports(
             recipient_name=rec.name,
             scope_label=rec.scope_display(),
             send_when_no_submissions=settings_obj.send_when_no_submissions,
+            alert_only=rec.alert_only,
         )
         if status == DailyReportLog.Status.SENT:
             sent_count += 1
@@ -437,6 +459,7 @@ def send_weekly_digest_to_recipient(
     recipient_name="",
     scope_label=None,
     send_when_no_submissions=True,
+    alert_only=False,
 ):
     digest = build_weekly_digest(
         end_date,
@@ -445,6 +468,22 @@ def send_weekly_digest_to_recipient(
         include_dgpr=include_dgpr,
     )
     record_date = log_date or end_date
+
+    if (
+        alert_only
+        and trigger_source == DailyReportLog.TriggerSource.SCHEDULED
+        and not digest_needs_attention(digest, kind="weekly")
+    ):
+        DailyReportLog.objects.create(
+            report_date=record_date,
+            report_kind=DailyReportLog.ReportKind.WEEKLY,
+            recipient_email=recipient_email,
+            trigger_source=trigger_source,
+            status=DailyReportLog.Status.SKIPPED,
+            subject=build_weekly_subject(digest),
+            details="Skipped weekly (Alert-Only): all filings complete and zero faults.",
+        )
+        return DailyReportLog.Status.SKIPPED, "No faults or missing filings."
 
     if (
         not send_when_no_submissions
@@ -592,6 +631,296 @@ def dispatch_weekly_reports(
             recipient_name=rec.name,
             scope_label=rec.scope_display(),
             send_when_no_submissions=settings_obj.send_when_no_submissions,
+            alert_only=rec.alert_only,
+        )
+        if status == DailyReportLog.Status.SENT:
+            sent_count += 1
+        elif status == DailyReportLog.Status.FAILED:
+            failed_count += 1
+        else:
+            skipped_count += 1
+
+    return {
+        "status": "completed",
+        "sent": sent_count,
+        "failed": failed_count,
+        "skipped": skipped_count,
+    }
+
+
+def previous_month_year_month(ref_date):
+    prev_last_day = ref_date.replace(day=1) - timedelta(days=1)
+    return prev_last_day.year, prev_last_day.month
+
+
+def build_monthly_subject(digest):
+    parts = []
+    if digest["include_checklist"] and digest["checklist"]:
+        cl = digest["checklist"]
+        parts.append(f"Checklist {cl['total_days_complete']}/{cl['total_possible_site_days']} Site-Days")
+        if cl["total_non_op"] > 0:
+            parts.append(f"{cl['total_non_op']} Non-Op")
+    if digest["include_dgpr"] and digest["dgpr"] and digest["dgpr"]["sites_total"] > 0:
+        dg = digest["dgpr"]
+        parts.append(f"DGPR {dg['total_plant_gen_kwh']:.1f} kWh")
+    summary_tail = " · ".join(parts) if parts else "Monthly Report"
+    return f"[O&M Monthly Summary] {digest['month_name']} — {summary_tail}"
+
+
+def build_monthly_attachments(digest, *, attach_checklist_excel=True, attach_dgpr_excel=True):
+    attachments = []
+    start_date = digest["start_date"]
+    end_date = digest["end_date"]
+    year, month = digest["year"], digest["month"]
+
+    if attach_checklist_excel and digest["include_checklist"] and digest["checklist_submissions"]:
+        scoped_sites = digest["sites"]
+        single_site = scoped_sites[0] if len(scoped_sites) == 1 else None
+        site_slug = _slugify_filename(single_site.name) if single_site else "All_Sites"
+        xlsx_bytes = build_range_excel_bytes(
+            digest["checklist_submissions"],
+            single_site,
+            start_date,
+            end_date,
+        )
+        attachments.append((
+            f"Checklist_Monthly_{site_slug}_{year}-{month:02d}.xlsx",
+            xlsx_bytes,
+            XLSX_MIME,
+        ))
+
+    if attach_dgpr_excel and digest["include_dgpr"] and digest["dgpr_sites"]:
+        for site in digest["dgpr_sites"]:
+            site_slug = _slugify_filename(site.name)
+            xlsx_bytes = build_dgpr_excel_bytes(site, year, month)
+            attachments.append((
+                f"DGPR_{site_slug}_{year}-{month:02d}.xlsx",
+                xlsx_bytes,
+                XLSX_MIME,
+            ))
+
+    return attachments
+
+
+def render_monthly_email(
+    digest,
+    *,
+    recipient_name="",
+    scope_label="All active sites",
+    attach_checklist_excel=True,
+    attach_dgpr_excel=True,
+    logo_src=f"cid:{LOGO_CID}",
+):
+    attachments = build_monthly_attachments(
+        digest,
+        attach_checklist_excel=attach_checklist_excel,
+        attach_dgpr_excel=attach_dgpr_excel,
+    )
+    attachments_list = [att[0] for att in attachments]
+    ctx = {
+        "digest": digest,
+        "recipient_name": recipient_name,
+        "scope_label": scope_label,
+        "attachments_list": attachments_list,
+        "logo_src": logo_src,
+    }
+    subject = build_monthly_subject(digest)
+    text_body = render_to_string("reports/monthly_digest_email.txt", ctx)
+    html_body = render_to_string("reports/monthly_digest_email.html", ctx)
+    return subject, text_body, html_body, attachments
+
+
+def send_monthly_digest_to_recipient(
+    recipient_email,
+    year,
+    month,
+    *,
+    log_date=None,
+    sites=None,
+    include_checklist=True,
+    include_dgpr=True,
+    attach_checklist_excel=True,
+    attach_dgpr_excel=True,
+    trigger_source=DailyReportLog.TriggerSource.SCHEDULED,
+    recipient_name="",
+    scope_label=None,
+    send_when_no_submissions=True,
+    alert_only=False,
+):
+    digest = build_monthly_digest(
+        year,
+        month,
+        sites=sites,
+        include_checklist=include_checklist,
+        include_dgpr=include_dgpr,
+    )
+    record_date = log_date or digest["end_date"]
+
+    if (
+        alert_only
+        and trigger_source == DailyReportLog.TriggerSource.SCHEDULED
+        and not digest_needs_attention(digest, kind="monthly")
+    ):
+        DailyReportLog.objects.create(
+            report_date=record_date,
+            report_kind=DailyReportLog.ReportKind.MONTHLY,
+            recipient_email=recipient_email,
+            trigger_source=trigger_source,
+            status=DailyReportLog.Status.SKIPPED,
+            subject=build_monthly_subject(digest),
+            details="Skipped monthly (Alert-Only): all filings complete and zero faults.",
+        )
+        return DailyReportLog.Status.SKIPPED, "No faults or missing filings."
+
+    if (
+        not send_when_no_submissions
+        and not digest["has_any_data"]
+        and trigger_source == DailyReportLog.TriggerSource.SCHEDULED
+    ):
+        DailyReportLog.objects.create(
+            report_date=record_date,
+            report_kind=DailyReportLog.ReportKind.MONTHLY,
+            recipient_email=recipient_email,
+            trigger_source=trigger_source,
+            status=DailyReportLog.Status.SKIPPED,
+            subject=build_monthly_subject(digest),
+            details=f"Skipped monthly ({digest['month_name']}): no submissions.",
+        )
+        return DailyReportLog.Status.SKIPPED, "No submissions in month."
+
+    resolved_scope = scope_label
+    if not resolved_scope:
+        if sites is None:
+            resolved_scope = "All active sites"
+        else:
+            names = [s.name for s in sites]
+            resolved_scope = ", ".join(names) if names else "No sites"
+
+    logo_bytes = _load_company_logo_bytes()
+    subject, text_body, html_body, attachments = render_monthly_email(
+        digest,
+        recipient_name=recipient_name,
+        scope_label=resolved_scope,
+        attach_checklist_excel=attach_checklist_excel,
+        attach_dgpr_excel=attach_dgpr_excel,
+        logo_src=f"cid:{LOGO_CID}" if logo_bytes else "",
+    )
+
+    report_parts = []
+    if include_checklist:
+        report_parts.append("Checklist")
+    if include_dgpr:
+        report_parts.append("DGPR")
+    details = f"Monthly {digest['month_name']} ({' + '.join(report_parts)}) · {len(attachments)} attachment(s)"
+
+    try:
+        msg = _build_digest_email_message(
+            subject,
+            text_body,
+            html_body,
+            recipient_email,
+            attachments,
+            logo_bytes,
+        )
+        msg.send(fail_silently=False)
+
+        DailyReportLog.objects.create(
+            report_date=record_date,
+            report_kind=DailyReportLog.ReportKind.MONTHLY,
+            recipient_email=recipient_email,
+            trigger_source=trigger_source,
+            status=DailyReportLog.Status.SENT,
+            subject=subject,
+            details=details,
+        )
+        return DailyReportLog.Status.SENT, ""
+    except Exception as exc:
+        DailyReportLog.objects.create(
+            report_date=record_date,
+            report_kind=DailyReportLog.ReportKind.MONTHLY,
+            recipient_email=recipient_email,
+            trigger_source=trigger_source,
+            status=DailyReportLog.Status.FAILED,
+            subject=subject,
+            details=details,
+            error_message=str(exc),
+        )
+        return DailyReportLog.Status.FAILED, str(exc)
+
+
+def dispatch_monthly_reports(
+    year=None,
+    month=None,
+    *,
+    trigger_source=DailyReportLog.TriggerSource.SCHEDULED,
+    force=False,
+    now=None,
+):
+    """
+    Dispatch the previous calendar month's executive rollup on the configured day
+    of the month (1st by default) at or after `monthly_send_time` (IST).
+    """
+    now_local = timezone.localtime(now) if now is not None else timezone.localtime()
+    run_date = now_local.date()
+    if year is None or month is None:
+        year, month = previous_month_year_month(run_date)
+
+    settings_obj = DailyReportSettings.get_solo()
+
+    if trigger_source == DailyReportLog.TriggerSource.SCHEDULED and not force:
+        if not settings_obj.monthly_enabled:
+            return {"status": "disabled", "sent": 0, "failed": 0, "skipped": 0}
+        if now_local.day != settings_obj.monthly_day:
+            return {"status": "wrong_month_day", "sent": 0, "failed": 0, "skipped": 0}
+        if now_local.time().replace(tzinfo=None) < settings_obj.monthly_send_time:
+            return {"status": "before_send_time", "sent": 0, "failed": 0, "skipped": 0}
+
+    recipients = list(
+        DailyReportRecipient.objects.filter(is_active=True, receive_monthly=True).prefetch_related("sites")
+    )
+    if not recipients:
+        return {"status": "no_recipients", "sent": 0, "failed": 0, "skipped": 0}
+
+    sent_count = 0
+    failed_count = 0
+    skipped_count = 0
+
+    for rec in recipients:
+        inc_cl = settings_obj.include_checklist and rec.receive_checklist
+        inc_dgpr = settings_obj.include_dgpr and rec.receive_dgpr
+        scoped_sites = rec.target_sites()
+
+        if not (inc_cl or inc_dgpr) or not scoped_sites:
+            skipped_count += 1
+            continue
+
+        if trigger_source == DailyReportLog.TriggerSource.SCHEDULED and not force:
+            already_sent = DailyReportLog.objects.filter(
+                report_date=run_date,
+                report_kind=DailyReportLog.ReportKind.MONTHLY,
+                recipient_email=rec.email,
+                trigger_source=DailyReportLog.TriggerSource.SCHEDULED,
+                status=DailyReportLog.Status.SENT,
+            ).exists()
+            if already_sent:
+                skipped_count += 1
+                continue
+
+        status, _ = send_monthly_digest_to_recipient(
+            rec.email,
+            year,
+            month,
+            log_date=run_date,
+            sites=scoped_sites,
+            include_checklist=inc_cl,
+            include_dgpr=inc_dgpr,
+            attach_checklist_excel=settings_obj.attach_checklist_excel,
+            attach_dgpr_excel=settings_obj.attach_dgpr_excel,
+            trigger_source=trigger_source,
+            recipient_name=rec.name,
+            scope_label=rec.scope_display(),
+            send_when_no_submissions=settings_obj.send_when_no_submissions,
+            alert_only=rec.alert_only,
         )
         if status == DailyReportLog.Status.SENT:
             sent_count += 1
