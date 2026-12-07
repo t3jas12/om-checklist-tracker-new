@@ -1,6 +1,9 @@
 import calendar
 from datetime import date
 
+from django.db.models import Q
+from django.utils import timezone
+
 from dgpr.models import (
     DgprDailyRecord,
     DgprInverter,
@@ -308,3 +311,184 @@ def compute_monthly_dgpr(site, year, month):
         "total_net_pr": total_net_pr,
         "total_inv_pr": total_inv_pr,
     }
+
+
+def parse_year_month(raw_val):
+    """Parse 'YYYY-MM' or (year, month) into a validated (year, month) tuple or None."""
+    if isinstance(raw_val, (tuple, list)) and len(raw_val) == 2:
+        try:
+            y, m = int(raw_val[0]), int(raw_val[1])
+            if 1900 <= y <= 2100 and 1 <= m <= 12:
+                return (y, m)
+        except (TypeError, ValueError):
+            return None
+    if not isinstance(raw_val, str):
+        return None
+    val = raw_val.strip()
+    if len(val) == 7 and val[4] == "-":
+        try:
+            y, m = int(val[:4]), int(val[5:7])
+            if 1900 <= y <= 2100 and 1 <= m <= 12:
+                return (y, m)
+        except ValueError:
+            return None
+    return None
+
+
+def list_site_dgpr_months(site, today=None, extra_months=None):
+    """Return sorted (desc) list of dicts {str, label, year, month} available for multi-month filter."""
+    today = today or timezone.localdate()
+    ym_set = {(today.year, today.month)}
+    if site is not None:
+        for d in DgprDailyRecord.objects.filter(site=site).values_list("date", flat=True).distinct():
+            ym_set.add((d.year, d.month))
+        for y, m in DgprMonthlyTarget.objects.filter(site=site).values_list("year", "month"):
+            ym_set.add((y, m))
+    # Always include up to the past 6 months relative to today for convenient checkbox picking
+    cy, cm = today.year, today.month
+    for _ in range(6):
+        ym_set.add((cy, cm))
+        cm -= 1
+        if cm == 0:
+            cm = 12
+            cy -= 1
+    for item in extra_months or []:
+        parsed = parse_year_month(item)
+        if parsed:
+            ym_set.add(parsed)
+
+    out = []
+    for y, m in sorted(ym_set, reverse=True):
+        out.append({
+            "year": y,
+            "month": m,
+            "str": f"{y:04d}-{m:02d}",
+            "label": date(y, m, 1).strftime("%b %Y"),
+        })
+    return out
+
+
+def compute_dgpr_period_pulse(
+    site,
+    *,
+    selected_months=None,
+    from_month=None,
+    to_month=None,
+    till_date=False,
+    today=None,
+):
+    """
+    Aggregate top KPI pulse metrics (Inverter Gen, Net Billed & Plant PR,
+    Cumulative Irradiation, Module Cleaning Progress) across multiple months,
+    a month range, or Till Date (plant's very first DGPR record up to today).
+    """
+    today = today or timezone.localdate()
+    inverters = list(DgprInverter.objects.filter(site=site, is_active=True).order_by("sr_no", "name"))
+    active_inv_ids = {inv.id for inv in inverters}
+    total_modules = sum(inv.total_modules for inv in inverters)
+    total_dc_capacity = sum(inv.dc_capacity for inv in inverters)
+
+    records_qs = DgprDailyRecord.objects.filter(site=site).prefetch_related("inverter_generations").order_by("date")
+    period_total_days = 0
+    period_label = ""
+    is_multi_period = False
+    mode = "single"
+
+    if till_date:
+        mode = "till_date"
+        is_multi_period = True
+        records = list(records_qs.filter(date__lte=today))
+        if records:
+            first_date = records[0].date
+            period_total_days = max(1, (today - first_date).days + 1)
+            period_label = f"Till Date ({first_date:%b %Y} – {today:%d %b %Y})"
+        else:
+            period_total_days = 0
+            period_label = f"Till Date ({today:%d %b %Y})"
+    else:
+        from_ym = parse_year_month(from_month)
+        to_ym = parse_year_month(to_month)
+        if from_ym or to_ym:
+            mode = "range"
+            start_ym = from_ym or to_ym
+            end_ym = to_ym or from_ym
+            if start_ym > end_ym:
+                start_ym, end_ym = end_ym, start_ym
+            start_date = date(start_ym[0], start_ym[1], 1)
+            end_date = date(end_ym[0], end_ym[1], calendar.monthrange(end_ym[0], end_ym[1])[1])
+            records = list(records_qs.filter(date__range=(start_date, end_date)))
+            period_total_days = (end_date - start_date).days + 1
+            if start_ym == end_ym:
+                period_label = start_date.strftime("%B %Y")
+                is_multi_period = False
+            else:
+                period_label = f"{start_date:%b %Y} – {end_date:%b %Y}"
+                is_multi_period = True
+        else:
+            parsed_list = []
+            seen = set()
+            for item in selected_months or []:
+                ym = parse_year_month(item)
+                if ym and ym not in seen:
+                    seen.add(ym)
+                    parsed_list.append(ym)
+            parsed_list.sort()
+            if parsed_list:
+                mode = "multi" if len(parsed_list) > 1 else "single"
+                is_multi_period = len(parsed_list) > 1
+                month_q = Q()
+                for y, m in parsed_list:
+                    month_q |= Q(date__year=y, date__month=m)
+                    period_total_days += calendar.monthrange(y, m)[1]
+                records = list(records_qs.filter(month_q))
+                if len(parsed_list) == 1:
+                    y, m = parsed_list[0]
+                    period_label = date(y, m, 1).strftime("%B %Y")
+                elif len(parsed_list) <= 3:
+                    period_label = ", ".join(date(y, m, 1).strftime("%b %Y") for y, m in parsed_list)
+                else:
+                    period_label = f"{len(parsed_list)} Months Selected"
+            else:
+                records = []
+
+    logged_days_count = len(records)
+    total_irradiation = sum((rec.irradiation or 0.0) for rec in records)
+    total_net_billed = sum((rec.net_billed or 0.0) for rec in records)
+
+    total_plant_gen = 0.0
+    total_cleaned_month = 0
+    for rec in records:
+        for ig in rec.inverter_generations.all():
+            if ig.inverter_id not in active_inv_ids:
+                continue
+            if ig.generation_kwh is not None:
+                total_plant_gen += ig.generation_kwh
+            if ig.modules_cleaned is not None:
+                total_cleaned_month += ig.modules_cleaned
+
+    total_net_pr = (
+        (total_net_billed / (total_dc_capacity * total_irradiation))
+        if (logged_days_count > 0 and total_dc_capacity > 0 and total_irradiation > 0)
+        else None
+    )
+    cleaning_pct = (
+        round((total_cleaned_month / total_modules) * 100, 1)
+        if total_modules > 0
+        else None
+    )
+
+    return {
+        "mode": mode,
+        "is_multi_period": is_multi_period,
+        "period_label": period_label,
+        "logged_days_count": logged_days_count,
+        "period_total_days": period_total_days,
+        "total_plant_gen": total_plant_gen if logged_days_count > 0 else None,
+        "total_net_billed": total_net_billed if logged_days_count > 0 else None,
+        "total_irradiation": total_irradiation if logged_days_count > 0 else None,
+        "total_net_pr": total_net_pr,
+        "total_cleaned_month": total_cleaned_month,
+        "total_modules": total_modules,
+        "cleaning_pct": cleaning_pct,
+    }
+

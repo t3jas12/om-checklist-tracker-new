@@ -1,4 +1,5 @@
 import calendar
+import math
 from datetime import date
 
 from django.utils import timezone
@@ -21,11 +22,11 @@ def _to_local(dt):
 
 def evaluate_site_monthly_rewards(site, year, month, *, settings_obj=None, today=None):
     """
-    Evaluate a single site's monthly points, on-time checklist & DGPR stats,
-    'Filled by' operator attribution, multi-tier reward eligibility, and dispatch status.
-
-    Rule: ONLY on-time submissions filed on the target date at or before GlobalSettings.deadline
-    earn points; missed-date backfills or late edits earn 0 points.
+    Evaluate a site's checklist-wise monthly points & eligibility:
+      • Each individual checklist submitted on-time before cutoff earns settings.points_per_checklist.
+      • Each daily DGPR filed on-time before cutoff earns settings.points_per_dgpr.
+      • Missed-date backfills or post-cutoff entries earn 0 points.
+      • Tracks running MTD ratio (e.g. 11/11, 22/22, 32/33) AND monthly % target eligibility.
     """
     if settings_obj is None:
         settings_obj = GlobalSettings.get_solo()
@@ -48,7 +49,12 @@ def evaluate_site_monthly_rewards(site, year, month, *, settings_obj=None, today
         if fallback:
             req_templates = [fallback]
     req_ids = {t.pk for t in req_templates}
+    n_checklists = len(req_ids)
     has_dgpr = DgprInverter.objects.filter(site=site, is_active=True).exists()
+
+    pts_per_cl = settings_obj.points_per_checklist
+    pts_per_dgpr = settings_obj.points_per_dgpr if has_dgpr else 0
+    max_daily_points = (n_checklists * pts_per_cl) + pts_per_dgpr
 
     subs_qs = (
         Submission.objects.filter(site=site, checklist_date__range=[month_start, month_end])
@@ -67,9 +73,10 @@ def evaluate_site_monthly_rewards(site, year, month, *, settings_obj=None, today
     daily_rows = []
     daily_points_by_date = {}
     total_points = 0
+    elapsed_possible_points = 0
     checklist_points_total = 0
     dgpr_points_total = 0
-    bonus_points_total = 0
+    on_time_checklist_count_total = 0
     on_time_checklist_days = 0
     on_time_dgpr_days = 0
     late_backfill_days = 0
@@ -77,34 +84,35 @@ def evaluate_site_monthly_rewards(site, year, month, *, settings_obj=None, today
     elapsed_days = 0
     filled_by_map = {}
 
-    def _note_person(person_name, day_d, pts_added=0):
+    def _note_person(person_name, day_d):
         clean = (person_name or "").strip()
         if not clean:
             return
         bucket = filled_by_map.setdefault(clean, {"name": clean, "entries": 0, "days": set(), "points": 0})
         bucket["entries"] += 1
         bucket["days"].add(day_d)
-        bucket["points"] += pts_added
 
     for day_num in range(1, days_in_month + 1):
         d = date(year, month, day_num)
         if d > today:
             continue
         elapsed_days += 1
+        elapsed_possible_points += max_daily_points
 
         day_subs = subs_by_day.get(d, [])
         req_subs_by_tid = {s.template_id: s for s in day_subs if s.template_id in req_ids}
-        cl_complete = bool(req_ids) and len(req_subs_by_tid) >= len(req_ids)
-
-        cl_on_time = False
-        if cl_complete:
-            cl_on_time = all(
-                s.is_on_time
-                and _to_local(s.submitted_at).date() == d
-                and _to_local(s.submitted_at).time().replace(tzinfo=None) <= cutoff
-                for s in req_subs_by_tid.values()
-            )
-        cl_late = bool(day_subs) and not cl_on_time
+        on_time_subs = [
+            s
+            for s in req_subs_by_tid.values()
+            if s.is_on_time
+            and _to_local(s.submitted_at).date() == d
+            and _to_local(s.submitted_at).time().replace(tzinfo=None) <= cutoff
+        ]
+        on_time_cl_count = len(on_time_subs)
+        on_time_checklist_count_total += on_time_cl_count
+        cl_all_on_time = (n_checklists > 0 and on_time_cl_count >= n_checklists)
+        cl_late_count = len(req_subs_by_tid) - on_time_cl_count
+        cl_has_late = cl_late_count > 0
 
         dg_rec = dgpr_by_day.get(d) if has_dgpr else None
         dg_filed = dg_rec is not None
@@ -117,31 +125,22 @@ def evaluate_site_monthly_rewards(site, year, month, *, settings_obj=None, today
                 dg_on_time = (upd_local.date() == d and upd_local.time().replace(tzinfo=None) <= cutoff)
         dg_late = dg_filed and not dg_on_time
 
-        if cl_on_time:
+        if cl_all_on_time:
             on_time_checklist_days += 1
         if dg_on_time:
             on_time_dgpr_days += 1
-        if cl_late or dg_late:
+        if cl_has_late or dg_late:
             late_backfill_days += 1
 
-        if has_dgpr:
-            c_pts = settings_obj.checklist_daily_points if cl_on_time else 0
-            d_pts = settings_obj.dgpr_daily_points if dg_on_time else 0
-            b_pts = settings_obj.combo_daily_bonus if (cl_on_time and dg_on_time) else 0
-            if cl_on_time and dg_on_time:
-                completed_on_time_days += 1
-        else:
-            c_pts = settings_obj.checklist_only_daily_points if cl_on_time else 0
-            d_pts = 0
-            b_pts = 0
-            if cl_on_time:
-                completed_on_time_days += 1
+        c_pts = on_time_cl_count * pts_per_cl
+        d_pts = pts_per_dgpr if dg_on_time else 0
+        if cl_all_on_time and (not has_dgpr or dg_on_time):
+            completed_on_time_days += 1
 
-        day_pts = c_pts + d_pts + b_pts
+        day_pts = c_pts + d_pts
         total_points += day_pts
         checklist_points_total += c_pts
         dgpr_points_total += d_pts
-        bonus_points_total += b_pts
 
         day_fillers = []
         seen_day_fillers = set()
@@ -150,15 +149,14 @@ def evaluate_site_monthly_rewards(site, year, month, *, settings_obj=None, today
             if nm and nm not in seen_day_fillers:
                 seen_day_fillers.add(nm)
                 day_fillers.append(nm)
-            _note_person(nm, d, 0)
+            _note_person(nm, d)
         if dg_rec is not None:
             dg_nm = (dg_rec.filled_by or _display_user_name(dg_rec.updated_by)).strip()
             if dg_nm and dg_nm not in seen_day_fillers:
                 seen_day_fillers.add(dg_nm)
                 day_fillers.append(dg_nm)
-            _note_person(dg_nm, d, 0)
+            _note_person(dg_nm, d)
 
-        # Attribute day's points proportionally/cleanly to whoever filled entries that day
         if day_pts > 0 and day_fillers:
             per_filler = day_pts if len(day_fillers) == 1 else round(day_pts / len(day_fillers), 1)
             for fn in day_fillers:
@@ -167,25 +165,30 @@ def evaluate_site_monthly_rewards(site, year, month, *, settings_obj=None, today
 
         daily_points_by_date[d.strftime("%Y-%m-%d")] = {
             "points": day_pts,
-            "cl_on_time": cl_on_time,
+            "possible": max_daily_points,
+            "ratio": f"{day_pts}/{max_daily_points}",
+            "cl_on_time": cl_all_on_time,
+            "on_time_cl_count": on_time_cl_count,
             "dg_on_time": dg_on_time,
-            "has_late": cl_late or dg_late,
+            "has_late": cl_has_late or dg_late,
         }
 
         if day_subs or dg_filed:
             daily_rows.append({
                 "date": d,
                 "checklist_submitted": len(req_subs_by_tid),
-                "checklist_required": len(req_ids),
-                "cl_on_time": cl_on_time,
-                "cl_late": cl_late,
+                "checklist_on_time_count": on_time_cl_count,
+                "checklist_required": n_checklists,
+                "cl_on_time": cl_all_on_time,
+                "cl_late": cl_has_late,
                 "dgpr_filed": dg_filed,
                 "dg_on_time": dg_on_time,
                 "dg_late": dg_late,
                 "points": day_pts,
+                "possible_points": max_daily_points,
+                "score_ratio": f"{day_pts}/{max_daily_points}",
                 "checklist_points": c_pts,
                 "dgpr_points": d_pts,
-                "bonus_points": b_pts,
                 "filled_by_names": day_fillers,
             })
 
@@ -204,18 +207,19 @@ def evaluate_site_monthly_rewards(site, year, month, *, settings_obj=None, today
         key=lambda x: (-x["days_count"], -x["entries"], x["name"].lower()),
     )
 
-    required_points = settings_obj.silver_points or 0
-    reward_name = (settings_obj.silver_reward_name or "").strip() or "Monthly O&M Reward"
+    full_month_possible_points = days_in_month * max_daily_points
+    required_pct = max(1, min(100, int(settings_obj.reward_required_pct or 90)))
+    required_points = math.ceil((full_month_possible_points * required_pct) / 100) if full_month_possible_points > 0 else 0
+    reward_name = (settings_obj.silver_reward_name or "").strip() or "Monthly O&M Excellence Gift"
+
     eligible = bool(settings_obj.reward_enabled and required_points > 0 and total_points >= required_points)
     achieved_reward = reward_name if eligible else ""
     points_remaining = max(0, required_points - total_points) if required_points > 0 else 0
     progress_pct = min(100, int(round((total_points / required_points) * 100))) if required_points > 0 else 0
+    mtd_pct = round((total_points / elapsed_possible_points) * 100, 1) if elapsed_possible_points > 0 else 0.0
+    month_pct = round((total_points / full_month_possible_points) * 100, 1) if full_month_possible_points > 0 else 0.0
+    score_ratio = f"{total_points}/{elapsed_possible_points}"
 
-    max_daily_points = (
-        (settings_obj.checklist_daily_points + settings_obj.dgpr_daily_points + settings_obj.combo_daily_bonus)
-        if has_dgpr
-        else settings_obj.checklist_only_daily_points
-    )
     record = MonthlyRewardRecord.objects.filter(site=site, year=year, month=month).select_related("marked_by").first()
 
     return {
@@ -225,21 +229,29 @@ def evaluate_site_monthly_rewards(site, year, month, *, settings_obj=None, today
         "month_str": f"{year:04d}-{month:02d}",
         "month_label": month_start.strftime("%B %Y"),
         "has_dgpr": has_dgpr,
+        "n_checklists": n_checklists,
+        "pts_per_checklist": pts_per_cl,
+        "pts_per_dgpr": pts_per_dgpr,
         "reward_enabled": settings_obj.reward_enabled,
         "max_daily_points": max_daily_points,
         "elapsed_days": elapsed_days,
         "days_in_month": days_in_month,
-        "max_month_points": max_daily_points * days_in_month,
+        "elapsed_possible_points": elapsed_possible_points,
+        "max_month_points": full_month_possible_points,
         "total_points": total_points,
+        "score_ratio": score_ratio,
+        "mtd_pct": mtd_pct,
+        "month_pct": month_pct,
         "checklist_points_total": checklist_points_total,
         "dgpr_points_total": dgpr_points_total,
-        "bonus_points_total": bonus_points_total,
+        "on_time_checklist_count_total": on_time_checklist_count_total,
         "on_time_checklist_days": on_time_checklist_days,
         "on_time_dgpr_days": on_time_dgpr_days,
         "completed_on_time_days": completed_on_time_days,
         "late_backfill_days": late_backfill_days,
         "eligible": eligible,
         "reward_name": reward_name,
+        "required_pct": required_pct,
         "required_points": required_points,
         "points_remaining": points_remaining,
         "achieved_reward": achieved_reward,

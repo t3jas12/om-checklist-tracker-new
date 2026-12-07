@@ -773,3 +773,89 @@ class DgprSystemTests(TestCase):
         ):
             self.client.post("/dgpr/daily/save/", _payload(date(2026, 11, 14)))
             self.assertFalse(DgprDailyRecord.objects.filter(site=self.dhansa, date=date(2026, 11, 14)).exists())
+
+    def test_admin_dgpr_multi_month_range_and_till_date_pulse(self):
+        from datetime import datetime
+        from unittest.mock import patch
+        from django.utils import timezone
+
+        invs = self._add_default_inverters(self.dhansa)
+        total_dc = sum(inv.dc_capacity for inv in invs)
+        total_mods = sum(inv.total_modules for inv in invs)
+
+        entries = [
+            (date(2026, 8, 10), 4.0, 1000.0, 1100.0, 100),
+            (date(2026, 9, 15), 5.0, 2000.0, 2200.0, 200),
+            (date(2026, 10, 20), 6.0, 3000.0, 3300.0, 300),
+            # Future record relative to 2026-10-25: must be excluded from "Till date"
+            (date(2026, 12, 5), 9.0, 9000.0, 9900.0, 900),
+        ]
+        for d_val, irr, net_b, inv_gen, cleaned in entries:
+            rec = DgprDailyRecord.objects.create(
+                site=self.dhansa, date=d_val, irradiation=irr, net_billed=net_b
+            )
+            DgprInverterGeneration.objects.create(
+                daily_record=rec,
+                inverter=invs[0],
+                generation_kwh=inv_gen,
+                modules_cleaned=cleaned,
+            )
+
+        now_dt = timezone.make_aware(datetime(2026, 10, 25, 11, 0))
+        self.client.force_login(self.admin)
+
+        with patch("django.utils.timezone.localtime", return_value=now_dt), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 10, 25)
+        ):
+            # 1. Default single month (2026-10) shows October only
+            single_resp = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-10")
+            self.assertEqual(single_resp.status_code, 200)
+            self.assertContains(single_resp, "3300.0 kWh")
+            self.assertContains(single_resp, "1 / 31 days logged")
+
+            # 2. Multi-month checkbox selection (Aug + Oct, non-consecutive)
+            multi_resp = self.client.get(
+                f"/dgpr/?site={self.dhansa.pk}&month=2026-10&months=2026-08&months=2026-10&period_mode=multi"
+            )
+            self.assertEqual(multi_resp.status_code, 200)
+            self.assertContains(multi_resp, "Inverter Gen (Aug 2026, Oct 2026)")
+            self.assertContains(multi_resp, "4400.0 kWh")
+            self.assertContains(multi_resp, "Net Billed: 4000.0 kWh")
+            self.assertContains(multi_resp, "10.00 kWh/m²")
+            self.assertContains(multi_resp, "2 / 62 days logged")
+            self.assertContains(multi_resp, f"400 / {total_mods} modules cleaned")
+            expected_multi_pr = f"{(4000.0 / (total_dc * 10.0)) * 100:.2f}%"
+            self.assertContains(multi_resp, expected_multi_pr)
+
+            # 3. Direct Month Range (Aug -> Oct = 31 + 30 + 31 = 92 days)
+            range_resp = self.client.get(
+                f"/dgpr/?site={self.dhansa.pk}&month=2026-10&from_month=2026-08&to_month=2026-10&period_mode=range"
+            )
+            self.assertEqual(range_resp.status_code, 200)
+            self.assertContains(range_resp, "Inverter Gen (Aug 2026 – Oct 2026)")
+            self.assertContains(range_resp, "6600.0 kWh")
+            self.assertContains(range_resp, "Net Billed: 6000.0 kWh")
+            self.assertContains(range_resp, "15.00 kWh/m²")
+            self.assertContains(range_resp, "3 / 92 days logged")
+            self.assertContains(range_resp, f"600 / {total_mods} modules cleaned")
+
+            # 4. Till date (first recorded date 2026-08-10 through 2026-10-25 = 77 days; excludes 2026-12-05)
+            till_resp = self.client.get(
+                f"/dgpr/?site={self.dhansa.pk}&month=2026-10&period_mode=till_date"
+            )
+            self.assertEqual(till_resp.status_code, 200)
+            self.assertContains(till_resp, "Inverter Gen (Till Date (Aug 2026 – 25 Oct 2026))")
+            self.assertContains(till_resp, "6600.0 kWh")
+            self.assertContains(till_resp, "Net Billed: 6000.0 kWh")
+            self.assertContains(till_resp, "3 / 77 days logged")
+
+        # 5. Operators remain single-month scoped and do not trigger multi-month/till-date aggregation
+        self.client.force_login(self.operator)
+        with patch("django.utils.timezone.localtime", return_value=now_dt), patch(
+            "django.utils.timezone.localdate", return_value=date(2026, 10, 25)
+        ):
+            op_resp = self.client.get("/dgpr/?month=2026-10&period_mode=till_date")
+            self.assertEqual(op_resp.status_code, 200)
+            self.assertContains(op_resp, "3300.0 kWh")
+            self.assertNotContains(op_resp, "6600.0 kWh")
+

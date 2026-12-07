@@ -769,6 +769,7 @@ def dashboard(request):
     for d_tile in shift_calendar["days"]:
         pts_info = shift_cal_reward["daily_points_by_date"].get(d_tile["date"], {})
         d_tile["points"] = pts_info.get("points", 0)
+        d_tile["possible"] = pts_info.get("possible", shift_cal_reward["max_daily_points"])
         d_tile["has_late"] = pts_info.get("has_late", False)
 
     return render(request, "checklist/user_dashboard.html", {
@@ -856,6 +857,7 @@ def operator_rewards(request):
     for d_tile in shift_calendar["days"]:
         pts_info = shift_cal_reward["daily_points_by_date"].get(d_tile["date"], {})
         d_tile["points"] = pts_info.get("points", 0)
+        d_tile["possible"] = pts_info.get("possible", shift_cal_reward["max_daily_points"])
         d_tile["has_late"] = pts_info.get("has_late", False)
 
     if reward_anchor.year == shift_calendar["year"] and reward_anchor.month == shift_calendar["month"]:
@@ -1610,11 +1612,7 @@ def admin_settings(request):
                 messages.success(request, f"Admin credentials updated successfully! UserID is now '{new_username}'.")
                 return redirect("admin-settings")
 
-    daily_max_with_dgpr = (
-        settings_obj.checklist_daily_points
-        + settings_obj.dgpr_daily_points
-        + settings_obj.combo_daily_bonus
-    )
+    daily_max_with_dgpr = settings_obj.points_per_checklist + settings_obj.points_per_dgpr
 
     return render(request, "checklist/admin_settings.html", {
         "form": deadline_form,

@@ -42,7 +42,7 @@
           <a
             href="{{ d.click_url }}"
             class="shift-cal-cell {{ d.status }} {% if d.is_today %}is-today{% endif %} {% if d.is_selected %}is-selected{% endif %} {% if d.admin_unlocked %}is-unlocked{% endif %}"
-            title="{{ d.label }} · {{ d.checklist_done }}/{{ d.checklist_total }} checklists{% if d.has_dgpr_access %} · DGPR: {% if d.dgpr_done %}Filed{% else %}Pending{% endif %}{% endif %}{% if shift_cal_reward.reward_enabled and not d.is_future %} · +{{ d.points }} pts{% if d.has_late %} (backfill: 0 pts){% endif %}{% endif %}{% if d.checklist_editable %} (Click to open & fill){% elif d.review_url %} (Click to review){% endif %}"
+            title="{{ d.label }} · {{ d.checklist_done }}/{{ d.checklist_total }} checklists{% if d.has_dgpr_access %} · DGPR: {% if d.dgpr_done %}Filed{% else %}Pending{% endif %}{% endif %}{% if shift_cal_reward.reward_enabled and not d.is_future %} · ({{ d.points }}/{{ d.possible }} pts){% if d.has_late %} (backfill: 0 pts){% endif %}{% endif %}{% if d.checklist_editable %} (Click to open & fill){% elif d.review_url %} (Click to review){% endif %}"
           >
             <span class="shift-day-num">{{ d.day }}</span>
             {% if d.admin_unlocked %}<span class="shift-star">★</span>{% endif %}
@@ -92,20 +92,18 @@
         {{ shift_cal_reward.reward_name }}
       </h3>
       <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--ink-2);margin-bottom:4px;">
-        <span><strong>{{ shift_cal_reward.total_points }}</strong>{% if shift_cal_reward.required_points > 0 %} / {{ shift_cal_reward.required_points }} pts{% else %} pts{% endif %}</span>
-        <span class="muted" style="font-size:10.5px;">
-          {% if shift_cal_reward.eligible %}
-            Target reached
-          {% elif shift_cal_reward.required_points > 0 %}
-            {{ shift_cal_reward.points_remaining }} pts left
-          {% endif %}
-        </span>
+        <span>Running score: <strong>({{ shift_cal_reward.score_ratio }})</strong></span>
+        <span class="muted" style="font-size:10.5px;">{{ shift_cal_reward.mtd_pct }}% MTD</span>
       </div>
-      <div class="progress-bar-wrap" style="height:6px;margin:0 0 8px;">
+      <div class="progress-bar-wrap" style="height:6px;margin:0 0 6px;">
         <div class="progress-bar-fill" style="width:{{ shift_cal_reward.progress_pct }}%;"></div>
       </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10.5px;margin-bottom:4px;">
+        <span class="muted">Goal: {{ shift_cal_reward.required_points }} pts ({{ shift_cal_reward.required_pct }}% of month)</span>
+        <strong style="color:var(--ink);">{% if shift_cal_reward.eligible %}Reached{% else %}{{ shift_cal_reward.points_remaining }} left{% endif %}</strong>
+      </div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10.5px;">
-        <span class="muted">Up to {{ shift_cal_reward.max_daily_points }} pts/day on time</span>
+        <span class="muted">{{ shift_cal_reward.max_daily_points }} pts/day max</span>
         {% if not is_rewards_page %}
           <a href="{% url 'rewards' %}?reward_month={{ shift_calendar.month_str }}" class="text-link">Details →</a>
         {% endif %}
