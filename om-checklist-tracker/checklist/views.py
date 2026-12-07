@@ -1644,6 +1644,7 @@ def admin_settings(request):
         + settings_obj.dgpr_daily_points
         + settings_obj.combo_daily_bonus
     )
+    map_sites = MapSite.objects.order_by("name")
 
     return render(request, "checklist/admin_settings.html", {
         "form": deadline_form,
