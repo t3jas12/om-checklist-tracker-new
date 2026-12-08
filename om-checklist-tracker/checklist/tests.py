@@ -2438,6 +2438,84 @@ class PreviewBackAndDeleteUserTests(TestCase):
             self.assertEqual(rec.note, "Dispatched Amazon Voucher")
 
 
+class NavAndFloatPrecisionTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="navadmin", password="secret", is_staff=True, is_superuser=True
+        )
+
+    def test_analytics_top_nav_and_map_dc_capacity_mwp_labels(self):
+        self.client.force_login(self.admin)
+        resp = self.client.get("/admin-settings/")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode()
+
+        # Analytics is a top-level pill next to Operations, removed from Monitoring dropdown
+        mon_start = html.index("Monitoring")
+        ops_start = html.index("Operations")
+        analytics_pos = html.index('class="reui-nav-trigger" href="/analytics/"')
+        admin_start = html.index("Administration")
+        self.assertNotIn('href="/analytics/"', html[mon_start:ops_start])
+        self.assertGreater(analytics_pos, ops_start)
+        self.assertLess(analytics_pos, admin_start)
+
+        # Map settings uses DC Capacity (MWp) instead of Generation (MWh)
+        self.assertIn("DC Capacity (MWp)", html)
+        self.assertNotIn("Generation (MWh)", html)
+
+        # Adding a map site reports MWp in flash message and /api/map-sites/
+        post_resp = self.client.post("/admin-settings/", {
+            "save_map_site": "1",
+            "name": "Bikaner Solar",
+            "state": "Rajasthan",
+            "latitude": "28.0229",
+            "longitude": "73.3119",
+            "generation_mwh": "50.5",
+        }, follow=True)
+        self.assertEqual(post_resp.status_code, 200)
+        self.assertContains(post_resp, "50.5 MWp")
+        api_resp = self.client.get("/api/map-sites/")
+        self.assertEqual(api_resp.status_code, 200)
+        self.assertContains(api_resp, "50.5 MWp DC Capacity")
+
+    def test_workbook_import_strips_ieee754_float_tails(self):
+        import io
+        from openpyxl import Workbook
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from checklist.services.workbook_import import _cell_text, import_uploaded_excel
+
+        # Direct IEEE-754 binary64 arithmetic artifacts like Excel 28 * 0.55 and 56 * 0.55
+        self.assertEqual(_cell_text(28 * 0.55), "15.4")
+        self.assertEqual(_cell_text(56 * 0.55), "30.8")
+        self.assertEqual(_cell_text(0.55), "0.55")
+        self.assertEqual(
+            _cell_text("Connected Capacity in Kw: 15.400000000000002"),
+            "Connected Capacity in Kw: 15.4",
+        )
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "PV Checklist"
+        ws.append(["String", "Total Modules", "Module Wp", "Connected Capacity in Kw", "Status Check"])
+        ws.append(["PV1", 28, 0.55, 28 * 0.55, ""])
+        ws.append(["PV2", 56, 0.55, 56 * 0.55, ""])
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        uploaded = SimpleUploadedFile(
+            "pv_strings.xlsx",
+            buf.read(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        tpl, count = import_uploaded_excel(uploaded, template_name="PV String Float Test")
+        self.assertEqual(count, 2)
+        stds = list(tpl.items.order_by("checkpoint_no").values_list("standard", flat=True))
+        self.assertEqual(stds[0], "Total Modules: 28 | Module Wp: 0.55 | Connected Capacity in Kw: 15.4")
+        self.assertEqual(stds[1], "Total Modules: 56 | Module Wp: 0.55 | Connected Capacity in Kw: 30.8")
+
+
+
 
 
 

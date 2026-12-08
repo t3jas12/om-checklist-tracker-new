@@ -438,7 +438,7 @@ class MapSiteForm(forms.ModelForm):
             "state": "State / Region",
             "latitude": "Latitude (°N)",
             "longitude": "Longitude (°E)",
-            "generation_mwh": "Generation (MWh)",
+            "generation_mwh": "DC Capacity (MWp)",
         }
         widgets = {
             "name": forms.TextInput(attrs={"placeholder": "e.g., Bhadla Solar Park"}),
@@ -463,5 +463,5 @@ class MapSiteForm(forms.ModelForm):
     def clean_generation_mwh(self):
         mwh = self.cleaned_data["generation_mwh"]
         if mwh < 0:
-            raise forms.ValidationError("Generation (MWh) cannot be negative.")
+            raise forms.ValidationError("DC Capacity (MWp) cannot be negative.")
         return mwh

@@ -148,12 +148,12 @@
   </section>
 </div>
 
-<!-- 3D India Map Sites & MWh Generation Panel -->
+<!-- 3D India Map Sites & DC Capacity (MWp) Panel -->
 <section class="panel" id="map-settings" style="margin-top: 20px;">
   <div class="panel-head">
     <div>
       <h2>3D India Map Sites</h2>
-      <p>Add solar sites with their India coordinates and generation (MWh). Bar heights on the login map scale automatically with each site's MWh generation.</p>
+      <p>Add solar sites with their India coordinates and DC capacity (MWp). Bar heights on the login map scale automatically with each site's MWp DC capacity.</p>
     </div>
     <span class="badge success">{{ map_sites|length }} Site{{ map_sites|length|pluralize }}</span>
   </div>
@@ -201,7 +201,7 @@
           <th>State / Region</th>
           <th>Latitude (°N)</th>
           <th>Longitude (°E)</th>
-          <th>Generation (MWh)</th>
+          <th>DC Capacity (MWp)</th>
           <th style="text-align:right;">Action</th>
         </tr>
       </thead>
@@ -212,7 +212,7 @@
           <td>{{ s.state|default:"—" }}</td>
           <td>{{ s.latitude|floatformat:4 }}</td>
           <td>{{ s.longitude|floatformat:4 }}</td>
-          <td><strong>{{ s.generation_mwh|floatformat:1 }} MWh</strong></td>
+          <td><strong>{{ s.generation_mwh|floatformat:1 }} MWp</strong></td>
           <td style="text-align:right; white-space:nowrap;">
             <a href="{% url 'admin-settings' %}?edit_map_site={{ s.id }}#map-settings" class="table-action" style="margin-right:12px;">Edit</a>
             <form method="post" style="display:inline; margin:0;">

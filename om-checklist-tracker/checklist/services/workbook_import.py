@@ -1,5 +1,6 @@
 import csv
 import io
+import math
 import re
 import shutil
 import subprocess
@@ -43,8 +44,42 @@ _FOOTER_PREFIXES = (
 )
 
 
+_LONG_FLOAT_RE = re.compile(r"(?<![A-Za-z0-9_.])(-?\d+\.\d{6,})(?![A-Za-z0-9_.])")
+
+
+def _format_clean_float(value):
+    """Format an Excel/Python float without IEEE-754 binary64 tail artifacts (e.g. 15.400000000000002 -> 15.4)."""
+    if math.isnan(value) or math.isinf(value):
+        return ""
+    rounded = round(value, 6)
+    if rounded == 0:
+        return "0"
+    formatted = f"{rounded:.6f}".rstrip("0").rstrip(".")
+    return "0" if formatted == "-0" else formatted
+
+
+def _clean_float_noise_in_text(text):
+    """Strip long IEEE-754 binary64 decimal tails inside imported strings (e.g. from XML/HTML/CSV)."""
+    def _repl(match):
+        raw = match.group(1)
+        try:
+            return _format_clean_float(float(raw))
+        except ValueError:
+            return raw
+
+    return _LONG_FLOAT_RE.sub(_repl, text)
+
+
 def _cell_text(value):
-    return "" if value is None else str(value).strip()
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return _format_clean_float(value)
+    return _clean_float_noise_in_text(str(value).strip())
 
 
 def _normalize_frequency(value):

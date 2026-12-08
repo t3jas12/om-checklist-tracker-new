@@ -452,7 +452,7 @@ class MonthlyRewardRecord(models.Model):
 
 
 class MapSite(models.Model):
-    """Site coordinates and MWh generation displayed on the 3D India Operations Map."""
+    """Site coordinates and DC capacity (MWp) displayed on the 3D India Operations Map."""
 
     name = models.CharField(max_length=120, unique=True)
     state = models.CharField(max_length=120, blank=True)
@@ -466,4 +466,4 @@ class MapSite(models.Model):
         ordering = ["name"]
 
     def __str__(self):
-        return f"{self.name} ({self.generation_mwh:.1f} MWh)"
+        return f"{self.name} ({self.generation_mwh:.1f} MWp)"

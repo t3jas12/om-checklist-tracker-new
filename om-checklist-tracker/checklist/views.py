@@ -1613,7 +1613,7 @@ def admin_settings(request):
             if map_form.is_valid():
                 site_obj = map_form.save()
                 action_word = "Updated" if instance else "Added"
-                messages.success(request, f"{action_word} '{site_obj.name}' ({site_obj.generation_mwh:.1f} MWh) on the 3D India Map.")
+                messages.success(request, f"{action_word} '{site_obj.name}' ({site_obj.generation_mwh:.1f} MWp) on the 3D India Map.")
                 return redirect("admin-settings")
             editing_map_site = instance
             for field_errors in map_form.errors.values():
@@ -1663,7 +1663,7 @@ def map_sites_json(request):
             "state": s.state,
             "coordinates": [s.longitude, s.latitude],
             "generation_mwh": s.generation_mwh,
-            "role": f"{s.generation_mwh:.1f} MWh Generation",
+            "role": f"{s.generation_mwh:.1f} MWp DC Capacity",
         }
         for s in MapSite.objects.filter(active=True).order_by("name")
     ]

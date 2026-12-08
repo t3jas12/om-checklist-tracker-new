@@ -200,7 +200,7 @@
           if (!object || !object.name) return null;
           const mwhText =
             typeof object.generation_mwh === 'number'
-              ? `${object.generation_mwh.toFixed(1)} MWh`
+              ? `${object.generation_mwh.toFixed(1)} MWp`
               : object.role || 'Operations Site';
           return {
             html: `
@@ -368,7 +368,7 @@
               },
             }),
 
-        // 6. Site Name & MWh Pointers
+        // 6. Site Name & MWp Pointers
         new global.deck.TextLayer({
           id: 'ism-site-labels',
           data: this.sites,
@@ -376,7 +376,7 @@
           pickable: true,
           getPosition: (d) => [d.coordinates[0], d.coordinates[1], (this.is3D ? getSiteElevation(d) : 0) + 22000],
           getText: (d) =>
-            typeof d.generation_mwh === 'number' ? `${d.name} • ${d.generation_mwh.toFixed(1)} MWh` : d.name,
+            typeof d.generation_mwh === 'number' ? `${d.name} • ${d.generation_mwh.toFixed(1)} MWp` : d.name,
           getSize: 11.5,
           getTextAnchor: 'start',
           getAlignmentBaseline: 'center',

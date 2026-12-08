@@ -21,7 +21,8 @@
       <span class="cutoff-sub">{{ cutoff_info.status_label }}</span>
     </div>
     {% if is_dgpr_admin %}
-    <a class="button secondary" href="{% url 'dgpr:setup' %}?site={{ site.id }}&month={{ month_str }}">Configure Inverters &amp; Import</a>
+    <a class="button secondary" href="?site={{ site.id }}&month={{ month_str }}&tab=upload">Upload &amp; Import</a>
+    <a class="button secondary" href="{% url 'dgpr:setup' %}?site={{ site.id }}&month={{ month_str }}">Configure Inverters</a>
     {% endif %}
     <a class="button primary" href="{% url 'dgpr:export-xlsx' %}?site={{ site.id }}&month={{ month_str }}">Export Monthly DGPR Excel <span>↓</span></a>
   </div>
@@ -204,6 +205,7 @@
     <span class="dgpr-tab-cluster-label">Entry</span>
     <a class="admin-tab {% if tab == 'filing' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=filing&date={{ selected_date|date:'Y-m-d' }}">Daily Filing</a>
     <a class="admin-tab {% if tab == 'cleaning' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=cleaning">Cleaning Register</a>
+    <a class="admin-tab {% if tab == 'remarks' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=remarks">Inverter Remarks</a>
   </div>
   <div class="dgpr-tab-cluster">
     <span class="dgpr-tab-cluster-label">Performance</span>
@@ -217,7 +219,9 @@
   <div class="dgpr-tab-cluster">
     <span class="dgpr-tab-cluster-label">Reports</span>
     <a class="admin-tab {% if tab == 'summary' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=summary">Summary</a>
+    <a class="admin-tab {% if tab == 'export' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=export">Export Workbook</a>
     {% if is_dgpr_admin %}
+    <a class="admin-tab {% if tab == 'upload' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=upload">Upload DGPR</a>
     <a class="admin-tab {% if tab == 'settings' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=settings">Settings</a>
     {% endif %}
   </div>
@@ -370,35 +374,138 @@
   </aside>
 </div>
 
-<section class="panel" style="margin-top: 18px;">
-  <div class="panel-head">
-    <div>
-      <h2>Monthly Lowest Performing Inverter Remark ({{ month_name }})</h2>
-      <p>Explain the reason for the lowest performing inverter this month. This remark is shown to Admin in Analytics → Inverters.</p>
+{% elif tab == 'upload' and is_dgpr_admin %}
+<div class="split-layout">
+  <section class="panel create-panel">
+    <h2>Upload &amp; Import DGPR Sheet — {{ site.name }}</h2>
+    <p>Upload a populated <code>.xlsx</code>, <code>.xls</code>, or <code>.csv</code> workbook containing a <strong>GENERATION</strong> sheet (and optional <strong>Cleaning Register</strong> sheet) to load inverters and daily readings directly into <strong>{{ site.name }}</strong>.</p>
+    <form method="post" action="{% url 'dgpr:import-excel' %}" enctype="multipart/form-data">
+      {% csrf_token %}
+      <input type="hidden" name="from_tab" value="upload">
+      <input type="hidden" name="month" value="{{ month_str }}">
+      <label>Target Solar Site</label>
+      <select name="site">
+        {% for s in sites %}
+        <option value="{{ s.id }}" {% if s.id == site.id %}selected{% endif %}>{{ s.name }}</option>
+        {% endfor %}
+      </select>
+      <label>DGPR Excel / CSV File</label>
+      {{ import_form.file }}
+      <button class="button primary full" type="submit">Upload &amp; Import DGPR Sheet</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div><h2>Expected Workbook Structure &amp; Setup</h2><p>Separated from inverter hardware configuration for cleaner workflows</p></div>
     </div>
-    {% if lowest_inverter_name %}
-      <span class="badge pending">Lowest: {{ lowest_inverter_name }}</span>
-    {% endif %}
-  </div>
-  <form method="post" action="{% url 'dgpr:save-lowest-remark' %}" style="display:grid; gap:10px;">
-    {% csrf_token %}
-    <input type="hidden" name="site" value="{{ site.id }}">
-    <input type="hidden" name="month" value="{{ month_str }}">
-    <div style="display:grid; grid-template-columns: minmax(180px, 260px) 1fr; gap:12px; align-items:start;">
+    <ul style="margin:0 0 16px;padding-left:18px;font-size:12px;color:var(--ink-2);display:grid;gap:6px;">
+      <li><strong>GENERATION sheet:</strong> <code>S.R. No.</code>, <code>Inverter No.</code>, <code>Inverter Capacity (KW)</code>, <code>Total Modules</code>, <code>DC Capacity</code>, daily dates, <code>Irradiation</code>, and <code>Net Billed</code> rows.</li>
+      <li><strong>Cleaning Register sheet (optional):</strong> Matching inverter rows with daily cleaned-module counts and <code>Cycles Completed</code>.</li>
+    </ul>
+    <div style="padding:12px 14px;border-radius:8px;background:#f4f9f6;border:1px solid #d7e4dd;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+      <div style="font-size:12px;color:var(--ink-2);">Need to add, edit, or remove individual inverters manually?</div>
+      <a class="button secondary" href="{% url 'dgpr:setup' %}?site={{ site.id }}&month={{ month_str }}">Configure Site Inverters →</a>
+    </div>
+  </section>
+</div>
+
+{% elif tab == 'export' %}
+<div class="split-layout">
+  <section class="panel create-panel">
+    <h2>Export Monthly DGPR Excel Workbook</h2>
+    <p>Choose a site and month below to generate and download the complete 8-sheet live-formula DGPR Excel workbook (<code>.xlsx</code>).</p>
+    <form method="get" action="{% url 'dgpr:export-xlsx' %}">
+      {% if is_dgpr_admin %}
+      <label>Solar Site</label>
+      <select name="site">
+        {% for s in sites %}
+        <option value="{{ s.id }}" {% if s.id == site.id %}selected{% endif %}>{{ s.name }}</option>
+        {% endfor %}
+      </select>
+      {% else %}
+      <input type="hidden" name="site" value="{{ site.id }}">
+      <label>Assigned Site</label>
+      <input type="text" value="{{ site.name }}" disabled>
+      {% endif %}
+      <label>Month</label>
+      <input type="month" name="month" value="{{ month_str }}" required>
+      <button class="button primary full" type="submit">Download 8-Sheet DGPR Workbook <span>↓</span></button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div><h2>Included Worksheets ({{ site.name }} · {{ month_name }})</h2><p>{{ report.logged_days_count }} / {{ report.days_in_month }} day(s) logged across {{ report.inverters|length }} active inverter(s)</p></div>
+    </div>
+    <ol style="margin:0;padding-left:20px;font-size:12px;color:var(--ink-2);display:grid;gap:6px;">
+      <li><strong>GENERATION</strong> — Daily inverter kWh, Irradiation, Net Billed, Net Diff &amp; PR</li>
+      <li><strong>Difference Vs Average</strong> — Percentage deviation per inverter (Red / Green / Yellow highlights)</li>
+      <li><strong>KWH-KWPDC</strong> — Specific yield, Plant Avg &amp; Days Max</li>
+      <li><strong>Gen Loss Vs Average</strong> — Daily kWh &amp; revenue variance vs average</li>
+      <li><strong>Gen. Loss Vs Top Performing Inv</strong> — Daily kWh &amp; revenue gap vs top inverter</li>
+      <li><strong>Daily CUF</strong> — Capacity Utilization Factor per inverter per day</li>
+      <li><strong>Summary</strong> — CUF ranking, monthly MTD KPIs vs projected targets &amp; extremes</li>
+      <li><strong>Cleaning Register</strong> — Daily modules cleaned per inverter &amp; Cycles Completed</li>
+    </ol>
+  </section>
+</div>
+
+{% elif tab == 'remarks' %}
+<div class="split-layout">
+  <section class="panel">
+    <div class="panel-head">
       <div>
-        <label for="id_lowest_inverter_name" style="display:block;font-size:11px;font-weight:700;color:#53645d;margin-bottom:5px;">Lowest Performing Inverter</label>
-        <input id="id_lowest_inverter_name" type="text" name="lowest_inverter_name" value="{{ lowest_inverter_name }}" placeholder="e.g., Inverter 2" style="width:100%;border:1px solid #dfe7e2;border-radius:7px;padding:9px 11px;font-size:12px;">
+        <h2>Monthly Lowest Performing Inverter Remark ({{ month_name }})</h2>
+        <p>Explain the reason for the lowest performing inverter this month. Shown to Admin in Analytics → Inverters.</p>
       </div>
-      <div>
-        <label for="id_lowest_remark" style="display:block;font-size:11px;font-weight:700;color:#53645d;margin-bottom:5px;">Reason for Lowest Performing Inverter</label>
-        <textarea id="id_lowest_remark" name="remark" rows="2" placeholder="Enter reason (e.g., string fuse fault, shading, cleaning delay, grid trip)..." style="width:100%;border:1px solid #dfe7e2;border-radius:7px;padding:9px 11px;font-size:12px;resize:vertical;">{{ lowest_remark }}</textarea>
+      {% if lowest_inverter_name %}
+        <span class="badge pending">Lowest: {{ lowest_inverter_name }}</span>
+      {% endif %}
+    </div>
+    <form method="post" action="{% url 'dgpr:save-lowest-remark' %}" style="display:grid; gap:12px;">
+      {% csrf_token %}
+      <input type="hidden" name="site" value="{{ site.id }}">
+      <input type="hidden" name="month" value="{{ month_str }}">
+      <div style="display:grid; grid-template-columns: minmax(180px, 250px) 1fr; gap:12px; align-items:start;">
+        <div>
+          <label for="id_lowest_inverter_name" style="display:block;font-size:11px;font-weight:700;color:#53645d;margin-bottom:5px;">Lowest Performing Inverter</label>
+          <input id="id_lowest_inverter_name" type="text" name="lowest_inverter_name" value="{{ lowest_inverter_name }}" placeholder="e.g., Inverter 2" style="width:100%;border:1px solid #dfe7e2;border-radius:7px;padding:9px 11px;font-size:12px;">
+        </div>
+        <div>
+          <label for="id_lowest_remark" style="display:block;font-size:11px;font-weight:700;color:#53645d;margin-bottom:5px;">Reason / Observation for Lowest Performing Inverter</label>
+          <textarea id="id_lowest_remark" name="remark" rows="3" placeholder="Enter reason (e.g., string fuse fault, shading, cleaning delay, grid trip)..." style="width:100%;border:1px solid #dfe7e2;border-radius:7px;padding:9px 11px;font-size:12px;resize:vertical;">{{ lowest_remark }}</textarea>
+        </div>
       </div>
+      <div style="display:flex; justify-content:flex-end;">
+        <button type="submit" class="button primary">Save Monthly Remark</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div><h2>Saved Monthly Remarks — {{ site.name }}</h2><p>Recent lowest-performing inverter notes logged for this plant</p></div>
     </div>
-    <div style="display:flex; justify-content:flex-end;">
-      <button type="submit" class="button primary">Save Monthly Remark</button>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Month</th><th>Lowest Inverter</th><th>Remark</th><th>Updated</th></tr></thead>
+        <tbody>
+          {% for rm in site_remarks_history %}
+          <tr>
+            <td><strong><a href="?site={{ site.id }}&month={{ rm.year }}-{{ rm.month|stringformat:'02d' }}&tab=remarks">{{ rm.year }}-{{ rm.month|stringformat:'02d' }}</a></strong></td>
+            <td>{{ rm.lowest_inverter_name|default:"—" }}</td>
+            <td>{{ rm.remark|default:"—" }}</td>
+            <td>{{ rm.updated_at|date:"d M Y" }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4" class="empty">No inverter remarks logged for {{ site.name }} yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
-  </form>
-</section>
+  </section>
+</div>
 
 {% elif tab == 'generation' %}
 <section class="panel">

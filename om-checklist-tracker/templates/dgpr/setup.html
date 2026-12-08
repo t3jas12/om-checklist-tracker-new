@@ -4,9 +4,9 @@
 <div class="crumb"><a href="{% url 'dgpr:dashboard' %}?site={{ site.id }}&month={{ month_str }}">← Back to DGPR Filing</a></div>
 <div class="page-heading compact">
   <div>
-    <div class="eyebrow">SITE INVERTER CONFIGURATION &amp; IMPORT</div>
+    <div class="eyebrow">SITE INVERTER CONFIGURATION</div>
     <h1>{{ site.name }}</h1>
-    <p>Define each site's predefined inverter specs directly from your DGPR sheet or import an existing sheet.</p>
+    <p>Define each site's predefined inverter specs (capacity, module count, kWp) for daily DGPR tracking.</p>
   </div>
   <form method="get" class="filter-bar" style="margin:0;">
     <input type="hidden" name="month" value="{{ month_str }}">
@@ -67,15 +67,9 @@
 
   <div>
     <section class="panel create-panel">
-      <h2>Import Existing GENERATION Sheet</h2>
-      <p>Optional shortcut: upload an `.xlsx` / `.csv` formatted like <code>DPGR October 26_DL04 Dhansa.xlsx</code> to load its inverters &amp; daily values into <strong>{{ site.name }}</strong>.</p>
-      <form method="post" action="{% url 'dgpr:import-excel' %}" enctype="multipart/form-data">
-        {% csrf_token %}
-        <input type="hidden" name="site" value="{{ site.id }}">
-        <input type="hidden" name="month" value="{{ month_str }}">
-        <label>Excel / CSV File</label>{{ import_form.file }}
-        <button class="button secondary full" type="submit">Import GENERATION Sheet</button>
-      </form>
+      <h2>Upload / Import DGPR Sheet</h2>
+      <p>Uploading <code>.xlsx</code> / <code>.xls</code> / <code>.csv</code> DGPR sheets now lives in its own dedicated workspace for cleaner separation from inverter configuration.</p>
+      <a class="button primary full" href="{% url 'dgpr:dashboard' %}?site={{ site.id }}&month={{ month_str }}&tab=upload">Open Upload &amp; Import DGPR →</a>
     </section>
   </div>
 </div>

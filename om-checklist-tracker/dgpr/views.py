@@ -116,6 +116,9 @@ def dashboard(request):
     tab = request.GET.get("tab") or "filing"
     valid_tabs = {
         "filing",
+        "upload",
+        "export",
+        "remarks",
         "generation",
         "diff_avg",
         "kwh_kwpdc",
@@ -126,7 +129,7 @@ def dashboard(request):
         "summary",
         "settings",
     }
-    if tab not in valid_tabs or (not is_dgpr_admin and tab == "settings"):
+    if tab not in valid_tabs or (not is_dgpr_admin and tab in {"settings", "upload"}):
         tab = "filing"
 
     report = compute_monthly_dgpr(site, year, month) if site else None
@@ -327,6 +330,11 @@ def dashboard(request):
         or detected_lowest_inv
     )
 
+    site_remarks_history = (
+        list(DgprLowestInverterRemark.objects.filter(site=site).order_by("-year", "-month")[:12])
+        if site
+        else []
+    )
     return render(request, "dgpr/dashboard.html", {
         "sites": sites,
         "site": site,
@@ -350,6 +358,7 @@ def dashboard(request):
         "active_permissions": active_permissions,
         "permission_form": DgprDatePermissionForm(),
         "settings_form": settings_form,
+        "import_form": DgprWorkbookImportForm(),
         "solar_pulse": solar_pulse,
         "period_mode": effective_mode,
         "available_months": available_months,
@@ -359,6 +368,7 @@ def dashboard(request):
         "to_month_str": to_month_str,
         "lowest_remark": lowest_remark_obj.remark if lowest_remark_obj else "",
         "lowest_inverter_name": lowest_inverter_name,
+        "site_remarks_history": site_remarks_history,
     })
 
 
@@ -615,16 +625,18 @@ def delete_inverter(request, inverter_id):
 def import_excel(request):
     site = _get_site_or_404(request.POST.get("site"))
     month_str = request.POST.get("month") or timezone.localdate().strftime("%Y-%m")
+    from_tab = (request.POST.get("from_tab") or "").strip()
+    err_redirect = _dgpr_redirect(site.id, month_str, tab="upload") if from_tab == "upload" else redirect(f"{reverse('dgpr:setup')}?site={site.id}&month={month_str}")
     form = DgprWorkbookImportForm(request.POST, request.FILES)
     if not form.is_valid():
         messages.error(request, "Please select an Excel or CSV file.")
-        return redirect(f"{reverse('dgpr:setup')}?site={site.id}&month={month_str}")
+        return err_redirect
 
     try:
         res = import_dgpr_generation_sheet(site=site, uploaded_file=form.cleaned_data["file"], user=request.user)
     except Exception as exc:
         messages.error(request, f"Import failed: {exc}")
-        return redirect(f"{reverse('dgpr:setup')}?site={site.id}&month={month_str}")
+        return err_redirect
 
     imported_month = f"{res['year']}-{res['month']:02d}"
     messages.success(request, f"Imported {res['inverters']} inverter(s) and {res['days']} day(s) into {site.name} ({imported_month}).")
@@ -660,4 +672,4 @@ def save_lowest_inverter_remark(request):
         },
     )
     messages.success(request, f"Saved lowest performing inverter remark for {site.name} ({month_name}).")
-    return _dgpr_redirect(site.id, month_str, tab="filing")
+    return _dgpr_redirect(site.id, month_str, tab="remarks")

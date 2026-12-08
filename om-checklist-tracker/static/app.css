@@ -227,3 +227,42 @@ a.shift-cal-cell:hover{transform:translateY(-1px);box-shadow:0 3px 8px rgba(15,3
 @media(max-width:1180px){.login-page-main{padding:20px 16px 36px;display:block}.login-page-layout{grid-template-columns:1fr;gap:20px}.login-page-layout .login-wrap{min-height:490px}.login-map-panel{height:500px;min-height:500px}}
 #map-settings input{width:100%;border:1px solid #dfe7e2;background:#fff;border-radius:7px;padding:9px 11px;color:#324942;font-size:12px;outline:none}
 #map-settings input:focus{border-color:#64a88e;box-shadow:0 0 0 3px #e9f5ef}
+
+/* Floating Clear Liquid-Glass Pill Navbar & ReUI Hover Dropdowns */
+.topbar{position:sticky;top:12px;z-index:60;width:min(1260px,calc(100% - 32px));margin:14px auto 0;height:62px;padding:0 12px 0 20px;gap:16px;border-radius:999px;background:linear-gradient(180deg,rgba(255,255,255,.38) 0%,rgba(255,255,255,.20) 55%,rgba(255,255,255,.30) 100%);backdrop-filter:blur(20px) saturate(135%);-webkit-backdrop-filter:blur(20px) saturate(135%);border:1px solid rgba(255,255,255,.80);box-shadow:0 12px 32px rgba(15,35,29,.08),0 2px 8px rgba(15,35,29,.04),inset 0 1.5px 2px rgba(255,255,255,.94),inset 0 -2px 6px rgba(15,35,29,.05)}
+.container{padding:26px 24px 80px}
+.topbar nav{overflow:visible;justify-content:center}
+.reui-nav-list{display:flex;align-items:center;justify-content:center;list-style:none;margin:0;padding:0;gap:5px;flex-wrap:nowrap}
+.reui-nav-item{position:relative;flex-shrink:0}
+.reui-nav-trigger,.topbar nav>a,.topbar nav>a.dgpr-nav-btn{position:relative;overflow:hidden;cursor:pointer;display:inline-flex;align-items:center;gap:5px;height:38px;padding:8px 16px;border:1px solid transparent;border-radius:999px;background:transparent!important;color:#143833!important;font:600 13px 'DM Sans',sans-serif;white-space:nowrap;text-decoration:none;transition:background .24s ease,color .18s ease,box-shadow .28s ease,border-color .24s ease,transform .28s cubic-bezier(.18,1.35,.32,1)}
+.reui-nav-trigger::before,.topbar nav>a::before{content:"";position:absolute;inset:0;border-radius:999px;background:linear-gradient(180deg,rgba(255,255,255,.72) 0%,rgba(255,255,255,.06) 48%,transparent 65%);opacity:0;pointer-events:none;transition:opacity .22s ease,transform .28s ease;transform:scale(.96)}
+.reui-nav-trigger::after,.topbar nav>a::after{content:"";position:absolute;inset:-4px -35%;background:linear-gradient(110deg,transparent 28%,rgba(255,255,255,.72) 50%,transparent 72%);transform:translateX(-130%) rotate(8deg);opacity:0;pointer-events:none;transition:transform .62s cubic-bezier(.16,.84,.3,1),opacity .2s ease}
+.reui-nav-trigger[data-active="true"],.topbar nav>a.dgpr-nav-btn.active{background:linear-gradient(180deg,rgba(255,255,255,.38) 0%,rgba(255,255,255,.18) 100%)!important;border-color:rgba(255,255,255,.68);color:var(--green)!important;box-shadow:0 3px 10px rgba(15,35,29,.06),inset 0 1.5px 2px rgba(255,255,255,.90),inset 0 -1px 4px rgba(15,35,29,.05)}
+.reui-nav-trigger[data-active="true"]::before,.topbar nav>a.dgpr-nav-btn.active::before{opacity:.38;transform:scale(1)}
+.reui-nav-trigger:hover,.reui-nav-item[data-open="true"]>.reui-nav-trigger,.topbar nav>a:hover,.topbar nav>a.dgpr-nav-btn:hover{background:linear-gradient(180deg,rgba(255,255,255,.46) 0%,rgba(255,255,255,.14) 52%,rgba(255,255,255,.30) 100%)!important;backdrop-filter:blur(12px) saturate(145%);-webkit-backdrop-filter:blur(12px) saturate(145%);border-color:rgba(255,255,255,.90)!important;color:#0f2622!important;box-shadow:0 8px 22px rgba(15,35,29,.11),0 2px 6px rgba(15,35,29,.05),inset 0 1.5px 2px rgba(255,255,255,.96),inset 0 -2px 6px rgba(15,35,29,.07);transform:translateY(-1.5px) scale(1.045)}
+.reui-nav-trigger:hover::before,.reui-nav-item[data-open="true"]>.reui-nav-trigger::before,.topbar nav>a:hover::before{opacity:1;transform:scale(1)}
+.reui-nav-trigger:hover::after,.reui-nav-item[data-open="true"]>.reui-nav-trigger::after,.topbar nav>a:hover::after{opacity:1;transform:translateX(130%) rotate(8deg)}
+.reui-nav-trigger:focus-visible,.topbar nav>a:focus-visible{outline:2px solid #64a88e;outline-offset:1px}
+.reui-chevron{width:14px;height:14px;opacity:.65;flex-shrink:0;transition:transform .24s ease,color .18s ease}
+.reui-nav-item[data-open="true"]>.reui-nav-trigger .reui-chevron{transform:rotate(180deg);opacity:1;color:#0b2c27}
+.reui-nav-trigger.dgpr-nav-btn{font-weight:700!important}
+.account{gap:10px}
+.account .link-button{display:inline-flex;align-items:center;justify-content:center;height:38px;padding:0 16px;border-radius:999px;background:var(--green);color:#fff;font-size:12px;font-weight:700;box-shadow:0 4px 12px rgba(8,120,94,.24);transition:background-color .16s ease,transform .15s ease}
+.account .link-button:hover{background:var(--green-dark);transform:translateY(-.5px)}
+.reui-nav-popover{position:absolute;top:calc(100% + 6px);left:0;z-index:80;padding:8px;border-radius:10px;border:1px solid #dbe5df;background:#fff;box-shadow:0 16px 36px rgba(15,35,29,.14),0 2px 8px rgba(15,35,29,.06);opacity:0;visibility:hidden;pointer-events:none;transform:translateY(4px) scale(.97);transform-origin:top left;transition:opacity .16s ease,transform .16s ease,visibility .16s}
+.reui-nav-popover::before{content:"";position:absolute;top:-10px;left:0;right:0;height:10px}
+.reui-nav-item[data-open="true"]>.reui-nav-popover{opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0) scale(1)}
+.reui-nav-popover.is-flipped{left:auto;right:0;transform-origin:top right}
+.reui-nav-grid{display:grid;gap:4px;list-style:none;margin:0;padding:0}
+.reui-nav-grid.cols-2{grid-template-columns:repeat(2,minmax(215px,1fr));width:468px}
+.reui-nav-grid.cols-1{grid-template-columns:1fr;width:308px}
+.reui-menu-link{display:flex;align-items:flex-start;gap:11px;padding:9px 11px;border-radius:7px;text-decoration:none;color:var(--ink);white-space:normal!important;transition:background-color .14s ease,color .14s ease}
+.reui-menu-link:hover,.reui-menu-link[data-active="true"]{background:#edf6f2}
+.reui-menu-link:focus-visible{outline:2px solid #64a88e;outline-offset:-1px}
+.reui-menu-icon{display:grid;place-items:center;width:30px;height:30px;border-radius:7px;background:#f2f7f4;color:var(--green);border:1px solid #dfeae4;flex:0 0 auto;margin-top:1px;transition:background-color .14s ease,border-color .14s ease}
+.reui-menu-link:hover .reui-menu-icon,.reui-menu-link[data-active="true"] .reui-menu-icon{background:#dff2ea;border-color:#b7dfd0}
+.reui-menu-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
+.reui-menu-title{font-size:12.5px;font-weight:700;line-height:1.25;color:var(--ink)}
+.reui-menu-link:hover .reui-menu-title,.reui-menu-link[data-active="true"] .reui-menu-title{color:var(--green)}
+.reui-menu-desc{font-size:11px;line-height:1.35;color:var(--muted);font-weight:400}
+@media(max-width:960px){.topbar{height:auto;border-radius:24px;padding:10px 16px;flex-wrap:wrap}.topbar nav{overflow:visible;flex-wrap:wrap;justify-content:flex-start}.reui-nav-list{flex-wrap:wrap;gap:4px}.reui-nav-grid.cols-2{grid-template-columns:1fr;width:min(300px,88vw)}.reui-nav-grid.cols-1{width:min(300px,88vw)}}

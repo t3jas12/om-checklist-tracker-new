@@ -944,3 +944,71 @@ class DgprSystemTests(TestCase):
         self.assertRedirects(del_map, "/admin-settings/")
         self.assertFalse(MapSite.objects.filter(pk=ms.pk).exists())
 
+    def test_reui_admin_navbar_and_divided_dgpr_upload_export_remarks_tabs(self):
+        self._add_default_inverters(self.dhansa)
+
+        # Admin sees grouped ReUI hover dropdowns: Monitoring, Operations, Administration, Mail Reports, DGPR
+        self.client.force_login(self.admin)
+        home = self.client.get("/")
+        self.assertEqual(home.status_code, 200)
+        html = home.content.decode()
+        self.assertIn("data-reui-nav", html)
+        for label in (
+            "Monitoring",
+            "Operations",
+            "Administration",
+            "Mail Reports",
+            "Daily Filing &amp; Sheets",
+            "Upload &amp; Setup",
+            "Export Workbook",
+            "Inverter Remarks",
+        ):
+            self.assertIn(label, html)
+
+        # Daily Filing tab keeps header shortcuts and moves Lowest Remark out to tab=remarks
+        filing = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-10&tab=filing")
+        self.assertEqual(filing.status_code, 200)
+        self.assertContains(filing, "Upload &amp; Import")
+        self.assertContains(filing, "Configure Inverters")
+        self.assertContains(filing, "Export Monthly DGPR Excel")
+        self.assertNotContains(filing, "Save Monthly Remark")
+
+        # Dedicated Upload tab + separated /dgpr/setup/
+        up = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-10&tab=upload")
+        self.assertEqual(up.status_code, 200)
+        self.assertContains(up, "Upload &amp; Import DGPR Sheet")
+        self.assertContains(up, "Configure Site Inverters →")
+
+        setup = self.client.get(f"/dgpr/setup/?site={self.dhansa.pk}&month=2026-10")
+        self.assertEqual(setup.status_code, 200)
+        self.assertContains(setup, "Open Upload &amp; Import DGPR →")
+
+        # Dedicated Export & Remarks tabs
+        exp = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-10&tab=export")
+        self.assertEqual(exp.status_code, 200)
+        self.assertContains(exp, "Download 8-Sheet DGPR Workbook")
+
+        rem = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-10&tab=remarks")
+        self.assertEqual(rem.status_code, 200)
+        self.assertContains(rem, "Monthly Lowest Performing Inverter Remark")
+        self.assertContains(rem, "Saved Monthly Remarks")
+
+        # Saving remark redirects back to tab=remarks
+        post_rem = self.client.post("/dgpr/lowest-remark/save/", {
+            "site": self.dhansa.pk,
+            "month": "2026-10",
+            "lowest_inverter_name": "Inverter 2",
+            "remark": "Grid undervoltage trip",
+        })
+        self.assertIn("&tab=remarks", post_rem["Location"])
+
+        # Operator keeps flat navbar (no Admin dropdowns), can view export & remarks, cannot open tab=upload
+        self.client.force_login(self.operator)
+        op_up = self.client.get("/dgpr/?month=2026-10&tab=upload")
+        self.assertEqual(op_up.status_code, 200)
+        self.assertNotContains(op_up, "data-reui-nav")
+        self.assertNotContains(op_up, "Upload &amp; Import DGPR Sheet —")
+        self.assertEqual(self.client.get("/dgpr/?month=2026-10&tab=export").status_code, 200)
+        self.assertEqual(self.client.get("/dgpr/?month=2026-10&tab=remarks").status_code, 200)
+
+
