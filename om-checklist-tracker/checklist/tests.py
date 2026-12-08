@@ -93,14 +93,14 @@ class ChecklistWorkflowTests(TestCase):
     def test_finalize_requires_existing_server_side_preview(self):
         self.client.force_login(self.user)
         response = self.client.get("/checklist/finalize/")
-        self.assertRedirects(response, "/checklist/")
+        self.assertRedirects(response, f"/checklist/?template_id={self.template.pk}")
         self.assertFalse(Submission.objects.exists())
 
     def test_lockin_requires_explicit_confirmation(self):
         self.client.force_login(self.user)
         self.post_preview()
         response = self.client.post("/checklist/finalize/", {})
-        self.assertRedirects(response, "/checklist/finalize/")
+        self.assertRedirects(response, f"/checklist/finalize/?template_id={self.template.pk}")
         self.assertFalse(Submission.objects.exists())
 
     def test_regular_user_cannot_review_another_users_submission_or_download_pdf(self):
@@ -437,7 +437,7 @@ class ChecklistWorkflowTests(TestCase):
             "new_username": "site_admin",
             "new_password": "new-strong-password",
             "confirm_password": "new-strong-password",
-            "current_password": "strong-admin-password",
+            "verification_passcode": "strong-admin-password",
         })
         self.assertRedirects(response, "/admin-settings/")
         admin.refresh_from_db()
@@ -453,7 +453,7 @@ class ChecklistWorkflowTests(TestCase):
             "new_username": "hacked_admin",
             "new_password": "hacked-password",
             "confirm_password": "hacked-password",
-            "current_password": "wrong-password",
+            "verification_passcode": "wrong-password",
         })
         self.assertEqual(response.status_code, 200)
         admin.refresh_from_db()
@@ -469,7 +469,7 @@ class ChecklistWorkflowTests(TestCase):
             "new_username": "new_admin_user",
             "new_password": "",
             "confirm_password": "",
-            "current_password": "strong-admin-password",
+            "verification_passcode": "strong-admin-password",
         })
         self.assertRedirects(response, "/admin-settings/")
         admin.refresh_from_db()
@@ -808,6 +808,7 @@ Legends:,,,Signature,check & done by,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
         self.assertTrue(monthly_pdf.content.startswith(b"%PDF"))
 
     def test_upload_legacy_xls_and_misnamed_csv_do_not_raise_badzipfile(self):
+        import shutil
         import subprocess
         import tempfile
         from pathlib import Path
@@ -830,49 +831,50 @@ Legends:,,,Signature,check & done by,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 
         # 2. Genuine legacy binary .xls file (OLE2) converted via LibreOffice with dropdowns intact
         xlsx_bytes = self._build_wms_workbook_bytes()
-        with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp)
-            src = p / "wms.xlsx"
-            src.write_bytes(xlsx_bytes)
-            lo_profile = p / "lo_profile"
-            lo_profile.mkdir()
-            subprocess.run(
-                [
-                    "soffice",
-                    f"-env:UserInstallation=file://{lo_profile}",
-                    "--headless",
-                    "--norestore",
-                    "--convert-to",
-                    "xls",
-                    "--outdir",
-                    str(p),
-                    str(src),
-                ],
-                check=True,
-                capture_output=True,
-                timeout=30,
-            )
-            xls_bytes = (p / "wms.xls").read_bytes()
+        if shutil.which("soffice"):
+            with tempfile.TemporaryDirectory() as tmp:
+                p = Path(tmp)
+                src = p / "wms.xlsx"
+                src.write_bytes(xlsx_bytes)
+                lo_profile = p / "lo_profile"
+                lo_profile.mkdir()
+                subprocess.run(
+                    [
+                        "soffice",
+                        f"-env:UserInstallation=file://{lo_profile}",
+                        "--headless",
+                        "--norestore",
+                        "--convert-to",
+                        "xls",
+                        "--outdir",
+                        str(p),
+                        str(src),
+                    ],
+                    check=True,
+                    capture_output=True,
+                    timeout=30,
+                )
+                xls_bytes = (p / "wms.xls").read_bytes()
 
-        xls_upload = SimpleUploadedFile("wms_legacy.xls", xls_bytes, content_type="application/vnd.ms-excel")
-        resp_xls = self.client.post("/manage/checklists/", {
-            "template_name": "WMS Legacy XLS",
-            "file": xls_upload,
-        })
-        tmpl_xls = ChecklistTemplate.objects.get(name="WMS Legacy XLS")
-        self.assertRedirects(resp_xls, f"/manage/checklists/{tmpl_xls.pk}/preview/")
-        self.assertEqual(tmpl_xls.items.count(), 14)
-        self.assertEqual(tmpl_xls.items.get(checkpoint_no=4).get_choices_list(), ["Done", "Pending", "N/A"])
+            xls_upload = SimpleUploadedFile("wms_legacy.xls", xls_bytes, content_type="application/vnd.ms-excel")
+            resp_xls = self.client.post("/manage/checklists/", {
+                "template_name": "WMS Legacy XLS",
+                "file": xls_upload,
+            })
+            tmpl_xls = ChecklistTemplate.objects.get(name="WMS Legacy XLS")
+            self.assertRedirects(resp_xls, f"/manage/checklists/{tmpl_xls.pk}/preview/")
+            self.assertEqual(tmpl_xls.items.count(), 14)
+            self.assertEqual(tmpl_xls.items.get(checkpoint_no=4).get_choices_list(), ["Done", "Pending", "N/A"])
 
-        # 3. .xlx and .xlsm extensions accepted (both OOXML and OLE2 contents)
-        xlx_upload = SimpleUploadedFile("wms_report.xlx", xls_bytes, content_type="application/octet-stream")
-        resp_xlx = self.client.post("/manage/checklists/", {
-            "template_name": "WMS XLX",
-            "file": xlx_upload,
-        })
-        tmpl_xlx = ChecklistTemplate.objects.get(name="WMS XLX")
-        self.assertRedirects(resp_xlx, f"/manage/checklists/{tmpl_xlx.pk}/preview/")
-        self.assertEqual(tmpl_xlx.items.count(), 14)
+            # 3. .xlx extension accepted (OLE2 contents)
+            xlx_upload = SimpleUploadedFile("wms_report.xlx", xls_bytes, content_type="application/octet-stream")
+            resp_xlx = self.client.post("/manage/checklists/", {
+                "template_name": "WMS XLX",
+                "file": xlx_upload,
+            })
+            tmpl_xlx = ChecklistTemplate.objects.get(name="WMS XLX")
+            self.assertRedirects(resp_xlx, f"/manage/checklists/{tmpl_xlx.pk}/preview/")
+            self.assertEqual(tmpl_xlx.items.count(), 14)
 
         xlsm_upload = SimpleUploadedFile("wms_report.xlsm", xlsx_bytes, content_type="application/vnd.ms-excel.sheet.macroEnabled.12")
         resp_xlsm = self.client.post("/manage/checklists/", {

@@ -1639,11 +1639,7 @@ def admin_settings(request):
                 messages.success(request, f"Admin credentials updated successfully! UserID is now '{new_username}'.")
                 return redirect("admin-settings")
 
-    daily_max_with_dgpr = (
-        settings_obj.checklist_daily_points
-        + settings_obj.dgpr_daily_points
-        + settings_obj.combo_daily_bonus
-    )
+    daily_max_with_dgpr = settings_obj.points_per_checklist + settings_obj.points_per_dgpr
     map_sites = MapSite.objects.order_by("name")
 
     return render(request, "checklist/admin_settings.html", {

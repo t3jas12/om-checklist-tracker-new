@@ -2,6 +2,7 @@ from io import BytesIO
 
 from django.http import HttpResponse
 from openpyxl import Workbook
+from openpyxl.formatting.rule import FormulaRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
@@ -13,6 +14,74 @@ _GRID = Border(left=_THIN, right=_THIN, top=_THIN, bottom=_THIN)
 
 _YELLOW_FILL = PatternFill("solid", fgColor="FFFF00")
 _CLEAR_FILL = PatternFill(fill_type=None)
+_DAY_BEST_FILL = PatternFill("solid", fgColor="E2EFDA")
+_DAY_WORST_FILL = PatternFill("solid", fgColor="FEE2E2")
+_NEGATIVE_FILL = PatternFill("solid", fgColor="FFF2CC")
+
+
+def _highlight_daily_best_worst(
+    ws, metric_key, data, inverters, dates, inv_start, first_day_col, *, highlight_negative=False
+):
+    """
+    Highlight each day's best (light green) and worst (light red) inverter cell
+    via both static fill for filed days and Excel Conditional Formatting rules.
+    When highlight_negative=True, non-extreme cells with values < 0 are filled light yellow.
+    """
+    n_inv = len(inverters)
+    if n_inv == 0:
+        return
+    inv_end = inv_start + n_inv - 1
+    for di, d in enumerate(dates):
+        col = first_day_col + di
+        cl = get_column_letter(col)
+        rng = f"{cl}{inv_start}:{cl}{inv_end}"
+        col_range = f"{cl}${inv_start}:{cl}${inv_end}"
+        if n_inv >= 2:
+            ws.conditional_formatting.add(
+                rng,
+                FormulaRule(
+                    formula=[f"AND(ISNUMBER({cl}{inv_start}),COUNT({col_range})>=2,{cl}{inv_start}=MAX({col_range}),MAX({col_range})<>MIN({col_range}))"],
+                    stopIfTrue=True,
+                    fill=_DAY_BEST_FILL,
+                ),
+            )
+            ws.conditional_formatting.add(
+                rng,
+                FormulaRule(
+                    formula=[f"AND(ISNUMBER({cl}{inv_start}),COUNT({col_range})>=2,{cl}{inv_start}=MIN({col_range}),MAX({col_range})<>MIN({col_range}))"],
+                    stopIfTrue=True,
+                    fill=_DAY_WORST_FILL,
+                ),
+            )
+        if highlight_negative:
+            ws.conditional_formatting.add(
+                rng,
+                FormulaRule(
+                    formula=[f"AND(ISNUMBER({cl}{inv_start}),{cl}{inv_start}<0)"],
+                    fill=_NEGATIVE_FILL,
+                ),
+            )
+
+        day_inv = data["daily"][d]["inverters"]
+        numeric = [
+            (inv_start + idx, day_inv[inv.id][metric_key])
+            for idx, inv in enumerate(inverters)
+            if day_inv[inv.id][metric_key] is not None
+        ]
+        if not numeric:
+            continue
+        has_distinct_extremes = False
+        max_v = max(v for _, v in numeric)
+        min_v = min(v for _, v in numeric)
+        if len(numeric) >= 2 and abs(max_v - min_v) > 1e-9:
+            has_distinct_extremes = True
+        for row_idx, val in numeric:
+            if has_distinct_extremes and abs(val - max_v) <= 1e-9:
+                ws.cell(row_idx, col).fill = _DAY_BEST_FILL
+            elif has_distinct_extremes and abs(val - min_v) <= 1e-9:
+                ws.cell(row_idx, col).fill = _DAY_WORST_FILL
+            elif highlight_negative and val < -1e-12:
+                ws.cell(row_idx, col).fill = _NEGATIVE_FILL
 
 _META_HDR_FONT = Font(name="Calibri", bold=True, size=12, color="000000")
 _DATE_HDR_FONT = Font(name="Calibri", bold=True, size=11, color="000000")
@@ -46,13 +115,15 @@ def _style_meta_headers(ws, row_idx, headers, row_height=30):
 
 def build_dgpr_excel_bytes(site, year, month):
     """
-    Build the exact 6-sheet DGPR Excel workbook matching the reference template:
+    Build the 8-sheet DGPR Excel workbook matching the reference template:
       1. GENERATION
       2. Difference Vs Average
       3. KWH-KWPDC
       4. Gen Loss Vs Average
       5. Gen. Loss Vs Top Performing Inv
       6. Daily CUF
+      7. Summary
+      8. Cleaning Register
     All derived values use Excel formulas; revenue columns show 'N/A' when site tariff is blank.
     """
     data = compute_monthly_dgpr(site, year, month)
@@ -365,6 +436,9 @@ def build_dgpr_excel_bytes(site, year, month):
             c.number_format = "0.00%"
     if n_inv > 0:
         _apply_grid_borders(ws2, 1, 1, inv_end, s_last_day)
+        _highlight_daily_best_worst(
+            ws2, "diff_vs_avg_pct", data, inverters, dates, inv_start, s_first_day, highlight_negative=True
+        )
 
     # =========================================================
     # Sheet 3: KWH-KWPDC
@@ -417,6 +491,7 @@ def build_dgpr_excel_bytes(site, year, month):
             max_c.alignment = _RIGHT
             max_c.number_format = "0.00"
         _apply_grid_borders(ws3, 1, 1, kwp_max_row, s_last_day)
+        _highlight_daily_best_worst(ws3, "sy", data, inverters, dates, inv_start, s_first_day)
 
     # =========================================================
     # Sheet 4: Gen Loss Vs Average
@@ -503,6 +578,9 @@ def build_dgpr_excel_bytes(site, year, month):
     if n_inv > 0:
         max_c4 = tariff_col if tariff is not None else rev_daily_col
         _apply_grid_borders(ws4, 1, 1, inv_end, max_c4)
+        _highlight_daily_best_worst(
+            ws4, "loss_vs_avg_kwh", data, inverters, dates, inv_start, s_first_day, highlight_negative=True
+        )
 
     # =========================================================
     # Sheet 5: Gen. Loss Vs Top Performing Inv
@@ -545,6 +623,7 @@ def build_dgpr_excel_bytes(site, year, month):
             rv_c.alignment = _CENTER
     if n_inv > 0:
         _apply_grid_borders(ws5, 1, 1, inv_end, rev_col)
+        _highlight_daily_best_worst(ws5, "loss_vs_top_kwh", data, inverters, dates, inv_start, s_first_day)
 
     # =========================================================
     # Sheet 6: Daily CUF
@@ -565,6 +644,7 @@ def build_dgpr_excel_bytes(site, year, month):
             c.number_format = "0.00%"
     if n_inv > 0:
         _apply_grid_borders(ws6, 1, 1, inv_end, s_last_day)
+        _highlight_daily_best_worst(ws6, "cuf", data, inverters, dates, inv_start, s_first_day)
 
     # =========================================================
     # Sheet 7: Summary (Formatted Single-Page Executive Report)
@@ -1052,6 +1132,125 @@ def build_dgpr_excel_bytes(site, year, month):
     ws7.column_dimensions["G"].width = 12
     ws7.column_dimensions["H"].width = 15
     ws7.freeze_panes = "A8"
+
+    # =========================================================
+    # Sheet 8: Cleaning Register
+    # =========================================================
+    ws8 = wb.create_sheet("Cleaning Register")
+    cycles_col = total_col + 1
+    cycles_cl = get_column_letter(cycles_col)
+
+    _style_meta_headers(
+        ws8,
+        1,
+        ["S.R. No.", "Inverter No.", "Inverter Capacity (KW)", "Total Modules", "DC Capacity"],
+        row_height=28,
+    )
+    for di in range(n_days):
+        col = first_day_col + di
+        gen_cl = get_column_letter(col)
+        c = ws8.cell(1, col, f"=GENERATION!{gen_cl}1")
+        c.number_format = _DATE_NUM_FMT
+        c.font = _DATE_HDR_FONT
+        c.alignment = _CENTER
+        c.border = _GRID
+
+    c_tot_hdr = ws8.cell(1, total_col, "Total")
+    c_tot_hdr.font = _DATE_HDR_FONT
+    c_tot_hdr.alignment = _CENTER
+    c_tot_hdr.border = _GRID
+
+    c_cyc_hdr = ws8.cell(1, cycles_col, "Cycles Completed")
+    c_cyc_hdr.font = _DATE_HDR_FONT
+    c_cyc_hdr.alignment = _CENTER
+    c_cyc_hdr.border = _GRID
+
+    for idx, inv in enumerate(inverters):
+        r = inv_start + idx
+        ws8.row_dimensions[r].height = 17
+        c_sr = ws8.cell(r, 1, inv.sr_no)
+        c_sr.font = _BODY_FONT
+        c_sr.alignment = _CENTER
+
+        c_nm = ws8.cell(r, 2, inv.name)
+        c_nm.font = _INV_NAME_FONT
+        c_nm.alignment = _LEFT
+
+        c_ac = ws8.cell(r, 3, inv.inverter_capacity_kw)
+        c_ac.font = _BODY_FONT
+        c_ac.alignment = _CENTER
+
+        c_md = ws8.cell(r, 4, inv.total_modules)
+        c_md.font = _BODY_FONT
+        c_md.alignment = _CENTER
+        c_md.number_format = "0"
+
+        c_dc = ws8.cell(r, 5, f"=GENERATION!E{r}")
+        c_dc.font = _BODY_FONT
+        c_dc.alignment = _CENTER
+        c_dc.number_format = "0.0"
+
+        for di, d in enumerate(dates):
+            col = first_day_col + di
+            cleaned_val = data["daily"][d]["inverters"][inv.id]["cleaned"]
+            c = ws8.cell(r, col, cleaned_val)
+            c.font = _BODY_FONT
+            c.alignment = _RIGHT
+            c.number_format = "0"
+
+        ct = ws8.cell(r, total_col, f"=SUM({first_dl}{r}:{last_dl}{r})")
+        ct.font = _BODY_FONT
+        ct.alignment = _RIGHT
+        ct.number_format = "0"
+
+        cc = ws8.cell(r, cycles_col, f'=IF(D{r}=0,"",{tot_cl}{r}/D{r})')
+        cc.font = _BODY_FONT
+        cc.alignment = _RIGHT
+        cc.number_format = "0.00"
+
+    if n_inv > 0:
+        ws8.row_dimensions[tot_row].height = 18
+        d_tot = ws8.cell(tot_row, 4, f"=SUM(D{inv_start}:D{inv_end})")
+        d_tot.font = _BOLD_FONT
+        d_tot.alignment = _CENTER
+        d_tot.number_format = "0"
+
+        e_tot = ws8.cell(tot_row, 5, f"=SUM(E{inv_start}:E{inv_end})")
+        e_tot.font = _BOLD_FONT
+        e_tot.alignment = _CENTER
+        e_tot.number_format = "0.0"
+
+        for di in range(n_days):
+            col = first_day_col + di
+            cl = get_column_letter(col)
+            c = ws8.cell(tot_row, col, f"=SUM({cl}{inv_start}:{cl}{inv_end})")
+            c.font = _BOLD_FONT
+            c.alignment = _RIGHT
+            c.number_format = "0"
+
+        ct_all = ws8.cell(tot_row, total_col, f"=SUM({first_dl}{tot_row}:{last_dl}{tot_row})")
+        ct_all.font = _BOLD_FONT
+        ct_all.alignment = _RIGHT
+        ct_all.number_format = "0"
+
+        cc_all = ws8.cell(tot_row, cycles_col, f'=IF(D{tot_row}=0,"",{tot_cl}{tot_row}/D{tot_row})')
+        cc_all.font = _BOLD_FONT
+        cc_all.alignment = _RIGHT
+        cc_all.number_format = "0.00"
+
+        _apply_grid_borders(ws8, 1, 1, tot_row, cycles_col)
+    else:
+        _apply_grid_borders(ws8, 1, 1, 1, cycles_col)
+
+    ws8.column_dimensions["A"].width = 9.5
+    ws8.column_dimensions["B"].width = 24
+    ws8.column_dimensions["C"].width = 23
+    ws8.column_dimensions["D"].width = 15
+    ws8.column_dimensions["E"].width = 12.5
+    for col in range(first_day_col, total_col + 1):
+        ws8.column_dimensions[get_column_letter(col)].width = 11
+    ws8.column_dimensions[cycles_cl].width = 18
+    ws8.freeze_panes = "F2"
 
     out = BytesIO()
     wb.save(out)

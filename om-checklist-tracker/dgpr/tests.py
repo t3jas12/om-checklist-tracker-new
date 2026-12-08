@@ -177,6 +177,7 @@ class DgprSystemTests(TestCase):
                 "Gen. Loss Vs Top Performing Inv",
                 "Daily CUF",
                 "Summary",
+                "Cleaning Register",
             ],
         )
         ws1 = wb_na["GENERATION"]
@@ -201,12 +202,31 @@ class DgprSystemTests(TestCase):
         self.assertEqual(gen_tab.status_code, 200)
         self.assertContains(gen_tab, "PR Main Meter")
         self.assertContains(gen_tab, "73.19%")
+        expected_extremes = {
+            "Difference Vs Average": ("E6", "E3"),
+            "KWH-KWPDC": ("E6", "E3"),
+            "Gen Loss Vs Average": ("E2", "E3"),
+            "Gen. Loss Vs Top Performing Inv": ("E6", "E5"),
+            "Daily CUF": ("E6", "E3"),
+        }
         for sname in wb_na.sheetnames[1:6]:
             ws_sec = wb_na[sname]
             self.assertEqual(ws_sec["E1"].value, "=GENERATION!F1")
             self.assertEqual(ws_sec["E1"].number_format, r"d\-mmm\-yy")
             self.assertEqual(ws_sec["D2"].value, "=GENERATION!E2")
             self.assertTrue(str(ws_sec["E2"].value).startswith("="))
+            best_cell, worst_cell = expected_extremes[sname]
+            self.assertTrue(str(ws_sec[best_cell].fill.start_color.rgb).endswith("E2EFDA"))
+            self.assertTrue(str(ws_sec[worst_cell].fill.start_color.rgb).endswith("FEE2E2"))
+            self.assertGreater(len(ws_sec.conditional_formatting), 0)
+
+        # Negative (< 0) non-extreme cells on Difference Vs Average & Gen Loss Vs Average are light yellow (FFF2CC)
+        self.assertTrue(str(wb_na["Difference Vs Average"]["E5"].fill.start_color.rgb).endswith("FFF2CC"))
+        self.assertTrue(str(wb_na["Gen Loss Vs Average"]["E5"].fill.start_color.rgb).endswith("FFF2CC"))
+        # Positive non-extreme cells on those two sheets are NOT light yellow
+        self.assertFalse(str(wb_na["Difference Vs Average"]["E2"].fill.start_color.rgb).endswith("FFF2CC"))
+        # Gen. Loss Vs Top Performing Inv uses only best/worst highlights (not negative light yellow)
+        self.assertFalse(str(wb_na["Gen. Loss Vs Top Performing Inv"]["E3"].fill.start_color.rgb).endswith("FFF2CC"))
 
         ws_sum = wb_na["Summary"]
         self.assertEqual(ws_sum["A4"].value, "Best Performing Inverter (CUF)")
@@ -838,3 +858,89 @@ class DgprSystemTests(TestCase):
             self.assertEqual(op_resp.status_code, 200)
             self.assertContains(op_resp, "3300.0 kWh")
             self.assertNotContains(op_resp, "6600.0 kWh")
+
+    def test_analytics_map_sites_and_lowest_inverter_remark_endpoints(self):
+        import json
+        from checklist.models import MapSite
+        from dgpr.models import DgprLowestInverterRemark
+
+        invs = self._add_default_inverters(self.dhansa)
+        rec = DgprDailyRecord.objects.create(
+            site=self.dhansa, date=date(2026, 10, 20), irradiation=5.5, net_billed=10000.0
+        )
+        for idx, inv in enumerate(invs, start=1):
+            DgprInverterGeneration.objects.create(
+                daily_record=rec,
+                inverter=inv,
+                generation_kwh=2000.0 + idx * 100.0,
+                modules_cleaned=100,
+            )
+
+        # Login page + 3D map API
+        login_resp = self.client.get("/login/")
+        self.assertEqual(login_resp.status_code, 200)
+        self.assertContains(login_resp, "india-site-map")
+        map_resp = self.client.get("/api/map-sites/")
+        self.assertEqual(map_resp.status_code, 200)
+
+        # Admin: Analytics dashboard, JSON API, Inverter Remark, MapSite CRUD, and lowest remark
+        self.client.force_login(self.admin)
+        an_page = self.client.get("/analytics/")
+        self.assertEqual(an_page.status_code, 200)
+        self.assertContains(an_page, "Solar Insights")
+
+        an_json = self.client.get(f"/api/analytics/?site={self.dhansa.pk}&inv_month=2026-10")
+        self.assertEqual(an_json.status_code, 200)
+        payload = an_json.json()
+        self.assertIn("summary", payload)
+        self.assertIn("inverters_by_site", payload)
+
+        rem_api = self.client.post(
+            "/api/analytics/inverter-remark/",
+            data=json.dumps({
+                "site_id": self.dhansa.pk,
+                "inv_month": "2026-10",
+                "lowest_inverter_name": "Inverter 1",
+                "remark": "String 4 breaker tripped briefly",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(rem_api.status_code, 200)
+        self.assertTrue(rem_api.json().get("ok"))
+        self.assertEqual(
+            DgprLowestInverterRemark.objects.get(site=self.dhansa, year=2026, month=10).remark,
+            "String 4 breaker tripped briefly",
+        )
+
+        # DGPR page inline lowest inverter remark POST
+        dgpr_rem = self.client.post("/dgpr/lowest-remark/save/", {
+            "site": self.dhansa.pk,
+            "month": "2026-10",
+            "lowest_inverter_name": "Inverter 1",
+            "remark": "Updated from DGPR filing tab",
+        })
+        self.assertEqual(dgpr_rem.status_code, 302)
+        self.assertEqual(
+            DgprLowestInverterRemark.objects.get(site=self.dhansa, year=2026, month=10).remark,
+            "Updated from DGPR filing tab",
+        )
+
+        # Admin Settings MapSite add & delete
+        add_map = self.client.post("/admin-settings/", {
+            "add_map_site": "1",
+            "name": "Test Rajasthan Park",
+            "state": "Rajasthan",
+            "latitude": "27.5396",
+            "longitude": "71.9153",
+            "generation_mwh": "125.5",
+        })
+        self.assertRedirects(add_map, "/admin-settings/")
+        ms = MapSite.objects.get(name="Test Rajasthan Park")
+        self.assertContains(self.client.get("/api/map-sites/"), "Test Rajasthan Park")
+        del_map = self.client.post("/admin-settings/", {
+            "delete_map_site": "1",
+            "map_site_id": str(ms.pk),
+        })
+        self.assertRedirects(del_map, "/admin-settings/")
+        self.assertFalse(MapSite.objects.filter(pk=ms.pk).exists())
+
