@@ -1,0 +1,990 @@
+/* Liquid Glass Solar Analytics Dashboard (Scoped under .ixd) */
+.ixd-shell {
+  padding: 20px 20px 56px;
+  max-width: 1260px;
+  margin: 0 auto;
+}
+
+.ixd {
+  --frost: 0.42;
+  --text: #0e1f2a;
+  --muted: rgba(14, 31, 42, 0.64);
+  --faint: rgba(14, 31, 42, 0.46);
+  --edge: rgba(255, 255, 255, 0.72);
+  --edge-hi: rgba(255, 255, 255, 0.95);
+  --grid: rgba(14, 31, 42, 0.08);
+  --chip: rgba(255, 255, 255, 0.68);
+  --ring: #f2f8fd;
+  --prev: rgba(14, 31, 42, 0.36);
+  --cat-1: #08785e;
+  --cat-2: #0ea5e9;
+  --cat-3: #f59e0b;
+  --cat-4: #6366f1;
+  --cat-5: #ec4899;
+  --good-ink: #06765b;
+  --bad-ink: #b8401f;
+  --stage-bg: linear-gradient(135deg, rgba(227, 243, 237, 0.85) 0%, rgba(219, 234, 254, 0.82) 50%, rgba(240, 253, 244, 0.88) 100%);
+  --card-bg: rgba(255, 255, 255, calc(0.55 + var(--frost) * 0.35));
+  --shadow: 0 28px 70px -30px rgba(15, 50, 40, 0.2), 0 8px 24px -12px rgba(15, 50, 40, 0.12);
+
+  position: relative;
+  border-radius: 28px;
+  padding: 24px;
+  color: var(--text);
+  background: var(--stage-bg);
+  border: 1px solid var(--edge);
+  box-shadow: var(--shadow), inset 0 1px 1px var(--edge-hi);
+  backdrop-filter: blur(calc(6px + var(--frost) * 26px)) saturate(165%);
+  -webkit-backdrop-filter: blur(calc(6px + var(--frost) * 26px)) saturate(165%);
+  font-family: 'Manrope', 'DM Sans', system-ui, sans-serif;
+  transition: background 0.3s ease, color 0.3s ease;
+}
+
+.ixd[data-theme="dark"] {
+  color-scheme: dark;
+  --text: #f1f5f9;
+  --muted: rgba(241, 245, 249, 0.68);
+  --faint: rgba(241, 245, 249, 0.45);
+  --edge: rgba(255, 255, 255, 0.12);
+  --edge-hi: rgba(255, 255, 255, 0.24);
+  --grid: rgba(255, 255, 255, 0.08);
+  --chip: rgba(255, 255, 255, 0.09);
+  --ring: #0b1622;
+  --prev: rgba(241, 245, 249, 0.4);
+  --cat-1: #00ffa3;
+  --cat-2: #38bdf8;
+  --cat-3: #fbbf24;
+  --cat-4: #818cf8;
+  --cat-5: #f472b6;
+  --good-ink: #6ee7b7;
+  --bad-ink: #fca5a5;
+  --stage-bg: radial-gradient(circle at 12% 10%, rgba(0, 255, 163, 0.12), transparent 45%), radial-gradient(circle at 88% 85%, rgba(56, 189, 248, 0.12), transparent 45%), #09131f;
+  --card-bg: rgba(15, 28, 44, calc(0.55 + var(--frost) * 0.35));
+  --shadow: 0 34px 80px -30px rgba(0, 0, 0, 0.72);
+}
+
+.ixd *,
+.ixd *::before,
+.ixd *::after {
+  box-sizing: border-box;
+}
+
+.ixd-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+
+.ixd-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.ixd-brand-mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(135deg, #08785e, #0ea5e9);
+  box-shadow: 0 8px 18px -6px rgba(8, 120, 94, 0.5);
+}
+
+.ixd-glass {
+  background: var(--card-bg);
+  border: 1px solid var(--edge);
+  box-shadow: inset 0 1px 1px var(--edge-hi), 0 8px 24px -12px rgba(0, 0, 0, 0.18);
+  backdrop-filter: blur(calc(4px + var(--frost) * 20px)) saturate(160%);
+  -webkit-backdrop-filter: blur(calc(4px + var(--frost) * 20px)) saturate(160%);
+}
+
+/* Pill Tabs */
+.ixd-tabs {
+  position: relative;
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 999px;
+  gap: 2px;
+}
+
+.ixd-tabs button {
+  position: relative;
+  z-index: 1;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: 700 13px/1 Manrope, sans-serif;
+  padding: 10px 16px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.ixd-tabs button[aria-current="page"] {
+  color: var(--text);
+}
+
+.ixd-tabs .ixd-pill {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  border-radius: 999px;
+  background: var(--chip);
+  border: 1px solid var(--edge-hi);
+  box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.16);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ixd-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ixd-select {
+  border: 1px solid var(--edge);
+  background: var(--card-bg);
+  color: var(--text);
+  font: 600 12.5px Manrope, sans-serif;
+  padding: 8px 12px;
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+}
+
+.ixd-frost {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.ixd-frost input {
+  width: 72px;
+  accent-color: var(--cat-1);
+  cursor: pointer;
+}
+
+.ixd-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  color: var(--text);
+  padding: 0;
+}
+
+/* Header Toolbar */
+.ixd-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.ixd-toolbar h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.ixd-toolbar p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.ixd-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  gap: 2px;
+}
+
+.ixd-seg button {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: 700 12px Manrope, sans-serif;
+  padding: 7px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.ixd-seg button[aria-pressed="true"] {
+  background: var(--chip);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--edge-hi);
+}
+
+/* Cards & Grids */
+.ixd-stack {
+  display: grid;
+  gap: 16px;
+}
+
+.ixd-row-a {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 16px;
+}
+
+.ixd-row-c {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.ixd-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+
+.ixd-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+.ixd-card {
+  border-radius: 24px;
+  padding: 22px;
+  position: relative;
+  transition: transform 0.2s ease;
+}
+
+.ixd-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ixd-card-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.ixd-card-head .sub {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.ixd-tile {
+  padding: 18px 20px;
+}
+
+.ixd-tile .label {
+  font-size: 12.5px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.ixd-tile .value {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin-top: 6px;
+}
+
+.ixd-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--chip);
+}
+
+.ixd-delta.good { color: var(--good-ink); }
+.ixd-delta.bad { color: var(--bad-ink); }
+.ixd-delta .vs { color: var(--muted); font-weight: 500; }
+
+/* Ring Gauge */
+.ixd-ring-box {
+  position: relative;
+  width: 176px;
+  margin: 16px auto 10px;
+}
+
+.ixd-ring-box svg {
+  width: 100%;
+  display: block;
+}
+
+.ixd-ring-box .center {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+}
+
+.ixd-ring-box strong {
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.ixd-ring-box small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.ixd-v-note {
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted);
+  display: grid;
+  gap: 4px;
+}
+
+/* Bars */
+.ixd-b-cap {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 14px 0 10px;
+}
+
+.ixd-b-cap b {
+  color: var(--text);
+  margin-left: 4px;
+}
+
+.ixd-b-chart {
+  height: 168px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding-top: 10px;
+  border-bottom: 1px solid var(--grid);
+}
+
+.ixd-b-col {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  cursor: pointer;
+}
+
+.ixd-b-bar {
+  width: 100%;
+  max-width: 34px;
+  border-radius: 7px 7px 2px 2px;
+  background: linear-gradient(180deg, var(--cat-1), color-mix(in srgb, var(--cat-1) 42%, transparent));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  transition: height 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, transform 0.2s ease;
+}
+
+.ixd-b-col:hover .ixd-b-bar,
+.ixd-b-col.on .ixd-b-bar {
+  transform: translateY(-3px);
+  filter: brightness(1.1);
+}
+
+.ixd-b-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--faint);
+  margin-top: 8px;
+}
+
+.ixd-b-axis span {
+  flex: 1;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Horizontal Ranking Bars */
+.ixd-rank-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.ixd-rk {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.ixd-rk-val {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ixd-rk-bar {
+  grid-column: 1 / -1;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--grid);
+  overflow: hidden;
+}
+
+.ixd-rk-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--cat-1), var(--cat-2));
+  transition: width 0.6s ease;
+}
+
+/* Data Table Twin */
+.ixd details.twin {
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ixd details.twin summary {
+  cursor: pointer;
+  font-weight: 700;
+  width: max-content;
+}
+
+.ixd details.twin table {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+}
+
+.ixd details.twin th,
+.ixd details.twin td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--grid);
+  text-align: right;
+  font-size: 11.5px;
+}
+
+.ixd details.twin th:first-child,
+.ixd details.twin td:first-child {
+  text-align: left;
+}
+
+/* SVG Trend & Tooltip */
+.ixd-chart-wrap {
+  position: relative;
+  margin-top: 12px;
+}
+
+.ixd-tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  padding: 8px 11px;
+  border-radius: 12px;
+  font-size: 11.5px;
+  background: var(--card-bg);
+  border: 1px solid var(--edge-hi);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(14px);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  z-index: 10;
+  white-space: nowrap;
+}
+
+@media (max-width: 960px) {
+  .ixd-row-a,
+  .ixd-row-c {
+    grid-template-columns: 1fr;
+  }
+  .ixd-grid-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .ixd-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .ixd {
+    padding: 16px;
+    border-radius: 20px;
+  }
+  .ixd-grid-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ixd-cmp-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.ixd-cmp-select {
+  border: 1px solid var(--edge);
+  background: var(--chip);
+  color: var(--text);
+  font: 600 11.5px Manrope, sans-serif;
+  padding: 6px 10px;
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+}
+
+/* Site-Wise Inverter Pie / Donut Grid */
+.ixd-inv-pie-wrap {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  gap: 18px;
+  align-items: center;
+  margin-top: 16px;
+}
+
+.ixd-inv-pie-svg {
+  width: 190px;
+  height: 190px;
+  display: block;
+}
+
+.ixd-inv-slice {
+  cursor: pointer;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+  transform-origin: 95px 95px;
+}
+
+.ixd-inv-slice:hover,
+.ixd-inv-slice.on {
+  transform: scale(1.04);
+}
+
+.ixd-inv-legend {
+  display: grid;
+  gap: 7px;
+  padding-right: 4px;
+}
+
+.ixd-inv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  transition: background 0.15s ease;
+  cursor: pointer;
+}
+
+.ixd-inv-row:hover,
+.ixd-inv-row.on {
+  background: var(--chip);
+}
+
+.ixd-inv-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  min-width: 0;
+}
+
+.ixd-inv-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.ixd-inv-meta {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-size: 11.5px;
+}
+
+@media (max-width: 600px) {
+  .ixd-inv-pie-wrap {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  .ixd-inv-legend {
+    width: 100%;
+  }
+}
+
+/* Calendar Custom Date Range Filter */
+.ixd-cal-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  flex-wrap: wrap;
+}
+
+.ixd-cal-input {
+  border: 1px solid var(--edge);
+  background: var(--chip);
+  color: var(--text);
+  font: 600 11.5px Manrope, sans-serif;
+  padding: 5px 8px;
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+}
+
+.ixd-cal-btn {
+  border: 0;
+  background: var(--cat-1);
+  color: #fff;
+  font: 700 11.5px Manrope, sans-serif;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ixd-cal-btn:hover {
+  filter: brightness(1.08);
+}
+
+.ixd-b-val-top {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom Range Calendar Popover (mode="range" + quick-nav) */
+.ixd-cal-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.ixd-cal-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  z-index: 40;
+  width: 304px;
+  padding: 12px;
+  border-radius: 18px;
+  background: var(--card-bg);
+  border: 1px solid var(--edge-hi);
+  box-shadow: 0 24px 56px -18px rgba(0, 0, 0, 0.38), inset 0 1px 1px var(--edge-hi);
+  backdrop-filter: blur(24px) saturate(175%);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  user-select: none;
+}
+
+.ixd[data-theme="light"] .ixd-cal-popover {
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.ixd[data-theme="dark"] .ixd-cal-popover {
+  background: rgba(12, 22, 36, 0.94);
+}
+
+.ixd-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.ixd-cal-nav-btn {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ixd-cal-nav-btn:hover {
+  background: var(--chip);
+  color: var(--text);
+}
+
+.ixd-cal-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ixd-cal-title-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: 700 13px Manrope, sans-serif;
+  padding: 4px 7px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.ixd-cal-title-btn:hover,
+.ixd-cal-title-btn.active {
+  background: var(--chip);
+}
+
+.ixd-cal-sep {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.ixd-cal-weekdays,
+.ixd-cal-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.ixd-cal-weekdays span {
+  height: 28px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ixd-cal-days {
+  row-gap: 2px;
+}
+
+.ixd-cal-cell {
+  position: relative;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ixd-cal-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--cat-1) 14%, transparent);
+}
+
+.ixd-cal-band.mid { left: 0; right: 0; }
+.ixd-cal-band.start { left: 50%; right: 0; }
+.ixd-cal-band.end { left: 0; right: 50%; }
+
+.ixd-cal-day {
+  position: relative;
+  z-index: 1;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: 600 12.5px Manrope, sans-serif;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ixd-cal-day.outside {
+  color: var(--faint);
+}
+
+.ixd-cal-day:hover:not(.selected) {
+  background: var(--chip);
+}
+
+.ixd-cal-day.today:not(.selected) {
+  border: 1px solid var(--edge-hi);
+  font-weight: 800;
+}
+
+.ixd-cal-day.selected {
+  background: var(--cat-1);
+  color: #fff;
+  font-weight: 700;
+}
+
+.ixd[data-theme="dark"] .ixd-cal-day.selected {
+  color: #051b14;
+}
+
+.ixd-cal-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.ixd-cal-pick-btn {
+  height: 38px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: 600 12.5px Manrope, sans-serif;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.ixd-cal-pick-btn:hover {
+  background: var(--chip);
+}
+
+.ixd-cal-pick-btn.active {
+  background: var(--cat-1);
+  color: #fff;
+}
+
+.ixd[data-theme="dark"] .ixd-cal-pick-btn.active {
+  color: #051b14;
+}
+
+.ixd-cal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--grid);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ixd-cal-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.ixd-cal-clear {
+  border: 1px solid var(--edge);
+  background: transparent;
+  color: var(--muted);
+  font: 700 11px Manrope, sans-serif;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+/* Dark-mode select & option contrast fix */
+.ixd[data-theme="dark"] .ixd-select,
+.ixd[data-theme="dark"] .ixd-cmp-select {
+  background-color: #132236;
+  color: #f1f5f9;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.ixd[data-theme="dark"] .ixd-select option,
+.ixd[data-theme="dark"] .ixd-cmp-select option {
+  background-color: #0f1c2e;
+  color: #f1f5f9;
+}
+
+/* Month-only Site's User Remark column next to Inverter Pie */
+.ixd-inv-pie-wrap.with-remark {
+  grid-template-columns: 180px 1fr 220px;
+  align-items: start;
+}
+
+.ixd-inv-remark-box {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--chip);
+  border: 1px solid var(--edge);
+}
+
+.ixd-inv-remark-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.ixd-inv-lowest-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bad-ink) 16%, transparent);
+  color: var(--bad-ink);
+}
+
+.ixd-inv-remark-input {
+  width: 100%;
+  min-height: 76px;
+  resize: vertical;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: var(--card-bg);
+  color: var(--text);
+  font: 500 12px Manrope, sans-serif;
+  outline: none;
+}
+
+.ixd-inv-remark-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ixd-inv-remark-status {
+  font-size: 11px;
+  color: var(--good-ink);
+  font-weight: 700;
+}
+
+@media (max-width: 960px) {
+  .ixd-inv-pie-wrap.with-remark {
+    grid-template-columns: 1fr;
+  }
+}

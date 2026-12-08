@@ -3084,3 +3084,113 @@ def preview_checklist_template(request, template_id):
         "assigned_sites": template.site_checklists.all(),
         "selected_site": selected_site,
     })
+
+
+@login_required
+@user_passes_test(is_admin)
+def analytics_dashboard(request):
+    from dgpr.services.analytics import build_solar_analytics_payload
+
+    try:
+        range_days = int(request.GET.get("range", 30))
+    except (TypeError, ValueError):
+        range_days = 30
+    site_id = request.GET.get("site")
+    try:
+        site_id_int = int(site_id) if site_id else None
+    except (TypeError, ValueError):
+        site_id_int = None
+
+    initial_payload = build_solar_analytics_payload(
+        request.user, range_days=range_days, site_id=site_id_int
+    )
+    sites_qs = Site.objects.filter(active=True).order_by("name")
+    if not request.user.is_staff:
+        op_site = assigned_site(request.user)
+        sites_qs = sites_qs.filter(pk=op_site.pk) if op_site else sites_qs.none()
+
+    return render(request, "checklist/analytics.html", {
+        "initial_payload": initial_payload,
+        "available_sites": list(sites_qs),
+        "selected_site_id": site_id_int,
+        "selected_range": initial_payload["range_days"],
+    })
+
+
+@login_required
+@user_passes_test(is_admin)
+def analytics_data_json(request):
+    from dgpr.services.analytics import build_solar_analytics_payload
+
+    def _int_param(name, default):
+        try:
+            return int(request.GET.get(name, default))
+        except (TypeError, ValueError):
+            return default
+
+    range_days = _int_param("range", 30)
+    site_id = request.GET.get("site")
+    try:
+        site_id_int = int(site_id) if site_id else None
+    except (TypeError, ValueError):
+        site_id_int = None
+
+    payload = build_solar_analytics_payload(
+        request.user,
+        range_days=range_days,
+        site_id=site_id_int,
+        start_date_str=request.GET.get("start_date", "").strip() or None,
+        end_date_str=request.GET.get("end_date", "").strip() or None,
+        cmp_mode=request.GET.get("cmp_mode", "year"),
+        cmp_year=_int_param("cmp_year", 0) or None,
+        cmp_month=_int_param("cmp_month", 9),
+        cmp_quarter=_int_param("cmp_quarter", 4),
+        cmp_half=_int_param("cmp_half", 2),
+        cmp_from=_int_param("cmp_from", 1),
+        cmp_to=_int_param("cmp_to", 12),
+        cmp_years=_int_param("cmp_years", 5),
+        inv_month=request.GET.get("inv_month", "").strip() or None,
+    )
+    return JsonResponse(payload)
+
+
+@login_required
+@user_passes_test(is_admin)
+def save_inverter_remark(request):
+    import json
+    from dgpr.models import DgprLowestInverterRemark
+
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "POST required"}, status=405)
+
+    try:
+        body = json.loads(request.body.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({"ok": False, "error": "Invalid JSON"}, status=400)
+
+    site_id = body.get("site_id")
+    inv_month = str(body.get("inv_month") or "").strip()
+    remark_text = str(body.get("remark") or "").strip()
+    lowest_name = str(body.get("lowest_inverter_name") or "").strip()[:120]
+
+    if "-" not in inv_month:
+        return JsonResponse({"ok": False, "error": "Month (YYYY-MM) is required"}, status=400)
+    try:
+        yy, mm = [int(x) for x in inv_month.split("-", 1)]
+        if not (1 <= mm <= 12 and 2000 <= yy <= 2100):
+            raise ValueError()
+    except ValueError:
+        return JsonResponse({"ok": False, "error": "Invalid month format"}, status=400)
+
+    site = get_object_or_404(Site, pk=site_id)
+    obj, _ = DgprLowestInverterRemark.objects.update_or_create(
+        site=site,
+        year=yy,
+        month=mm,
+        defaults={
+            "lowest_inverter_name": lowest_name,
+            "remark": remark_text,
+            "updated_by": request.user,
+        },
+    )
+    return JsonResponse({"ok": True, "remark": obj.remark})

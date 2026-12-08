@@ -370,6 +370,36 @@
   </aside>
 </div>
 
+<section class="panel" style="margin-top: 18px;">
+  <div class="panel-head">
+    <div>
+      <h2>Monthly Lowest Performing Inverter Remark ({{ month_name }})</h2>
+      <p>Explain the reason for the lowest performing inverter this month. This remark is shown to Admin in Analytics → Inverters.</p>
+    </div>
+    {% if lowest_inverter_name %}
+      <span class="badge pending">Lowest: {{ lowest_inverter_name }}</span>
+    {% endif %}
+  </div>
+  <form method="post" action="{% url 'dgpr:save-lowest-remark' %}" style="display:grid; gap:10px;">
+    {% csrf_token %}
+    <input type="hidden" name="site" value="{{ site.id }}">
+    <input type="hidden" name="month" value="{{ month_str }}">
+    <div style="display:grid; grid-template-columns: minmax(180px, 260px) 1fr; gap:12px; align-items:start;">
+      <div>
+        <label for="id_lowest_inverter_name" style="display:block;font-size:11px;font-weight:700;color:#53645d;margin-bottom:5px;">Lowest Performing Inverter</label>
+        <input id="id_lowest_inverter_name" type="text" name="lowest_inverter_name" value="{{ lowest_inverter_name }}" placeholder="e.g., Inverter 2" style="width:100%;border:1px solid #dfe7e2;border-radius:7px;padding:9px 11px;font-size:12px;">
+      </div>
+      <div>
+        <label for="id_lowest_remark" style="display:block;font-size:11px;font-weight:700;color:#53645d;margin-bottom:5px;">Reason for Lowest Performing Inverter</label>
+        <textarea id="id_lowest_remark" name="remark" rows="2" placeholder="Enter reason (e.g., string fuse fault, shading, cleaning delay, grid trip)..." style="width:100%;border:1px solid #dfe7e2;border-radius:7px;padding:9px 11px;font-size:12px;resize:vertical;">{{ lowest_remark }}</textarea>
+      </div>
+    </div>
+    <div style="display:flex; justify-content:flex-end;">
+      <button type="submit" class="button primary">Save Monthly Remark</button>
+    </div>
+  </form>
+</section>
+
 {% elif tab == 'generation' %}
 <section class="panel">
   <div class="panel-head"><div><h2>Sheet 1: GENERATION ({{ month_name }})</h2><p>Exact daily matrix of inputs + derived PR &amp; Net Billed Difference</p></div></div>

@@ -262,3 +262,29 @@ def can_user_edit_dgpr_date(user, site, target_date, now=None):
     if target_date == today and GlobalSettings.is_open(now=now):
         return True
     return any(perm.covers_date(target_date, today=today) for perm in active_dgpr_permissions_for_site(site, now=now))
+
+
+class DgprLowestInverterRemark(models.Model):
+    """Monthly admin/site remark explaining the lowest performing inverter for a site."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="lowest_inverter_remarks")
+    year = models.PositiveIntegerField()
+    month = models.PositiveSmallIntegerField()
+    lowest_inverter_name = models.CharField(max_length=120, blank=True, default="")
+    remark = models.TextField(blank=True, default="")
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-year", "-month", "site__name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["site", "year", "month"],
+                name="unique_lowest_inv_remark_per_site_month",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.site.name} · {self.year}-{self.month:02d} Remark"

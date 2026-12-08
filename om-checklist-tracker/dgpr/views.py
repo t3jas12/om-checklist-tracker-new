@@ -25,6 +25,7 @@ from .models import (
     DgprDatePermission,
     DgprInverter,
     DgprInverterGeneration,
+    DgprLowestInverterRemark,
     DgprMonthlyTarget,
     DgprSiteSetting,
     active_dgpr_permissions_for_site,
@@ -299,6 +300,33 @@ def dashboard(request):
     from_month_str = f"{from_ym[0]:04d}-{from_ym[1]:02d}" if from_ym else ""
     to_month_str = f"{to_ym[0]:04d}-{to_ym[1]:02d}" if to_ym else ""
 
+    lowest_remark_obj = (
+        DgprLowestInverterRemark.objects.filter(site=site, year=year, month=month).first()
+        if site
+        else None
+    )
+    detected_lowest_inv = ""
+    if report and report.get("inverters") and report.get("inv_totals"):
+        invs_list = report["inverters"]
+        inv_totals = report["inv_totals"]
+        if isinstance(inv_totals, dict):
+            def _gen_val(inv):
+                entry = inv_totals.get(inv.id)
+                if isinstance(entry, dict):
+                    return entry.get("gen_total") or 0
+                return entry or 0
+
+            if any(_gen_val(inv) > 0 for inv in invs_list):
+                lowest_obj = min(invs_list, key=_gen_val)
+                detected_lowest_inv = lowest_obj.name
+        elif len(invs_list) == len(inv_totals) and any((t or 0) > 0 for t in inv_totals):
+            min_idx = min(range(len(inv_totals)), key=lambda i: inv_totals[i] or 0)
+            detected_lowest_inv = invs_list[min_idx].name
+    lowest_inverter_name = (
+        (lowest_remark_obj.lowest_inverter_name if lowest_remark_obj and lowest_remark_obj.lowest_inverter_name else "")
+        or detected_lowest_inv
+    )
+
     return render(request, "dgpr/dashboard.html", {
         "sites": sites,
         "site": site,
@@ -329,6 +357,8 @@ def dashboard(request):
         "selected_months_count": len(selected_month_strs),
         "from_month_str": from_month_str,
         "to_month_str": to_month_str,
+        "lowest_remark": lowest_remark_obj.remark if lowest_remark_obj else "",
+        "lowest_inverter_name": lowest_inverter_name,
     })
 
 
@@ -607,3 +637,27 @@ def export_xlsx(request):
     if not site:
         raise PermissionDenied
     return dgpr_excel_response(site, year, month)
+
+
+@_dgpr_required
+@require_POST
+def save_lowest_inverter_remark(request):
+    _, site, year, month, month_str, month_name = _resolve_site_and_month(request)
+    if not site:
+        messages.error(request, "No active site selected.")
+        return redirect("dgpr:dashboard")
+
+    remark = request.POST.get("remark", "").strip()
+    lowest_inv = request.POST.get("lowest_inverter_name", "").strip()[:120]
+    DgprLowestInverterRemark.objects.update_or_create(
+        site=site,
+        year=year,
+        month=month,
+        defaults={
+            "lowest_inverter_name": lowest_inv,
+            "remark": remark,
+            "updated_by": request.user,
+        },
+    )
+    messages.success(request, f"Saved lowest performing inverter remark for {site.name} ({month_name}).")
+    return _dgpr_redirect(site.id, month_str, tab="filing")

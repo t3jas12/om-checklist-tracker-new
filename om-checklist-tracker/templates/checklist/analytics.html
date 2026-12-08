@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Solar Analytics · O&amp;M Checklist Tracker{% endblock %}
+
+{% block extra_head %}
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="{% static 'css/solar-analytics.css' %}?v=12" />
+{% endblock %}
+
+{% block main_class %}ixd-shell{% endblock %}
+
+{% block content %}
+<div class="ixd" data-theme="light" data-ixd-root>
+  <div class="ixd-top">
+    <div class="ixd-brand">
+      <span class="ixd-brand-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16l5-5 4 4 7-8"/></svg>
+      </span>
+      <span>Solar Insights</span>
+    </div>
+
+    <nav class="ixd-tabs ixd-glass" aria-label="Analytics sections" data-ixd-tabs>
+      <span class="ixd-pill" data-ixd-pill aria-hidden="true"></span>
+      <button type="button" data-tab="overview" aria-current="page">Overview</button>
+      <button type="button" data-tab="generation">Generation</button>
+      <button type="button" data-tab="compliance">Compliance</button>
+      <button type="button" data-tab="inverters">Inverters</button>
+    </nav>
+
+    <div class="ixd-controls">
+      {% if available_sites|length > 1 %}
+      <select class="ixd-select ixd-glass" data-ixd-site-select aria-label="Filter by solar site">
+        <option value="">All Sites ({{ available_sites|length }})</option>
+        {% for s in available_sites %}
+          <option value="{{ s.id }}" {% if selected_site_id == s.id %}selected{% endif %}>{{ s.name }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+
+      <label class="ixd-frost ixd-glass" title="Adjust glass frost">
+        <span>Frost</span>
+        <input type="range" min="0" max="1" step="0.05" value="0.42" data-ixd-frost />
+      </label>
+
+      <button type="button" class="ixd-icon-btn ixd-glass" data-ixd-theme-btn aria-label="Switch to dark glass" title="Toggle Light / Dark Glass">☾</button>
+    </div>
+  </div>
+
+  <div data-ixd-view></div>
+</div>
+
+{{ initial_payload|json_script:"analytics-initial-data" }}
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{% static 'js/solar-analytics.js' %}?v=13"></script>
+{% endblock %}

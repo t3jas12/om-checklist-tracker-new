@@ -1,0 +1,550 @@
+from collections import defaultdict
+from datetime import timedelta
+
+from django.db.models import Avg, Count, Q, Sum
+from django.utils import timezone
+
+from checklist.models import Site, Submission
+from dgpr.models import (
+    DgprDailyRecord,
+    DgprInverter,
+    DgprInverterGeneration,
+    DgprLowestInverterRemark,
+    DgprMonthlyTarget,
+    operator_assigned_site,
+)
+
+
+def _safe_pct(num, den):
+    if not den:
+        return 0.0
+    return round((num / den) * 100.0, 1)
+
+
+MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def build_monthly_comparison(
+    site_ids,
+    sites,
+    anchor_year,
+    mode="year",
+    month=9,
+    quarter=4,
+    half=2,
+    from_month=1,
+    to_month=12,
+    years_back=5,
+):
+    """Build flexible comparison bars: full year by month, or month/quarter/half/custom range across N years."""
+    mode = mode if mode in ("year", "month_yoy", "quarter_yoy", "half_yoy", "custom_yoy") else "year"
+    years_back = max(2, min(15, int(years_back or 5)))
+    month = max(1, min(12, int(month or 9)))
+    quarter = max(1, min(4, int(quarter or 4)))
+    half = max(1, min(2, int(half or 2)))
+    from_month = max(1, min(12, int(from_month or 1)))
+    to_month = max(1, min(12, int(to_month or 12)))
+
+    if mode == "year":
+        inv_rows = (
+            DgprInverterGeneration.objects.filter(
+                daily_record__site_id__in=site_ids,
+                daily_record__date__year=anchor_year,
+            )
+            .values("daily_record__date__month", "daily_record__site__name")
+            .annotate(gen_kwh=Sum("generation_kwh"))
+        )
+        rec_rows = (
+            DgprDailyRecord.objects.filter(site_id__in=site_ids, date__year=anchor_year)
+            .values("date__month")
+            .annotate(net_kwh=Sum("net_billed"), irr=Avg("irradiation"))
+        )
+        rec_by_m = {r["date__month"]: r for r in rec_rows}
+        site_map = defaultdict(lambda: defaultdict(float))
+        for mr in inv_rows:
+            site_map[mr["daily_record__date__month"]][mr["daily_record__site__name"]] = round(
+                (mr["gen_kwh"] or 0.0) / 1000.0, 2
+            )
+
+        bars = []
+        for m_idx in range(1, 13):
+            by_site = {s.name: site_map[m_idx].get(s.name, 0.0) for s in sites}
+            rec = rec_by_m.get(m_idx, {})
+            bars.append(
+                {
+                    "label": MONTH_ABBR[m_idx - 1],
+                    "total_mwh": round(sum(by_site.values()), 2),
+                    "net_billed_mwh": round((rec.get("net_kwh") or 0.0) / 1000.0, 2),
+                    "avg_irr": round(float(rec.get("irr") or 0.0), 2),
+                    "by_site": by_site,
+                }
+            )
+        return {
+            "mode": mode,
+            "title": f"Monthly Generation ({anchor_year})",
+            "subtitle": f"Jan – Dec {anchor_year} across selected sites",
+            "bars": bars,
+        }
+
+    # Multi-year modes
+    if mode == "month_yoy":
+        target_months = [month]
+        title = f"{MONTH_ABBR[month - 1]} Comparison (Last {years_back} Years)"
+        subtitle = f"Every {MONTH_ABBR[month - 1]} from {anchor_year - years_back + 1} to {anchor_year}"
+        prefix = MONTH_ABBR[month - 1]
+    elif mode == "quarter_yoy":
+        q_start = (quarter - 1) * 3 + 1
+        target_months = [q_start, q_start + 1, q_start + 2]
+        title = f"Q{quarter} Comparison (Last {years_back} Years)"
+        subtitle = f"Q{quarter} ({MONTH_ABBR[q_start - 1]}–{MONTH_ABBR[q_start + 1]}) across {years_back} years"
+        prefix = f"Q{quarter}"
+    elif mode == "half_yoy":
+        target_months = list(range(1, 7)) if half == 1 else list(range(7, 13))
+        h_span = "Jan–Jun" if half == 1 else "Jul–Dec"
+        title = f"H{half} ({h_span}) Comparison (Last {years_back} Years)"
+        subtitle = f"Half-year {h_span} generation across {years_back} years"
+        prefix = f"H{half}"
+    else:  # custom_yoy
+        if from_month <= to_month:
+            target_months = list(range(from_month, to_month + 1))
+        else:
+            target_months = list(range(from_month, 13)) + list(range(1, to_month + 1))
+        span_lbl = f"{MONTH_ABBR[from_month - 1]}–{MONTH_ABBR[to_month - 1]}"
+        title = f"{span_lbl} Comparison (Last {years_back} Years)"
+        subtitle = f"Custom {span_lbl} window across {years_back} years"
+        prefix = span_lbl
+
+    target_years = list(range(anchor_year - years_back + 1, anchor_year + 1))
+
+    inv_rows = (
+        DgprInverterGeneration.objects.filter(
+            daily_record__site_id__in=site_ids,
+            daily_record__date__year__in=target_years,
+            daily_record__date__month__in=target_months,
+        )
+        .values("daily_record__date__year", "daily_record__site__name")
+        .annotate(gen_kwh=Sum("generation_kwh"))
+    )
+    rec_rows = (
+        DgprDailyRecord.objects.filter(
+            site_id__in=site_ids,
+            date__year__in=target_years,
+            date__month__in=target_months,
+        )
+        .values("date__year")
+        .annotate(net_kwh=Sum("net_billed"), irr=Avg("irradiation"))
+    )
+    rec_by_y = {r["date__year"]: r for r in rec_rows}
+    site_map = defaultdict(lambda: defaultdict(float))
+    for mr in inv_rows:
+        site_map[mr["daily_record__date__year"]][mr["daily_record__site__name"]] = round(
+            (mr["gen_kwh"] or 0.0) / 1000.0, 2
+        )
+
+    bars = []
+    for yr in target_years:
+        by_site = {s.name: site_map[yr].get(s.name, 0.0) for s in sites}
+        rec = rec_by_y.get(yr, {})
+        bars.append(
+            {
+                "label": f"{prefix} {yr}",
+                "total_mwh": round(sum(by_site.values()), 2),
+                "net_billed_mwh": round((rec.get("net_kwh") or 0.0) / 1000.0, 2),
+                "avg_irr": round(float(rec.get("irr") or 0.0), 2),
+                "by_site": by_site,
+            }
+        )
+
+    return {
+        "mode": mode,
+        "title": title,
+        "subtitle": subtitle,
+        "bars": bars,
+    }
+
+
+def build_solar_analytics_payload(
+    user,
+    range_days=30,
+    site_id=None,
+    start_date_str=None,
+    end_date_str=None,
+    cmp_mode="year",
+    cmp_year=None,
+    cmp_month=9,
+    cmp_quarter=4,
+    cmp_half=2,
+    cmp_from=1,
+    cmp_to=12,
+    cmp_years=5,
+    inv_month=None,
+):
+    """Aggregate live DGPR & Checklist data into a JSON-ready analytics payload."""
+    from datetime import date as _date
+
+    range_days = range_days if range_days in (7, 14, 30, 90) else 30
+
+    sites_qs = Site.objects.filter(active=True).order_by("name")
+    if not user.is_staff:
+        assigned = operator_assigned_site(user)
+        sites_qs = sites_qs.filter(pk=assigned.pk) if assigned else sites_qs.none()
+    elif site_id:
+        sites_qs = sites_qs.filter(pk=site_id)
+
+    sites = list(sites_qs)
+    site_ids = [s.id for s in sites]
+
+    latest_dgpr = (
+        DgprDailyRecord.objects.filter(site_id__in=site_ids)
+        .order_by("-date")
+        .values_list("date", flat=True)
+        .first()
+    )
+
+    custom_range_active = False
+    parsed_start = None
+    parsed_end = None
+    if start_date_str and end_date_str:
+        try:
+            parsed_start = _date.fromisoformat(str(start_date_str))
+            parsed_end = _date.fromisoformat(str(end_date_str))
+            if parsed_start <= parsed_end:
+                custom_range_active = True
+        except ValueError:
+            parsed_start = parsed_end = None
+
+    if custom_range_active:
+        start_date = parsed_start
+        end_date = parsed_end
+        effective_days = max(1, (end_date - start_date).days + 1)
+    else:
+        end_date = latest_dgpr or timezone.localdate()
+        start_date = end_date - timedelta(days=range_days - 1)
+        effective_days = range_days
+
+    prev_end = start_date - timedelta(days=1)
+    prev_start = prev_end - timedelta(days=effective_days - 1)
+
+    # Inverter DC/AC capacity per site
+    inverters = list(
+        DgprInverter.objects.filter(site_id__in=site_ids, is_active=True)
+        .select_related("site")
+        .order_by("site__name", "sr_no", "name")
+    )
+    site_dc_kwp = defaultdict(float)
+    site_ac_kw = defaultdict(float)
+    site_modules = defaultdict(int)
+    site_inv_count = defaultdict(int)
+    for inv in inverters:
+        site_dc_kwp[inv.site_id] += inv.dc_capacity
+        site_ac_kw[inv.site_id] += inv.inverter_capacity_kw
+        site_modules[inv.site_id] += inv.total_modules
+        site_inv_count[inv.site_id] += 1
+
+    def _period_totals(d0, d1):
+        rec_agg = DgprDailyRecord.objects.filter(
+            site_id__in=site_ids, date__range=(d0, d1)
+        ).aggregate(
+            net_billed_kwh=Sum("net_billed"),
+            avg_irr=Avg("irradiation"),
+            total_recs=Count("id"),
+            on_time_recs=Count("id", filter=Q(is_on_time=True)),
+        )
+        inv_agg = DgprInverterGeneration.objects.filter(
+            daily_record__site_id__in=site_ids,
+            daily_record__date__range=(d0, d1),
+        ).aggregate(
+            gen_kwh=Sum("generation_kwh"),
+            cleaned=Sum("modules_cleaned"),
+        )
+        sub_count = Submission.objects.filter(
+            site_id__in=site_ids, checklist_date__range=(d0, d1)
+        ).count()
+        return {
+            "gen_mwh": round((inv_agg["gen_kwh"] or 0.0) / 1000.0, 2),
+            "net_billed_mwh": round((rec_agg["net_billed_kwh"] or 0.0) / 1000.0, 2),
+            "avg_irr": round(rec_agg["avg_irr"] or 0.0, 2),
+            "modules_cleaned": int(inv_agg["cleaned"] or 0),
+            "total_dgpr": int(rec_agg["total_recs"] or 0),
+            "on_time_dgpr": int(rec_agg["on_time_recs"] or 0),
+            "checklists": int(sub_count),
+        }
+
+    cur_tot = _period_totals(start_date, end_date)
+    prev_tot = _period_totals(prev_start, prev_end)
+
+    # Target MWh across sites for the anchor month (scaled by range_days / 30)
+    target_kwh = (
+        DgprMonthlyTarget.objects.filter(
+            site_id__in=site_ids, year=end_date.year, month=end_date.month
+        ).aggregate(total=Sum("projected_generation_kwh"))["total"]
+        or 0.0
+    )
+    scaled_target_mwh = round((target_kwh / 1000.0) * (effective_days / 30.0), 2)
+    if scaled_target_mwh <= 0:
+        # Fallback nominal benchmark: 4.2 kWh/kWp/day
+        total_dc = sum(site_dc_kwp.values())
+        scaled_target_mwh = round((total_dc * 4.2 * effective_days) / 1000.0, 2)
+
+    # Daily series for current & previous periods
+    def _daily_map(d0, d1):
+        rec_rows = (
+            DgprDailyRecord.objects.filter(site_id__in=site_ids, date__range=(d0, d1))
+            .values("date")
+            .annotate(
+                net_kwh=Sum("net_billed"),
+                irr=Avg("irradiation"),
+                on_time=Count("id", filter=Q(is_on_time=True)),
+                total=Count("id"),
+            )
+        )
+        inv_rows = (
+            DgprInverterGeneration.objects.filter(
+                daily_record__site_id__in=site_ids, daily_record__date__range=(d0, d1)
+            )
+            .values("daily_record__date")
+            .annotate(gen_kwh=Sum("generation_kwh"), cleaned=Sum("modules_cleaned"))
+        )
+        by_date = {}
+        for r in rec_rows:
+            by_date[r["date"]] = {
+                "net_mwh": round((r["net_kwh"] or 0.0) / 1000.0, 3),
+                "irr": round(r["irr"] or 0.0, 2),
+                "on_time": int(r["on_time"] or 0),
+                "total": int(r["total"] or 0),
+                "gen_mwh": 0.0,
+                "cleaned": 0,
+            }
+        for r in inv_rows:
+            dt = r["daily_record__date"]
+            entry = by_date.setdefault(
+                dt, {"net_mwh": 0.0, "irr": 0.0, "on_time": 0, "total": 0, "gen_mwh": 0.0, "cleaned": 0}
+            )
+            entry["gen_mwh"] = round((r["gen_kwh"] or 0.0) / 1000.0, 3)
+            entry["cleaned"] = int(r["cleaned"] or 0)
+        return by_date
+
+    cur_daily_map = _daily_map(start_date, end_date)
+    prev_daily_map = _daily_map(prev_start, prev_end)
+
+    daily = []
+    for i in range(effective_days):
+        dt = start_date + timedelta(days=i)
+        pdt = prev_start + timedelta(days=i)
+        c_row = cur_daily_map.get(dt, {})
+        p_row = prev_daily_map.get(pdt, {})
+        daily.append(
+            {
+                "date": dt.isoformat(),
+                "label": dt.strftime("%b %d"),
+                "gen_mwh": c_row.get("gen_mwh", 0.0),
+                "prev_gen_mwh": p_row.get("gen_mwh", 0.0),
+                "net_mwh": c_row.get("net_mwh", 0.0),
+                "irradiation": c_row.get("irr", 0.0),
+                "cleaned": c_row.get("cleaned", 0),
+                "on_time_dgpr": c_row.get("on_time", 0),
+            }
+        )
+
+    # Site-by-site breakdown
+    site_rec_rows = {
+        r["site_id"]: r
+        for r in DgprDailyRecord.objects.filter(site_id__in=site_ids, date__range=(start_date, end_date))
+        .values("site_id")
+        .annotate(
+            net_kwh=Sum("net_billed"),
+            irr_sum=Sum("irradiation"),
+            irr_avg=Avg("irradiation"),
+            recs=Count("id"),
+            on_time=Count("id", filter=Q(is_on_time=True)),
+        )
+    }
+    site_inv_rows = {
+        r["daily_record__site_id"]: r
+        for r in DgprInverterGeneration.objects.filter(
+            daily_record__site_id__in=site_ids, daily_record__date__range=(start_date, end_date)
+        )
+        .values("daily_record__site_id")
+        .annotate(gen_kwh=Sum("generation_kwh"), cleaned=Sum("modules_cleaned"))
+    }
+    site_sub_rows = {
+        r["site_id"]: r["cnt"]
+        for r in Submission.objects.filter(site_id__in=site_ids, checklist_date__range=(start_date, end_date))
+        .values("site_id")
+        .annotate(cnt=Count("id"))
+    }
+
+    site_breakdown = []
+    for s in sites:
+        r_rec = site_rec_rows.get(s.id, {})
+        r_inv = site_inv_rows.get(s.id, {})
+        gen_kwh = float(r_inv.get("gen_kwh") or 0.0)
+        net_kwh = float(r_rec.get("net_kwh") or 0.0)
+        dc_kwp = site_dc_kwp.get(s.id, 0.0)
+        irr_sum = float(r_rec.get("irr_sum") or 0.0)
+        specific_yield = round(gen_kwh / dc_kwp, 2) if dc_kwp > 0 else 0.0
+        pr_pct = round((gen_kwh / (dc_kwp * irr_sum)) * 100.0, 1) if (dc_kwp > 0 and irr_sum > 0) else 0.0
+        recs = int(r_rec.get("recs") or 0)
+        on_time = int(r_rec.get("on_time") or 0)
+        cleaned = int(r_inv.get("cleaned") or 0)
+        total_mods = site_modules.get(s.id, 0)
+        cleaning_pct = min(100.0, _safe_pct(cleaned, total_mods)) if total_mods else 0.0
+
+        site_breakdown.append(
+            {
+                "id": s.id,
+                "name": s.name,
+                "dc_kwp": round(dc_kwp, 1),
+                "ac_kw": round(site_ac_kw.get(s.id, 0.0), 1),
+                "inverters": site_inv_count.get(s.id, 0),
+                "gen_mwh": round(gen_kwh / 1000.0, 2),
+                "net_billed_mwh": round(net_kwh / 1000.0, 2),
+                "specific_yield": specific_yield,
+                "avg_irradiation": round(float(r_rec.get("irr_avg") or 0.0), 2),
+                "pr_pct": min(100.0, pr_pct),
+                "on_time_dgpr_pct": _safe_pct(on_time, recs),
+                "checklist_pct": min(100.0, _safe_pct(site_sub_rows.get(s.id, 0), effective_days)),
+                "cleaning_pct": round(cleaning_pct, 1),
+                "modules_cleaned": cleaned,
+            }
+        )
+
+    db_years = [d.year for d in DgprDailyRecord.objects.filter(site_id__in=site_ids).dates("date", "year", order="DESC")]
+    base_y = end_date.year
+    available_years = sorted(set(db_years + list(range(base_y - 4, base_y + 1))), reverse=True)
+    anchor_year = int(cmp_year) if (cmp_year and cmp_mode == "year") else (db_years[0] if db_years else end_date.year)
+    comparison = build_monthly_comparison(
+        site_ids=site_ids,
+        sites=sites,
+        anchor_year=anchor_year,
+        mode=cmp_mode,
+        month=cmp_month,
+        quarter=cmp_quarter,
+        half=cmp_half,
+        from_month=cmp_from,
+        to_month=cmp_to,
+        years_back=cmp_years,
+    )
+    monthly = comparison["bars"] if cmp_mode == "year" else build_monthly_comparison(
+        site_ids=site_ids, sites=sites, anchor_year=end_date.year, mode="year"
+    )["bars"]
+
+    # Inverter-level yield comparison (supports optional inv_month="YYYY-MM")
+    import calendar
+    from datetime import date as _date
+
+    inv_start, inv_end = start_date, end_date
+    inv_period_label = f"{start_date.strftime('%b %d')} – {end_date.strftime('%b %d, %Y')}"
+    if inv_month and "-" in str(inv_month):
+        try:
+            yy, mm = [int(x) for x in str(inv_month).split("-", 1)]
+            if 1 <= mm <= 12 and 2000 <= yy <= 2100:
+                last_day = calendar.monthrange(yy, mm)[1]
+                inv_start = _date(yy, mm, 1)
+                inv_end = _date(yy, mm, last_day)
+                inv_period_label = inv_start.strftime("%B %Y")
+        except (TypeError, ValueError):
+            inv_month = None
+
+    avail_dates = (
+        DgprDailyRecord.objects.filter(site_id__in=site_ids)
+        .dates("date", "month", order="DESC")
+    )
+    available_inv_months = [
+        {"value": d.strftime("%Y-%m"), "label": d.strftime("%b %Y")}
+        for d in avail_dates
+    ]
+
+    inv_gen_rows = {
+        r["inverter_id"]: r
+        for r in DgprInverterGeneration.objects.filter(
+            inverter__in=inverters,
+            daily_record__date__range=(inv_start, inv_end),
+        )
+        .values("inverter_id")
+        .annotate(gen_kwh=Sum("generation_kwh"), cleaned=Sum("modules_cleaned"))
+    }
+    inverter_list = []
+    by_site_inv = defaultdict(list)
+    for inv in inverters:
+        row = inv_gen_rows.get(inv.id, {})
+        g_kwh = float(row.get("gen_kwh") or 0.0)
+        dc = inv.dc_capacity or 0.0
+        item = {
+            "id": inv.id,
+            "sr_no": inv.sr_no,
+            "name": inv.name,
+            "site_id": inv.site_id,
+            "site_name": inv.site.name,
+            "ac_kw": inv.inverter_capacity_kw,
+            "dc_kwp": round(dc, 1),
+            "gen_kwh": round(g_kwh, 1),
+            "specific_yield": round(g_kwh / dc, 2) if dc > 0 else 0.0,
+            "modules_cleaned": int(row.get("cleaned") or 0),
+        }
+        inverter_list.append(item)
+        by_site_inv[inv.site_id].append(item)
+
+    remarks_by_site = {}
+    if inv_month:
+        remarks_by_site = {
+            r.site_id: r.remark
+            for r in DgprLowestInverterRemark.objects.filter(
+                site_id__in=site_ids, year=inv_start.year, month=inv_start.month
+            )
+        }
+
+    inverters_by_site = []
+    for s in sites:
+        s_invs = by_site_inv.get(s.id, [])
+        if not s_invs:
+            continue
+        total_kwh = sum(x["gen_kwh"] for x in s_invs)
+        for x in s_invs:
+            x["share_pct"] = round((x["gen_kwh"] / total_kwh) * 100.0, 1) if total_kwh > 0 else 0.0
+        lowest_inv = min(s_invs, key=lambda x: (x["share_pct"], x["gen_kwh"]))
+        inverters_by_site.append(
+            {
+                "site_id": s.id,
+                "site_name": s.name,
+                "total_kwh": round(total_kwh, 1),
+                "total_dc_kwp": round(sum(x["dc_kwp"] for x in s_invs), 1),
+                "lowest_inverter_name": lowest_inv["name"],
+                "lowest_remark": remarks_by_site.get(s.id, ""),
+                "inverters": s_invs,
+            }
+        )
+
+    inverter_list.sort(key=lambda x: x["specific_yield"], reverse=True)
+
+    return {
+        "range_days": effective_days,
+        "custom_range": custom_range_active,
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
+        "period_label": f"{start_date.strftime('%b %d')} – {end_date.strftime('%b %d, %Y')}",
+        "year": anchor_year,
+        "available_years": available_years,
+        "comparison": comparison,
+        "summary": {
+            **cur_tot,
+            "prev_gen_mwh": prev_tot["gen_mwh"],
+            "prev_net_billed_mwh": prev_tot["net_billed_mwh"],
+            "prev_avg_irr": prev_tot["avg_irr"],
+            "prev_modules_cleaned": prev_tot["modules_cleaned"],
+            "target_mwh": scaled_target_mwh,
+            "target_pct": _safe_pct(cur_tot["gen_mwh"], scaled_target_mwh),
+            "on_time_dgpr_pct": _safe_pct(cur_tot["on_time_dgpr"], cur_tot["total_dgpr"]),
+            "total_dc_kwp": round(sum(site_dc_kwp.values()), 1),
+            "total_ac_kw": round(sum(site_ac_kw.values()), 1),
+            "active_inverters": len(inverters),
+        },
+        "daily": daily,
+        "sites": site_breakdown,
+        "monthly": monthly,
+        "inverters": inverter_list,
+        "inverters_by_site": inverters_by_site,
+        "inv_month": inv_month or "",
+        "inv_period_label": inv_period_label,
+        "available_inv_months": available_inv_months,
+    }
