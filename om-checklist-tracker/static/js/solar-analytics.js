@@ -673,7 +673,7 @@
             <article class="ixd-card ixd-glass">
               <div class="ixd-card-head">
                 <div>
-                  <h2>Fleet Target Achievement</h2>
+                  <h2>Target Achievement</h2>
                   <p class="sub">${fmtNum(s.gen_mwh, 2)} MWh vs ${fmtNum(s.target_mwh, 2)} MWh target</p>
                 </div>
               </div>
