@@ -644,7 +644,7 @@
       `;
 
       this.viewEl.innerHTML = `
-        ${this._rangeToolbarHtml('Solar Fleet Overview', 'Live DGPR generation, irradiation, and compliance across sites')}
+        ${this._rangeToolbarHtml('Solar Assets Overview', 'Live DGPR generation, irradiation, and compliance across sites')}
         <div class="ixd-stack">
           <section class="ixd-grid-4">
             <article class="ixd-card ixd-glass ixd-tile">
