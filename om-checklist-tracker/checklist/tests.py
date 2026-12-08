@@ -1676,7 +1676,9 @@ class PreviewBackAndDeleteUserTests(TestCase):
         self.client.force_login(self.admin)
         admin_dash_ok = self.client.get("/")
         self.assertEqual(admin_dash_ok.status_code, 200)
-        self.assertContains(admin_dash_ok, "Fleet Admin")
+        self.assertContains(admin_dash_ok, 'data-site-theme-toggle')
+        self.assertContains(admin_dash_ok, 'data-role-label="Fleet Admin"')
+        self.assertNotContains(admin_dash_ok, 'class="role-chip role-admin"')
         self.assertContains(admin_dash_ok, "All Clear")
         self.assertNotContains(admin_dash_ok, "0 Non-Op /")
 
@@ -1698,7 +1700,9 @@ class PreviewBackAndDeleteUserTests(TestCase):
         self.client.force_login(self.operator)
         op_dash = self.client.get("/")
         self.assertEqual(op_dash.status_code, 200)
-        self.assertContains(op_dash, "Site Operator")
+        self.assertContains(op_dash, 'data-site-theme-toggle')
+        self.assertContains(op_dash, 'data-role-label="Site Operator"')
+        self.assertNotContains(op_dash, 'class="role-chip role-operator"')
         self.assertContains(op_dash, "My solar plant today")
         self.assertNotContains(op_dash, "Solar sites portfolio")
 
@@ -2458,6 +2462,12 @@ class NavAndFloatPrecisionTests(TestCase):
         self.assertNotIn('href="/analytics/"', html[mon_start:ops_start])
         self.assertGreater(analytics_pos, ops_start)
         self.assertLess(analytics_pos, admin_start)
+
+        # Theme toggle replaces role chip in account header and syncs om-site-theme
+        self.assertIn('data-site-theme-toggle', html)
+        self.assertIn('om-site-theme', html)
+        self.assertIn('app.css?v=23', html)
+        self.assertIn('theme-transition', html)
 
         # Map settings uses DC Capacity (MWp) instead of Generation (MWh)
         self.assertIn("DC Capacity (MWp)", html)

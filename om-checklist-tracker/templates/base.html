@@ -3,7 +3,17 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>{% block title %}O and M Checklist Tracker{% endblock %}</title>
-  <link rel="stylesheet" href="{% static 'app.css' %}?v=21">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('om-site-theme');
+        document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="{% static 'app.css' %}?v=23">
   {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -148,11 +158,7 @@
         {% endif %}
       </nav>
       <div class="account">
-        {% if request.user.is_staff %}
-          <span class="role-chip role-admin">Fleet Admin</span>
-        {% else %}
-          <span class="role-chip role-operator">Site Operator</span>
-        {% endif %}
+        <button type="button" class="theme-switch-btn" data-site-theme-toggle data-role-label="{% if request.user.is_staff %}Fleet Admin{% else %}Site Operator{% endif %}" aria-label="Switch to dark mode" aria-pressed="false" title="Toggle Light / Dark Mode">☾</button>
         <span>{{ request.user.get_full_name|default:request.user.username }}</span>
         <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link-button">Sign out</button></form>
       </div>
@@ -163,6 +169,51 @@
     {% block content %}{% endblock %}
   </main>
   <footer>O&amp;M Checklist Tracker <span>•</span> IST (Asia/Kolkata)</footer>
+  <script>
+  (function () {
+    var transitionTimer = null;
+    function applyTheme(next, animate) {
+      var root = document.documentElement;
+      if (animate) {
+        if (transitionTimer) clearTimeout(transitionTimer);
+        root.classList.add('theme-transition');
+        void root.offsetWidth;
+        transitionTimer = setTimeout(function () {
+          root.classList.remove('theme-transition');
+          transitionTimer = null;
+        }, 820);
+      }
+      var theme = next === 'dark' ? 'dark' : 'light';
+      root.setAttribute('data-theme', theme);
+      try { localStorage.setItem('om-site-theme', theme); } catch (e) {}
+      var isDark = theme === 'dark';
+      document.querySelectorAll('[data-site-theme-toggle]').forEach(function (btn) {
+        btn.textContent = isDark ? '☀' : '☾';
+        btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+        btn.setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
+        btn.setAttribute('title', isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode');
+      });
+      var ixdRoot = document.querySelector('[data-ixd-root]');
+      if (ixdRoot) ixdRoot.setAttribute('data-theme', theme);
+      var ixdBtn = document.querySelector('[data-ixd-theme-btn]');
+      if (ixdBtn) {
+        ixdBtn.textContent = isDark ? '☀' : '☾';
+        ixdBtn.setAttribute('aria-label', isDark ? 'Switch to light glass' : 'Switch to dark glass');
+      }
+      window.dispatchEvent(new CustomEvent('om-theme-change', { detail: { theme: theme } }));
+    }
+
+    window.__omSetTheme = applyTheme;
+    applyTheme(document.documentElement.getAttribute('data-theme') || 'light', false);
+
+    document.querySelectorAll('[data-site-theme-toggle]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+        applyTheme(cur === 'dark' ? 'light' : 'dark', true);
+      });
+    });
+  })();
+  </script>
   {% if request.user.is_authenticated and request.user.is_staff %}
   <script>
   (function () {
