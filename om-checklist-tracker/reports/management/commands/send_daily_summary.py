@@ -5,19 +5,24 @@ from django.utils import timezone
 
 from checklist.models import Site
 from reports.models import DailyReportLog, DailyReportRecipient, DailyReportSettings
-from reports.services.digest import build_daily_digest, build_weekly_digest
+from reports.services.digest import build_daily_digest, build_monthly_digest, build_weekly_digest
 from reports.services.mailer import (
     build_digest_subject,
+    build_monthly_subject,
     build_weekly_subject,
     dispatch_daily_reports,
+    dispatch_monthly_reports,
     dispatch_weekly_reports,
+    previous_month_year_month,
+    resolve_daily_report_dates,
     send_digest_to_recipient,
+    send_monthly_digest_to_recipient,
     send_weekly_digest_to_recipient,
 )
 
 
 class Command(BaseCommand):
-    help = "Send daily (and Monday weekly) O&M Checklist and DGPR summary emails to configured recipients."
+    help = "Send daily, weekly, and monthly O&M Checklist and DGPR summary emails."
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -30,6 +35,11 @@ class Command(BaseCommand):
             "--weekly",
             action="store_true",
             help="Run only the 7-day weekly summary dispatch.",
+        )
+        parser.add_argument(
+            "--monthly",
+            action="store_true",
+            help="Run only the monthly executive summary dispatch.",
         )
         parser.add_argument(
             "--force",
@@ -59,12 +69,46 @@ class Command(BaseCommand):
             target_date = timezone.localdate()
 
         weekly_only = bool(options["weekly"])
+        monthly_only = bool(options["monthly"])
         force = bool(options["force"])
         dry_run = bool(options["dry_run"])
         to_email = (options["to"] or "").strip()
 
         if to_email:
             settings_obj = DailyReportSettings.get_solo()
+            if monthly_only:
+                year, month = (target_date.year, target_date.month) if raw_date else previous_month_year_month(target_date)
+                if dry_run:
+                    digest = build_monthly_digest(
+                        year,
+                        month,
+                        include_checklist=settings_obj.include_checklist,
+                        include_dgpr=settings_obj.include_dgpr,
+                    )
+                    self.stdout.write(
+                        f"[DRY RUN] Would send monthly to {to_email}: {build_monthly_subject(digest)}"
+                    )
+                    return
+
+                status, err = send_monthly_digest_to_recipient(
+                    to_email,
+                    year,
+                    month,
+                    log_date=target_date,
+                    sites=list(Site.objects.filter(active=True).order_by("name")),
+                    include_checklist=settings_obj.include_checklist,
+                    include_dgpr=settings_obj.include_dgpr,
+                    attach_checklist_excel=settings_obj.attach_checklist_excel,
+                    attach_dgpr_excel=settings_obj.attach_dgpr_excel,
+                    trigger_source=DailyReportLog.TriggerSource.TEST,
+                    scope_label="All active sites",
+                )
+                if status == DailyReportLog.Status.SENT:
+                    self.stdout.write(self.style.SUCCESS(f"Sent monthly summary ({year}-{month:02d}) to {to_email}."))
+                else:
+                    raise CommandError(f"Failed to send monthly email to {to_email}: {err}")
+                return
+
             if weekly_only:
                 end_date = target_date if raw_date else (target_date - timedelta(days=1))
                 if dry_run:
@@ -96,11 +140,14 @@ class Command(BaseCommand):
                     raise CommandError(f"Failed to send weekly email to {to_email}: {err}")
                 return
 
+            checklist_date, dgpr_date = resolve_daily_report_dates(target_date, settings_obj)
             if dry_run:
                 digest = build_daily_digest(
                     target_date,
                     include_checklist=settings_obj.include_checklist,
                     include_dgpr=settings_obj.include_dgpr,
+                    checklist_date=checklist_date,
+                    dgpr_date=dgpr_date,
                 )
                 self.stdout.write(
                     f"[DRY RUN] Would send to {to_email}: {build_digest_subject(digest)}"
@@ -110,6 +157,8 @@ class Command(BaseCommand):
             status, err = send_digest_to_recipient(
                 to_email,
                 target_date,
+                checklist_date=checklist_date,
+                dgpr_date=dgpr_date,
                 sites=list(Site.objects.filter(active=True).order_by("name")),
                 include_checklist=settings_obj.include_checklist,
                 include_dgpr=settings_obj.include_dgpr,
@@ -143,11 +192,14 @@ class Command(BaseCommand):
                     )
                     subj = build_weekly_subject(digest)
                 else:
+                    checklist_date, dgpr_date = resolve_daily_report_dates(target_date, settings_obj)
                     digest = build_daily_digest(
                         target_date,
                         sites=rec.target_sites(),
                         include_checklist=settings_obj.include_checklist and rec.receive_checklist,
                         include_dgpr=settings_obj.include_dgpr and rec.receive_dgpr,
+                        checklist_date=checklist_date,
+                        dgpr_date=dgpr_date,
                     )
                     subj = build_digest_subject(digest)
                 self.stdout.write(
@@ -158,7 +210,7 @@ class Command(BaseCommand):
         trigger = DailyReportLog.TriggerSource.MANUAL if force else DailyReportLog.TriggerSource.SCHEDULED
         total_failed = 0
 
-        if not weekly_only:
+        if not weekly_only and not monthly_only:
             daily_res = dispatch_daily_reports(
                 target_date=target_date,
                 trigger_source=trigger,
@@ -170,17 +222,32 @@ class Command(BaseCommand):
                 f"sent={daily_res['sent']}, failed={daily_res['failed']}, skipped={daily_res['skipped']}."
             )
 
-        end_date = target_date if (weekly_only and raw_date) else None
-        weekly_res = dispatch_weekly_reports(
-            end_date=end_date,
-            trigger_source=trigger,
-            force=force,
-        )
-        total_failed += weekly_res["failed"]
-        self.stdout.write(
-            f"Weekly summary ({target_date}): status={weekly_res['status']}, "
-            f"sent={weekly_res['sent']}, failed={weekly_res['failed']}, skipped={weekly_res['skipped']}."
-        )
+        if not monthly_only:
+            end_date = target_date if (weekly_only and raw_date) else None
+            weekly_res = dispatch_weekly_reports(
+                end_date=end_date,
+                trigger_source=trigger,
+                force=force,
+            )
+            total_failed += weekly_res["failed"]
+            self.stdout.write(
+                f"Weekly summary ({target_date}): status={weekly_res['status']}, "
+                f"sent={weekly_res['sent']}, failed={weekly_res['failed']}, skipped={weekly_res['skipped']}."
+            )
+
+        if not weekly_only:
+            m_year, m_month = (target_date.year, target_date.month) if (monthly_only and raw_date) else (None, None)
+            monthly_res = dispatch_monthly_reports(
+                year=m_year,
+                month=m_month,
+                trigger_source=trigger,
+                force=force,
+            )
+            total_failed += monthly_res["failed"]
+            self.stdout.write(
+                f"Monthly summary ({target_date}): status={monthly_res['status']}, "
+                f"sent={monthly_res['sent']}, failed={monthly_res['failed']}, skipped={monthly_res['skipped']}."
+            )
 
         if total_failed > 0:
             raise CommandError(f"{total_failed} email(s) failed to send. Check DailyReportLog for details.")

@@ -19,8 +19,8 @@ from checklist.models import (
 )
 from dgpr.models import DgprDailyRecord, DgprInverter, DgprInverterGeneration
 from reports.models import DailyReportLog, DailyReportRecipient, DailyReportSettings
-from reports.services.digest import build_daily_digest, build_weekly_digest
-from reports.services.mailer import dispatch_daily_reports, dispatch_weekly_reports
+from reports.services.digest import build_daily_digest, build_monthly_digest, build_weekly_digest
+from reports.services.mailer import dispatch_daily_reports, dispatch_monthly_reports, dispatch_weekly_reports
 
 User = get_user_model()
 IST = ZoneInfo("Asia/Kolkata")
@@ -238,9 +238,14 @@ class DailyMailReportsTests(TestCase):
                 "save_mail_settings": "1",
                 "enabled": "on",
                 "send_time": "18:30",
+                "checklist_date_offset": "0",
+                "dgpr_date_offset": "1",
                 "weekly_enabled": "on",
                 "weekly_day": "0",
                 "weekly_send_time": "09:15",
+                "monthly_enabled": "on",
+                "monthly_day": "1",
+                "monthly_send_time": "09:00",
                 "include_checklist": "on",
                 "include_dgpr": "on",
                 "attach_checklist_excel": "on",
@@ -252,6 +257,10 @@ class DailyMailReportsTests(TestCase):
         s = DailyReportSettings.get_solo()
         self.assertTrue(s.enabled)
         self.assertEqual(s.send_time, time(18, 30))
+        self.assertEqual(s.checklist_date_offset, 0)
+        self.assertEqual(s.dgpr_date_offset, 1)
+        self.assertTrue(s.monthly_enabled)
+        self.assertEqual(s.monthly_day, 1)
 
         # Add site-specific recipient
         resp_add = self.client.post(
@@ -269,6 +278,34 @@ class DailyMailReportsTests(TestCase):
         rec = DailyReportRecipient.objects.get(email="beta@example.com")
         self.assertFalse(rec.receive_dgpr)
         self.assertEqual(list(rec.sites.all()), [self.site_b])
+
+        # Edit recipient without deleting/re-adding
+        edit_url = reverse("reports:edit-recipient", args=[rec.id])
+        resp_edit = self.client.post(
+            edit_url,
+            {
+                "name": "Site A & B Lead",
+                "email": "beta@example.com",
+                "sites": [str(self.site_a.id), str(self.site_b.id)],
+                "receive_checklist": "on",
+                "receive_dgpr": "on",
+                "receive_monthly": "on",
+                "alert_only": "on",
+                "is_active": "on",
+            },
+        )
+        self.assertRedirects(resp_edit, url)
+        rec.refresh_from_db()
+        self.assertTrue(rec.receive_dgpr)
+        self.assertFalse(rec.receive_weekly)
+        self.assertTrue(rec.receive_monthly)
+        self.assertTrue(rec.alert_only)
+        self.assertEqual(set(rec.sites.values_list("id", flat=True)), {self.site_a.id, self.site_b.id})
+
+        # Monthly preview works
+        monthly_preview = self.client.get(reverse("reports:preview-monthly-digest") + "?month=2026-12")
+        self.assertEqual(monthly_preview.status_code, 200)
+        self.assertIn(b"MONTHLY EXECUTIVE ROLLUP", monthly_preview.content.upper())
 
         # Preview works
         preview_resp = self.client.get(reverse("reports:preview-digest") + "?date=2026-12-06")
@@ -336,3 +373,157 @@ class DailyMailReportsTests(TestCase):
         )
         self.assertEqual(res_daily["sent"], 1)
         self.assertEqual(len(mail.outbox), 2)
+
+    def test_today_yesterday_split_dates(self):
+        # Run on Dec 7 with Checklist=Today (Dec 7) and DGPR=Yesterday (Dec 6)
+        dec_7 = date(2026, 12, 7)
+        Submission.objects.create(
+            site=self.site_a,
+            template=self.template,
+            submitted_by=self.operator,
+            checklist_date=dec_7,
+        )
+
+        settings_obj = DailyReportSettings.get_solo()
+        settings_obj.enabled = True
+        settings_obj.send_time = time(17, 15)
+        settings_obj.checklist_date_offset = 0  # Today (Dec 7)
+        settings_obj.dgpr_date_offset = 1       # Yesterday (Dec 6)
+        settings_obj.attach_checklist_excel = True
+        settings_obj.attach_dgpr_excel = True
+        settings_obj.save()
+
+        rec = DailyReportRecipient.objects.create(
+            email="split@example.com",
+            all_sites=False,
+            receive_checklist=True,
+            receive_dgpr=True,
+        )
+        rec.sites.add(self.site_a)
+
+        res = dispatch_daily_reports(
+            target_date=dec_7,
+            now=datetime(2026, 12, 7, 17, 20, tzinfo=IST),
+        )
+        self.assertEqual(res["sent"], 1)
+        self.assertEqual(len(mail.outbox), 1)
+        msg = mail.outbox[0]
+        self.assertIn("Checklist (07/12/26)", msg.subject)
+        self.assertIn("DGPR (06/12/26) 210.0 kWh", msg.subject)
+        self.assertIn("07/12/26", msg.body)
+        self.assertIn("06/12/26", msg.body)
+        att_names = [a[0] for a in msg.attachments]
+        self.assertIn("Checklist_Alpha_Solar_2026-12-07.xlsx", att_names)
+        self.assertIn("DGPR_Alpha_Solar_2026-12.xlsx", att_names)
+        self.assertNotIn("company-logo-sunburst.png", att_names)
+        html_alt = next(content for content, mime in msg.alternatives if mime == "text/html")
+        self.assertIn("cid:company-logo", html_alt)
+        raw_mime = msg.message().as_string()
+        self.assertIn("Content-ID: <company-logo>", raw_mime)
+
+    def test_monthly_executive_rollup_and_dispatch(self):
+        monthly_digest = build_monthly_digest(2026, 12, sites=[self.site_a])
+        self.assertEqual(monthly_digest["month_name"], "December 2026")
+        self.assertEqual(monthly_digest["checklist"]["total_days_complete"], 1)
+        self.assertEqual(monthly_digest["dgpr"]["total_logged_site_days"], 1)
+        self.assertAlmostEqual(monthly_digest["dgpr"]["total_plant_gen_kwh"], 210.0)
+
+        settings_obj = DailyReportSettings.get_solo()
+        settings_obj.monthly_enabled = True
+        settings_obj.monthly_day = 1
+        settings_obj.monthly_send_time = time(9, 0)
+        settings_obj.attach_checklist_excel = True
+        settings_obj.attach_dgpr_excel = True
+        settings_obj.save()
+
+        DailyReportRecipient.objects.create(
+            email="exec@example.com",
+            all_sites=True,
+            receive_checklist=True,
+            receive_dgpr=True,
+            receive_monthly=True,
+        )
+
+        # Wrong day of month (Jan 2) -> skipped
+        res_day2 = dispatch_monthly_reports(now=datetime(2027, 1, 2, 10, 0, tzinfo=IST))
+        self.assertEqual(res_day2["status"], "wrong_month_day")
+        self.assertEqual(len(mail.outbox), 0)
+
+        # 1st of Jan before 09:00 -> skipped
+        res_early = dispatch_monthly_reports(now=datetime(2027, 1, 1, 8, 30, tzinfo=IST))
+        self.assertEqual(res_early["status"], "before_send_time")
+
+        # Jan 1 at 09:05 -> sends December 2026 executive rollup
+        res_jan1 = dispatch_monthly_reports(now=datetime(2027, 1, 1, 9, 5, tzinfo=IST))
+        self.assertEqual(res_jan1["sent"], 1)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("[O&M Monthly Summary] December 2026", mail.outbox[0].subject)
+        att_names = [a[0] for a in mail.outbox[0].attachments]
+        self.assertIn("Checklist_Monthly_All_Sites_2026-12.xlsx", att_names)
+        self.assertIn("DGPR_Alpha_Solar_2026-12.xlsx", att_names)
+
+        # Second check on Jan 1 -> idempotent
+        res_jan1_again = dispatch_monthly_reports(now=datetime(2027, 1, 1, 9, 10, tzinfo=IST))
+        self.assertEqual(res_jan1_again["sent"], 0)
+        self.assertEqual(res_jan1_again["skipped"], 1)
+
+    def test_alert_only_mode(self):
+        # Create a clean healthy day on Dec 8 for site_a (all complete, Operational, DGPR logged)
+        dec_8 = date(2026, 12, 8)
+        sub_ok = Submission.objects.create(
+            site=self.site_a,
+            template=self.template,
+            submitted_by=self.operator,
+            checklist_date=dec_8,
+        )
+        Answer.objects.create(submission=sub_ok, item=self.item, value="Operational")
+        rec_dgpr = DgprDailyRecord.objects.create(
+            site=self.site_a,
+            date=dec_8,
+            irradiation=5.2,
+            net_billed=220.0,
+            updated_by=self.admin,
+        )
+        DgprInverterGeneration.objects.create(
+            daily_record=rec_dgpr,
+            inverter=self.inv_a,
+            generation_kwh=230.0,
+        )
+
+        settings_obj = DailyReportSettings.get_solo()
+        settings_obj.enabled = True
+        settings_obj.send_time = time(17, 15)
+        settings_obj.save()
+
+        rec_alert = DailyReportRecipient.objects.create(
+            email="alertonly@example.com",
+            all_sites=False,
+            receive_checklist=True,
+            receive_dgpr=True,
+            alert_only=True,
+        )
+        rec_alert.sites.add(self.site_a)
+
+        # Everything green on Dec 8 -> skipped
+        res_green = dispatch_daily_reports(
+            target_date=dec_8,
+            now=datetime(2026, 12, 8, 17, 20, tzinfo=IST),
+        )
+        self.assertEqual(res_green["sent"], 0)
+        self.assertEqual(res_green["skipped"], 1)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertTrue(
+            DailyReportLog.objects.filter(
+                report_date=dec_8,
+                recipient_email="alertonly@example.com",
+                status=DailyReportLog.Status.SKIPPED,
+            ).exists()
+        )
+
+        # Dec 6 had a Non Operational fault -> Alert-Only recipient DOES receive mail
+        res_fault = dispatch_daily_reports(
+            target_date=self.target_date,
+            now=datetime(2026, 12, 6, 17, 20, tzinfo=IST),
+        )
+        self.assertEqual(res_fault["sent"], 1)
+        self.assertEqual(len(mail.outbox), 1)
