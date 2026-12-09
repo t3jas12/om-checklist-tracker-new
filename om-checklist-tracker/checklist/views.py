@@ -3146,6 +3146,10 @@ def analytics_data_json(request):
         cmp_to=_int_param("cmp_to", 12),
         cmp_years=_int_param("cmp_years", 5),
         inv_month=request.GET.get("inv_month", "").strip() or None,
+        health_start=request.GET.get("health_start", "").strip() or None,
+        health_end=request.GET.get("health_end", "").strip() or None,
+        cmp_start=request.GET.get("cmp_start", "").strip() or None,
+        cmp_end=request.GET.get("cmp_end", "").strip() or None,
     )
     return JsonResponse(payload)
 

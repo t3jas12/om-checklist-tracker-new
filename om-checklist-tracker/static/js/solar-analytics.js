@@ -165,6 +165,10 @@
         params.set('start_date', this.customStart);
         params.set('end_date', this.customEnd);
       }
+      if (this.healthStart) params.set('health_start', this.healthStart);
+      if (this.healthEnd) params.set('health_end', this.healthEnd);
+      if (this.cmpStart) params.set('cmp_start', this.cmpStart);
+      if (this.cmpEnd) params.set('cmp_end', this.cmpEnd);
       try {
         const res = await fetch(`/api/analytics/?${params.toString()}`);
         if (!res.ok) return;
@@ -225,34 +229,34 @@
           <div class="ixd-cal-weekdays">${WEEKDAYS.map((w) => `<span>${w}</span>`).join('')}</div>
           <div class="ixd-cal-days">
             ${cells
-              .map((dt) => {
-                const t = dt.getTime();
-                const isStart = this._sameDay(dt, from);
-                const isEnd = this._sameDay(dt, to);
-                const isSel = isStart || isEnd;
-                const inRange = hasFullRange && t > loT && t < hiT;
-                const outside = dt.getMonth() !== dispMonth;
-                const isToday = this._sameDay(dt, today);
-                let bandHtml = '';
-                if (hasFullRange && (inRange || isStart || isEnd)) {
-                  const bandCls = isStart ? (fromT <= toT ? 'start' : 'end') : isEnd ? (fromT <= toT ? 'end' : 'start') : 'mid';
-                  bandHtml = `<span class="ixd-cal-band ${bandCls}"></span>`;
-                }
-                return `<div class="ixd-cal-cell">
+            .map((dt) => {
+              const t = dt.getTime();
+              const isStart = this._sameDay(dt, from);
+              const isEnd = this._sameDay(dt, to);
+              const isSel = isStart || isEnd;
+              const inRange = hasFullRange && t > loT && t < hiT;
+              const outside = dt.getMonth() !== dispMonth;
+              const isToday = this._sameDay(dt, today);
+              let bandHtml = '';
+              if (hasFullRange && (inRange || isStart || isEnd)) {
+                const bandCls = isStart ? (fromT <= toT ? 'start' : 'end') : isEnd ? (fromT <= toT ? 'end' : 'start') : 'mid';
+                bandHtml = `<span class="ixd-cal-band ${bandCls}"></span>`;
+              }
+              return `<div class="ixd-cal-cell">
                   ${bandHtml}
                   <button type="button" class="ixd-cal-day ${outside ? 'outside' : ''} ${isSel ? 'selected' : ''} ${isToday ? 'today' : ''}" data-cal-day="${this._toIso(dt)}">${dt.getDate()}</button>
                 </div>`;
-              })
-              .join('')}
+            })
+            .join('')}
           </div>
         `;
       } else if (this.calNavView === 'months') {
         bodyHtml = `
           <div class="ixd-cal-pick-grid">
             ${MONTHS.map(
-              (m, idx) =>
-                `<button type="button" class="ixd-cal-pick-btn ${idx === dispMonth ? 'active' : ''}" data-cal-pick-month="${idx}">${m.slice(0, 3)}</button>`
-            ).join('')}
+          (m, idx) =>
+            `<button type="button" class="ixd-cal-pick-btn ${idx === dispMonth ? 'active' : ''}" data-cal-pick-month="${idx}">${m.slice(0, 3)}</button>`
+        ).join('')}
           </div>
         `;
       } else {
@@ -265,11 +269,11 @@
           </div>
           <div class="ixd-cal-pick-grid">
             ${Array.from({ length: 12 }, (_, i) => y0 + i)
-              .map(
-                (yr) =>
-                  `<button type="button" class="ixd-cal-pick-btn ${yr === dispYear ? 'active' : ''}" data-cal-pick-year="${yr}">${yr}</button>`
-              )
-              .join('')}
+            .map(
+              (yr) =>
+                `<button type="button" class="ixd-cal-pick-btn ${yr === dispYear ? 'active' : ''}" data-cal-pick-year="${yr}">${yr}</button>`
+            )
+            .join('')}
           </div>
         `;
       }
@@ -313,11 +317,11 @@
             <div class="ixd-cal-anchor">
               <div class="ixd-seg ixd-glass" role="group" aria-label="Date range" data-ixd-range-seg>
                 ${ranges
-                  .map(
-                    (r) =>
-                      `<button type="button" data-range="${r}" aria-pressed="${!this.isCustomRange && this.selectedRange === r}">${r}d</button>`
-                  )
-                  .join('')}
+          .map(
+            (r) =>
+              `<button type="button" data-range="${r}" aria-pressed="${!this.isCustomRange && this.selectedRange === r}">${r}d</button>`
+          )
+          .join('')}
                 <button type="button" data-cal-toggle aria-pressed="${this.isCustomRange || this.showCalendar}">📅 Calendar</button>
               </div>
               ${this.showCalendar ? this._renderCalendarPopoverHtml() : ''}
@@ -461,7 +465,7 @@
       const dash = ((pct / 100) * circ).toFixed(2);
 
       const metricLabels = {
-        gen_mwh: { label: 'Inverter Gen (MWh)', unit: 'MWh' },
+        gen_mwh: { label: 'Plant Gen (MWh)', unit: 'MWh' },
         net_billed_mwh: { label: 'Net Billed (MWh)', unit: 'MWh' },
         specific_yield: { label: 'Specific Yield (kWh/kWp)', unit: 'kWh/kWp' },
       };
@@ -511,62 +515,56 @@
                   <option value="half_yoy" ${this.cmp.mode === 'half_yoy' ? 'selected' : ''}>Half-Year Across Years</option>
                   <option value="custom_yoy" ${this.cmp.mode === 'custom_yoy' ? 'selected' : ''}>Custom Range Across Years</option>
                 </select>
-                ${
-                  this.cmp.mode === 'year'
-                    ? `<select class="ixd-cmp-select" data-ixd-cmp="year" aria-label="Select year">${yearOpts}</select>`
-                    : ''
-                }
-                ${
-                  this.cmp.mode === 'month_yoy'
-                    ? `<select class="ixd-cmp-select" data-ixd-cmp="month" aria-label="Select month">${monthOpts(this.cmp.month)}</select>`
-                    : ''
-                }
-                ${
-                  this.cmp.mode === 'quarter_yoy'
-                    ? `<select class="ixd-cmp-select" data-ixd-cmp="quarter" aria-label="Select quarter">
+                ${this.cmp.mode === 'year'
+          ? `<select class="ixd-cmp-select" data-ixd-cmp="year" aria-label="Select year">${yearOpts}</select>`
+          : ''
+        }
+                ${this.cmp.mode === 'month_yoy'
+          ? `<select class="ixd-cmp-select" data-ixd-cmp="month" aria-label="Select month">${monthOpts(this.cmp.month)}</select>`
+          : ''
+        }
+                ${this.cmp.mode === 'quarter_yoy'
+          ? `<select class="ixd-cmp-select" data-ixd-cmp="quarter" aria-label="Select quarter">
                         <option value="1" ${this.cmp.quarter === 1 ? 'selected' : ''}>Q1 (Jan–Mar)</option>
                         <option value="2" ${this.cmp.quarter === 2 ? 'selected' : ''}>Q2 (Apr–Jun)</option>
                         <option value="3" ${this.cmp.quarter === 3 ? 'selected' : ''}>Q3 (Jul–Sep)</option>
                         <option value="4" ${this.cmp.quarter === 4 ? 'selected' : ''}>Q4 (Oct–Dec)</option>
                       </select>`
-                    : ''
-                }
-                ${
-                  this.cmp.mode === 'half_yoy'
-                    ? `<select class="ixd-cmp-select" data-ixd-cmp="half" aria-label="Select half year">
+          : ''
+        }
+                ${this.cmp.mode === 'half_yoy'
+          ? `<select class="ixd-cmp-select" data-ixd-cmp="half" aria-label="Select half year">
                         <option value="1" ${this.cmp.half === 1 ? 'selected' : ''}>H1 (Jan–Jun)</option>
                         <option value="2" ${this.cmp.half === 2 ? 'selected' : ''}>H2 (Jul–Dec)</option>
                       </select>`
-                    : ''
-                }
-                ${
-                  this.cmp.mode === 'custom_yoy'
-                    ? `<select class="ixd-cmp-select" data-ixd-cmp="from" aria-label="From month">${monthOpts(this.cmp.from)}</select>
+          : ''
+        }
+                ${this.cmp.mode === 'custom_yoy'
+          ? `<select class="ixd-cmp-select" data-ixd-cmp="from" aria-label="From month">${monthOpts(this.cmp.from)}</select>
                        <span style="font-size:11px;color:var(--muted);">to</span>
                        <select class="ixd-cmp-select" data-ixd-cmp="to" aria-label="To month">${monthOpts(this.cmp.to)}</select>`
-                    : ''
-                }
-                ${
-                  this.cmp.mode !== 'year'
-                    ? `<select class="ixd-cmp-select" data-ixd-cmp="years" aria-label="Years to compare">
+          : ''
+        }
+                ${this.cmp.mode !== 'year'
+          ? `<select class="ixd-cmp-select" data-ixd-cmp="years" aria-label="Years to compare">
                         <option value="2" ${this.cmp.years === 2 ? 'selected' : ''}>Last 2 Years</option>
                         <option value="3" ${this.cmp.years === 3 ? 'selected' : ''}>Last 3 Years</option>
                         <option value="5" ${this.cmp.years === 5 ? 'selected' : ''}>Last 5 Years</option>
                         <option value="10" ${this.cmp.years === 10 ? 'selected' : ''}>Last 10 Years</option>
                       </select>`
-                    : ''
-                }
+          : ''
+        }
               </div>
               <div class="ixd-b-chart" style="height:168px;">
                 ${cmpBars
-                  .map((b) => {
-                    const h = b.total_mwh > 0 ? Math.max(6, Math.round((b.total_mwh / maxCmp) * 100)) : 2;
-                    return `<div class="ixd-b-col" title="${b.label}: ${fmtNum(b.total_mwh, 2)} MWh (Net: ${fmtNum(b.net_billed_mwh, 2)} MWh)">
+          .map((b) => {
+            const h = b.total_mwh > 0 ? Math.max(6, Math.round((b.total_mwh / maxCmp) * 100)) : 2;
+            return `<div class="ixd-b-col" title="${b.label}: ${fmtNum(b.total_mwh, 2)} MWh (Net: ${fmtNum(b.net_billed_mwh, 2)} MWh)">
                       ${b.total_mwh > 0 ? `<span class="ixd-b-val-top">${fmtNum(b.total_mwh, 1)}</span>` : ''}
                       <div class="ixd-b-bar" style="height:${h}%; max-width:28px;"></div>
                     </div>`;
-                  })
-                  .join('')}
+          })
+          .join('')}
               </div>
               <div class="ixd-b-axis">
                 ${cmpBars.map((b) => `<span>${b.label}</span>`).join('')}
@@ -579,23 +577,29 @@
                   </thead>
                   <tbody>
                     ${cmpBars
-                      .map(
-                        (b) =>
-                          `<tr><td>${b.label}</td><td>${fmtNum(b.total_mwh, 2)}</td><td>${fmtNum(b.net_billed_mwh, 2)}</td><td>${fmtNum(b.avg_irr, 2)}</td></tr>`
-                      )
-                      .join('')}
+          .map(
+            (b) =>
+              `<tr><td>${b.label}</td><td>${fmtNum(b.total_mwh, 2)}</td><td>${fmtNum(b.net_billed_mwh, 2)}</td><td>${fmtNum(b.avg_irr, 2)}</td></tr>`
+          )
+          .join('')}
                   </tbody>
                 </table>
               </details>
             </article>
       `;
 
-      const siteComparisonCardHtml = `
+      const siteComparisonCardHtml = (() => {
+        const cmpSource = this.data.cmp_sites || sites;
+        const hasCmpFilter = this.cmpSiteIds && this.cmpSiteIds.size > 0;
+        const cmpSites = hasCmpFilter ? cmpSource.filter((s) => this.cmpSiteIds.has(String(s.id))) : cmpSource;
+        const cmpMaxVal = Math.max(...cmpSites.map((s) => s[this.barMetric] || 0), 1);
+        const cmpTotalVal = cmpSites.reduce((acc, s) => acc + (s[this.barMetric] || 0), 0);
+        const cmpActiveSite = this.selectedSiteIdx !== null && cmpSites[this.selectedSiteIdx] ? cmpSites[this.selectedSiteIdx] : null;
+        return `
             <article class="ixd-card ixd-glass">
               <div class="ixd-card-head">
                 <div>
                   <h2>Site Comparison</h2>
-                  <p class="sub">Click or hover a bar to inspect site figures</p>
                 </div>
                 <div class="ixd-seg ixd-glass" role="group" data-ixd-bar-metric>
                   <button type="button" data-metric="gen_mwh" aria-pressed="${this.barMetric === 'gen_mwh'}">Gen (MWh)</button>
@@ -603,26 +607,61 @@
                   <button type="button" data-metric="specific_yield" aria-pressed="${this.barMetric === 'specific_yield'}">Yield</button>
                 </div>
               </div>
+              <div style="display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap;margin-top:8px;">
+                <input type="date" class="ixd-select" data-ixd-cmp-start value="${this.cmpStart || ''}" aria-label="Comparison start date" title="From date" style="padding:4px 6px;font-size:11px;" />
+                <input type="date" class="ixd-select" data-ixd-cmp-end value="${this.cmpEnd || ''}" aria-label="Comparison end date" title="To date" style="padding:4px 6px;font-size:11px;" />
+                ${this.cmpStart || this.cmpEnd ? `<button type="button" class="ixd-select" data-ixd-cmp-clear style="padding:4px 8px;font-size:11px;cursor:pointer;">Reset</button>` : ''}
+                <div class="ixd-dd" style="position:relative;">
+                  <button type="button" class="ixd-select" data-ixd-cmp-dd-btn aria-expanded="${this.cmpDdOpen ? 'true' : 'false'}" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;padding:4px 8px;font-size:11px;">
+                    <span>${!this.cmpSiteIds || this.cmpSiteIds.size === 0 ? `All Sites (${sites.length})` : this.cmpSiteIds.size === 1 ? (sites.find((s) => this.cmpSiteIds.has(String(s.id)))?.name || '1 Site') : `${this.cmpSiteIds.size} Sites`}</span>
+                    <span style="font-size:10px;opacity:0.7;">▾</span>
+                  </button>
+                  <div data-ixd-cmp-dd-menu style="display:${this.cmpDdOpen ? 'block' : 'none'};position:absolute;right:0;top:calc(100% + 6px);min-width:200px;padding:8px;border-radius:14px;background:var(--glass-strong);border:1px solid var(--edge);backdrop-filter:blur(18px);box-shadow:var(--shadow);z-index:20;">
+                    <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text);">
+                      <input type="checkbox" data-ixd-cmp-all-cb ${!this.cmpSiteIds || this.cmpSiteIds.size === 0 ? 'checked' : ''} style="accent-color:var(--cat-1);" />
+                      <span>All Sites</span>
+                    </label>
+                    <div style="height:1px;background:var(--grid);margin:4px 0;"></div>
+                    ${sites
+            .map((st) => {
+              const checked = !this.cmpSiteIds || this.cmpSiteIds.size === 0 || this.cmpSiteIds.has(String(st.id));
+              return `<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:12.5px;color:var(--text);">
+                          <input type="checkbox" data-ixd-cmp-cb="${st.id}" ${checked ? 'checked' : ''} style="accent-color:var(--cat-1);" />
+                          <span>${st.name}</span>
+                        </label>`;
+            })
+            .join('')}
+                  </div>
+                </div>
+              </div>
               <div class="ixd-b-cap">
                 <span>${metricLabels[this.barMetric].label}</span>
-                <span>${activeSite ? activeSite.name : 'Fleet Total'} <b>${fmtNum(activeSite ? activeSite[this.barMetric] : totalBarVal, 2)} ${metricLabels[this.barMetric].unit}</b></span>
               </div>
               <div class="ixd-b-chart" data-ixd-site-bars>
-                ${
-                  sites.length
-                    ? sites
-                        .map((site, idx) => {
-                          const hPct = Math.max(4, Math.round(((site[this.barMetric] || 0) / maxSiteVal) * 100));
-                          return `<div class="ixd-b-col ${this.selectedSiteIdx === idx ? 'on' : ''}" data-site-idx="${idx}" title="${site.name}: ${fmtNum(site[this.barMetric], 2)} ${metricLabels[this.barMetric].unit}">
+                ${cmpSites.length
+            ? cmpSites
+              .map((site, idx) => {
+                const val = site[this.barMetric] || 0;
+                const deltaKey = `${this.barMetric}_delta_pct`;
+                const delta = site[deltaKey];
+                const deltaHtml =
+                  delta !== null && delta !== undefined
+                    ? ` <span style="font:700 10px Manrope,sans-serif;color:${delta >= 0 ? 'var(--good-ink)' : 'var(--bad-ink)'};">(${delta >= 0 ? '+' : ''}${fmtNum(delta, 1)}%)</span>`
+                    : '';
+                const deltaTitle =
+                  delta !== null && delta !== undefined ? ` (${delta >= 0 ? '+' : ''}${fmtNum(delta, 1)}% vs last month)` : '';
+                const hPct = Math.max(4, Math.round((val / cmpMaxVal) * 100));
+                return `<div class="ixd-b-col ${this.selectedSiteIdx === idx ? 'on' : ''}" data-site-idx="${idx}" title="${site.name}: ${fmtNum(val, 2)} ${metricLabels[this.barMetric].unit}${deltaTitle}" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;">
+                            <span style="font:600 11px Manrope,sans-serif;color:var(--text);margin-bottom:4px;white-space:nowrap;">${fmtNum(val, 1)}${deltaHtml}</span>
                             <div class="ixd-b-bar" style="height:${hPct}%; background: linear-gradient(180deg, ${CAT_COLORS[idx % CAT_COLORS.length]}, color-mix(in srgb, ${CAT_COLORS[idx % CAT_COLORS.length]} 40%, transparent));"></div>
                           </div>`;
-                        })
-                        .join('')
-                    : `<div style="margin:auto;color:var(--muted);font-size:13px;">No DGPR site data in this period.</div>`
-                }
+              })
+              .join('')
+            : `<div style="margin:auto;color:var(--muted);font-size:13px;">No DGPR site data in this period.</div>`
+          }
               </div>
               <div class="ixd-b-axis">
-                ${sites.map((site) => `<span>${site.name}</span>`).join('')}
+                ${cmpSites.map((site) => `<span>${site.name}</span>`).join('')}
               </div>
               <details class="twin">
                 <summary>Show site comparison table</summary>
@@ -631,17 +670,18 @@
                     <tr><th>Site</th><th>Gen (MWh)</th><th>Net Billed (MWh)</th><th>Yield (kWh/kWp)</th><th>PR %</th></tr>
                   </thead>
                   <tbody>
-                    ${sites
-                      .map(
-                        (st) =>
-                          `<tr><td>${st.name}</td><td>${fmtNum(st.gen_mwh, 2)}</td><td>${fmtNum(st.net_billed_mwh, 2)}</td><td>${fmtNum(st.specific_yield, 2)}</td><td>${fmtNum(st.pr_pct, 1)}%</td></tr>`
-                      )
-                      .join('')}
+                    ${cmpSites
+            .map(
+              (st) =>
+                `<tr><td>${st.name}</td><td>${fmtNum(st.gen_mwh, 2)}</td><td>${fmtNum(st.net_billed_mwh, 2)}</td><td>${fmtNum(st.specific_yield, 2)}</td><td>${fmtNum(st.pr_pct, 1)}%</td></tr>`
+            )
+            .join('')}
                   </tbody>
                 </table>
               </details>
             </article>
       `;
+      })();
 
       this.viewEl.innerHTML = `
         ${this._rangeToolbarHtml('Solar Assets Overview', 'Live DGPR generation, irradiation, and compliance across sites')}
@@ -700,24 +740,96 @@
 
           <div class="ixd-row-c">
             <article class="ixd-card ixd-glass">
-              <div class="ixd-card-head">
-                <div>
+              <div class="ixd-card-head" style="align-items:flex-start;flex-wrap:nowrap;gap:8px;">
+                <div style="min-width:0;">
                   <h2>Site Health &amp; PR Breakdown</h2>
-                  <p class="sub">Performance Ratio (PR %) and on-time DGPR compliance</p>
+                  <p class="sub">Performance Ratio (PR %) on the site</p>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:nowrap;flex-shrink:0;">
+                  <input type="date" class="ixd-select" data-ixd-health-start value="${this.healthStart || ''}" aria-label="Health start date" title="From date" style="width:106px;padding:3px 5px;font-size:10.5px;" />
+                  <input type="date" class="ixd-select" data-ixd-health-end value="${this.healthEnd || ''}" aria-label="Health end date" title="To date" style="width:106px;padding:3px 5px;font-size:10.5px;" />
+                  ${this.healthStart || this.healthEnd ? `<button type="button" class="ixd-select" data-ixd-health-clear style="padding:3px 6px;font-size:10.5px;cursor:pointer;">Reset</button>` : ''}
+                  <div class="ixd-dd" style="position:relative;">
+                    <button type="button" class="ixd-select" data-ixd-health-dd-btn aria-expanded="${this.healthDdOpen ? 'true' : 'false'}" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;padding:3px 7px;font-size:10.5px;white-space:nowrap;">
+                      <span>${!this.healthSiteIds || this.healthSiteIds.size === 0 ? `All Sites (${sites.length})` : this.healthSiteIds.size === 1 ? (sites.find((s) => this.healthSiteIds.has(String(s.id)))?.name || '1 Site') : `${this.healthSiteIds.size} Sites`}</span>
+                      <span style="font-size:10px;opacity:0.7;">▾</span>
+                    </button>
+                    <div data-ixd-health-dd-menu style="display:${this.healthDdOpen ? 'block' : 'none'};position:absolute;right:0;top:calc(100% + 6px);min-width:200px;padding:8px;border-radius:14px;background:var(--glass-strong);border:1px solid var(--edge);backdrop-filter:blur(18px);box-shadow:var(--shadow);z-index:20;">
+                      <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text);">
+                        <input type="checkbox" data-ixd-health-all-cb ${!this.healthSiteIds || this.healthSiteIds.size === 0 ? 'checked' : ''} style="accent-color:var(--cat-1);" />
+                        <span>All Sites</span>
+                      </label>
+                      <div style="height:1px;background:var(--grid);margin:4px 0;"></div>
+                      ${sites
+          .map((st) => {
+            const checked = !this.healthSiteIds || this.healthSiteIds.size === 0 || this.healthSiteIds.has(String(st.id));
+            return `<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:12.5px;color:var(--text);">
+                            <input type="checkbox" data-ixd-health-cb="${st.id}" ${checked ? 'checked' : ''} style="accent-color:var(--cat-1);" />
+                            <span>${st.name}</span>
+                          </label>`;
+          })
+          .join('')}
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div class="ixd-rank-list">
-                ${sites
-                  .map(
-                    (st, idx) => `
-                    <div class="ixd-rk">
-                      <span>${st.name}</span>
-                      <span class="ixd-rk-val">PR ${fmtNum(st.pr_pct, 1)}% · DGPR ${fmtNum(st.on_time_dgpr_pct, 0)}%</span>
-                      <span class="ixd-rk-bar"><i style="width:${Math.min(100, st.pr_pct)}%; background:${CAT_COLORS[idx % CAT_COLORS.length]};"></i></span>
-                    </div>`
-                  )
-                  .join('')}
-              </div>
+              ${(() => {
+          const sourceSites = this.data.health_sites || sites;
+          const hasFilter = this.healthSiteIds && this.healthSiteIds.size > 0;
+          const healthSites = hasFilter ? sourceSites.filter((s) => this.healthSiteIds.has(String(s.id))) : sourceSites;
+          if (!healthSites.length) {
+            return '<p class="sub" style="margin-top:16px;">No site data available.</p>';
+          }
+          const mtdVals = healthSites.map((s) => Number(s.mtd_pr_pct || 0));
+          const mtdPrAvg = mtdVals.length ? mtdVals.reduce((a, b) => a + b, 0) / mtdVals.length : 0;
+          const bW = 460;
+          const bH = 210;
+          const bPad = { l: 44, r: 16, t: 22, b: 36 };
+          const plotW = bW - bPad.l - bPad.r;
+          const plotH = bH - bPad.t - bPad.b;
+          const grpW = plotW / healthSites.length;
+          const barW = Math.min(28, Math.max(12, grpW * 0.28));
+          const gap = Math.min(8, barW * 0.35);
+          const sy = (v) => bPad.t + plotH * (1 - Math.min(100, Math.max(0, v)) / 100);
+          return `
+                  <div class="ixd-chart-wrap" style="margin-top:42px;">
+                    <svg viewBox="0 0 ${bW} ${bH}" role="img" aria-label="Site Health and PR Breakdown Bar Chart">
+                      <defs>
+                        <linearGradient id="ixd-pr-bar-grad" x1="0" x2="0" y1="0" y2="1">
+                          <stop offset="0%" stop-color="var(--cat-1)" stop-opacity="0.95" />
+                          <stop offset="100%" stop-color="var(--cat-1)" stop-opacity="0.32" />
+                        </linearGradient>
+                      </defs>
+                      ${[0, 25, 50, 75, 100]
+              .map((tick) => {
+                const y = sy(tick);
+                const isBase = tick === 0;
+                return `<line class="ixd-gridline" x1="${bPad.l}" y1="${y}" x2="${bW - bPad.r}" y2="${y}" ${isBase ? 'style="stroke:var(--edge-hi);stroke-width:1.2;"' : ''} />
+                                  <text class="ixd-tick" fill="var(--muted)" x="${bPad.l - 6}" y="${y + 3}" text-anchor="end">${tick}%</text>`;
+              })
+              .join('')}
+                      ${healthSites
+              .map((st, idx) => {
+                const cx = bPad.l + grpW * (idx + 0.5);
+                const prVal = Math.min(100, Math.max(0, Number(st.pr_pct || 0)));
+                const prY = sy(prVal);
+                const baseY = bPad.t + plotH;
+                const singleBarW = Math.min(36, Math.max(16, grpW * 0.42));
+                const x1 = cx - singleBarW / 2;
+                const shortName = st.name.length > 14 ? st.name.slice(0, 13) + '…' : st.name;
+                return `
+                            <g>
+                              <rect x="${x1.toFixed(1)}" y="${prY.toFixed(1)}" width="${singleBarW.toFixed(1)}" height="${Math.max(2, baseY - prY).toFixed(1)}" rx="6" fill="url(#ixd-pr-bar-grad)" stroke="rgba(255,255,255,0.45)" stroke-width="0.75" />
+                              <text class="ixd-tick" fill="var(--text)" x="${cx.toFixed(1)}" y="${(prY - 5).toFixed(1)}" text-anchor="middle">${fmtNum(prVal, 1)}%</text>
+                              <text class="ixd-tick" fill="var(--muted)" x="${cx.toFixed(1)}" y="${bH - 12}" text-anchor="middle">${shortName}</text>
+                            </g>
+                          `;
+              })
+              .join('')}
+                    </svg>
+                  </div>
+                `;
+        })()}
             </article>
 
             ${siteComparisonCardHtml}
@@ -752,6 +864,160 @@
           this._fetchData();
         });
       });
+
+      const healthDdBtn = this.viewEl.querySelector('[data-ixd-health-dd-btn]');
+      const healthDdMenu = this.viewEl.querySelector('[data-ixd-health-dd-menu]');
+      if (healthDdBtn && healthDdMenu) {
+        healthDdBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.healthDdOpen = !this.healthDdOpen;
+          healthDdMenu.style.display = this.healthDdOpen ? 'block' : 'none';
+          healthDdBtn.setAttribute('aria-expanded', this.healthDdOpen ? 'true' : 'false');
+        });
+        healthDdMenu.addEventListener('click', (e) => e.stopPropagation());
+        if (!this._healthDocBound) {
+          this._healthDocBound = true;
+          document.addEventListener('click', () => {
+            if (this.healthDdOpen) {
+              this.healthDdOpen = false;
+              const menu = this.viewEl.querySelector('[data-ixd-health-dd-menu]');
+              const btn = this.viewEl.querySelector('[data-ixd-health-dd-btn]');
+              if (menu) menu.style.display = 'none';
+              if (btn) btn.setAttribute('aria-expanded', 'false');
+            }
+          });
+        }
+      }
+      const healthAllCb = this.viewEl.querySelector('[data-ixd-health-all-cb]');
+      if (healthAllCb) {
+        healthAllCb.addEventListener('change', () => {
+          this.healthSiteIds = null;
+          this.healthDdOpen = true;
+          this._renderOverview();
+          this._bindRangeButtons();
+        });
+      }
+      this.viewEl.querySelectorAll('[data-ixd-health-cb]').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          const sid = cb.getAttribute('data-ixd-health-cb');
+          if (!this.healthSiteIds || this.healthSiteIds.size === 0) {
+            this.healthSiteIds = new Set(sites.map((s) => String(s.id)));
+          }
+          if (cb.checked) {
+            this.healthSiteIds.add(sid);
+          } else {
+            this.healthSiteIds.delete(sid);
+          }
+          if (this.healthSiteIds.size === 0 || this.healthSiteIds.size === sites.length) {
+            this.healthSiteIds = null;
+          }
+          this.healthDdOpen = true;
+          this._renderOverview();
+          this._bindRangeButtons();
+        });
+      });
+      const healthStartInput = this.viewEl.querySelector('[data-ixd-health-start]');
+      const healthEndInput = this.viewEl.querySelector('[data-ixd-health-end]');
+      const healthClearBtn = this.viewEl.querySelector('[data-ixd-health-clear]');
+      if (healthStartInput) {
+        healthStartInput.addEventListener('change', () => {
+          this.healthStart = healthStartInput.value;
+          if (!this.healthEnd) this.healthEnd = healthStartInput.value;
+          this._fetchData();
+        });
+      }
+      if (healthEndInput) {
+        healthEndInput.addEventListener('change', () => {
+          this.healthEnd = healthEndInput.value;
+          if (!this.healthStart) this.healthStart = healthEndInput.value;
+          this._fetchData();
+        });
+      }
+      if (healthClearBtn) {
+        healthClearBtn.addEventListener('click', () => {
+          this.healthStart = '';
+          this.healthEnd = '';
+          this._fetchData();
+        });
+      }
+
+      const cmpDdBtn = this.viewEl.querySelector('[data-ixd-cmp-dd-btn]');
+      const cmpDdMenu = this.viewEl.querySelector('[data-ixd-cmp-dd-menu]');
+      if (cmpDdBtn && cmpDdMenu) {
+        cmpDdBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.cmpDdOpen = !this.cmpDdOpen;
+          cmpDdMenu.style.display = this.cmpDdOpen ? 'block' : 'none';
+          cmpDdBtn.setAttribute('aria-expanded', this.cmpDdOpen ? 'true' : 'false');
+        });
+        cmpDdMenu.addEventListener('click', (e) => e.stopPropagation());
+        if (!this._cmpDocBound) {
+          this._cmpDocBound = true;
+          document.addEventListener('click', () => {
+            if (this.cmpDdOpen) {
+              this.cmpDdOpen = false;
+              const menu = this.viewEl.querySelector('[data-ixd-cmp-dd-menu]');
+              const btn = this.viewEl.querySelector('[data-ixd-cmp-dd-btn]');
+              if (menu) menu.style.display = 'none';
+              if (btn) btn.setAttribute('aria-expanded', 'false');
+            }
+          });
+        }
+      }
+      const cmpAllCb = this.viewEl.querySelector('[data-ixd-cmp-all-cb]');
+      if (cmpAllCb) {
+        cmpAllCb.addEventListener('change', () => {
+          this.cmpSiteIds = null;
+          this.cmpDdOpen = true;
+          this.selectedSiteIdx = null;
+          this._renderOverview();
+          this._bindRangeButtons();
+        });
+      }
+      this.viewEl.querySelectorAll('[data-ixd-cmp-cb]').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          const sid = cb.getAttribute('data-ixd-cmp-cb');
+          if (!this.cmpSiteIds || this.cmpSiteIds.size === 0) {
+            this.cmpSiteIds = new Set(sites.map((s) => String(s.id)));
+          }
+          if (cb.checked) {
+            this.cmpSiteIds.add(sid);
+          } else {
+            this.cmpSiteIds.delete(sid);
+          }
+          if (this.cmpSiteIds.size === 0 || this.cmpSiteIds.size === sites.length) {
+            this.cmpSiteIds = null;
+          }
+          this.cmpDdOpen = true;
+          this.selectedSiteIdx = null;
+          this._renderOverview();
+          this._bindRangeButtons();
+        });
+      });
+      const cmpStartInput = this.viewEl.querySelector('[data-ixd-cmp-start]');
+      const cmpEndInput = this.viewEl.querySelector('[data-ixd-cmp-end]');
+      const cmpClearBtn = this.viewEl.querySelector('[data-ixd-cmp-clear]');
+      if (cmpStartInput) {
+        cmpStartInput.addEventListener('change', () => {
+          this.cmpStart = cmpStartInput.value;
+          if (!this.cmpEnd) this.cmpEnd = cmpStartInput.value;
+          this._fetchData();
+        });
+      }
+      if (cmpEndInput) {
+        cmpEndInput.addEventListener('change', () => {
+          this.cmpEnd = cmpEndInput.value;
+          if (!this.cmpStart) this.cmpStart = cmpEndInput.value;
+          this._fetchData();
+        });
+      }
+      if (cmpClearBtn) {
+        cmpClearBtn.addEventListener('click', () => {
+          this.cmpStart = '';
+          this.cmpEnd = '';
+          this._fetchData();
+        });
+      }
     }
 
     _renderGeneration() {
@@ -801,22 +1067,22 @@
                   </linearGradient>
                 </defs>
                 ${[0, 0.5, 1]
-                  .map((f) => {
-                    const y = sy(maxV * f).toFixed(1);
-                    return `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" stroke="var(--grid)" stroke-width="1"/>
+          .map((f) => {
+            const y = sy(maxV * f).toFixed(1);
+            return `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" stroke="var(--grid)" stroke-width="1"/>
                             <text x="${pad.l - 8}" y="${Number(y) + 4}" text-anchor="end" fill="var(--faint)" font-size="10.5">${fmtNum(maxV * f, 1)}</text>`;
-                  })
-                  .join('')}
+          })
+          .join('')}
                 ${areaPath ? `<path d="${areaPath}" fill="url(#ixd-genArea)"/>` : ''}
                 ${prevPath ? `<path d="${prevPath}" fill="none" stroke="var(--prev)" stroke-width="1.6" stroke-dasharray="4 4"/>` : ''}
                 ${linePath ? `<path d="${linePath}" fill="none" stroke="var(--cat-1)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
                 ${daily
-                  .filter((_, i) => i === 0 || i === daily.length - 1 || i === Math.floor(daily.length / 2))
-                  .map((d) => {
-                    const idx = daily.indexOf(d);
-                    return `<text x="${xs[idx].toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="var(--faint)" font-size="10.5">${d.label}</text>`;
-                  })
-                  .join('')}
+          .filter((_, i) => i === 0 || i === daily.length - 1 || i === Math.floor(daily.length / 2))
+          .map((d) => {
+            const idx = daily.indexOf(d);
+            return `<text x="${xs[idx].toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="var(--faint)" font-size="10.5">${d.label}</text>`;
+          })
+          .join('')}
               </svg>
             </div>
           </article>
@@ -831,17 +1097,17 @@
               </div>
               <div class="ixd-rank-list">
                 ${sites
-                  .slice()
-                  .sort((a, b) => b.gen_mwh - a.gen_mwh)
-                  .map((st, idx) => {
-                    const share = (st.gen_mwh / totalSiteGen) * 100;
-                    return `<div class="ixd-rk">
+          .slice()
+          .sort((a, b) => b.gen_mwh - a.gen_mwh)
+          .map((st, idx) => {
+            const share = (st.gen_mwh / totalSiteGen) * 100;
+            return `<div class="ixd-rk">
                       <span>${st.name}</span>
                       <span class="ixd-rk-val">${fmtNum(st.gen_mwh, 2)} MWh (${fmtNum(share, 1)}%)</span>
                       <span class="ixd-rk-bar"><i style="width:${share.toFixed(1)}%; background:${CAT_COLORS[idx % CAT_COLORS.length]};"></i></span>
                     </div>`;
-                  })
-                  .join('')}
+          })
+          .join('')}
               </div>
             </article>
 
@@ -854,17 +1120,17 @@
               </div>
               <div class="ixd-rank-list">
                 ${sites
-                  .slice()
-                  .sort((a, b) => b.specific_yield - a.specific_yield)
-                  .map((st, idx) => {
-                    const w = (st.specific_yield / maxYield) * 100;
-                    return `<div class="ixd-rk">
+          .slice()
+          .sort((a, b) => b.specific_yield - a.specific_yield)
+          .map((st, idx) => {
+            const w = (st.specific_yield / maxYield) * 100;
+            return `<div class="ixd-rk">
                       <span>${st.name} (${fmtNum(st.dc_kwp, 0)} kWp)</span>
                       <span class="ixd-rk-val">${fmtNum(st.specific_yield, 2)} kWh/kWp</span>
                       <span class="ixd-rk-bar"><i style="width:${w.toFixed(1)}%; background:${CAT_COLORS[(idx + 1) % CAT_COLORS.length]};"></i></span>
                     </div>`;
-                  })
-                  .join('')}
+          })
+          .join('')}
               </div>
             </article>
           </div>
@@ -909,13 +1175,13 @@
               </div>
               <div class="ixd-b-chart" style="height:160px;">
                 ${daily
-                  .map((d) => {
-                    const h = Math.max(3, Math.round(((d.cleaned || 0) / maxClean) * 100));
-                    return `<div class="ixd-b-col" title="${d.label}: ${fmtInt(d.cleaned)} modules">
+          .map((d) => {
+            const h = Math.max(3, Math.round(((d.cleaned || 0) / maxClean) * 100));
+            return `<div class="ixd-b-col" title="${d.label}: ${fmtInt(d.cleaned)} modules">
                       <div class="ixd-b-bar" style="height:${h}%; max-width:14px; background:linear-gradient(180deg, var(--cat-2), color-mix(in srgb, var(--cat-2) 40%, transparent));"></div>
                     </div>`;
-                  })
-                  .join('')}
+          })
+          .join('')}
               </div>
               <div class="ixd-b-axis">
                 <span>${daily[0]?.label || ''}</span>
@@ -933,14 +1199,14 @@
               </div>
               <div class="ixd-rank-list">
                 ${sites
-                  .map(
-                    (st, idx) => `<div class="ixd-rk">
+          .map(
+            (st, idx) => `<div class="ixd-rk">
                       <span>${st.name}</span>
                       <span class="ixd-rk-val">DGPR ${fmtNum(st.on_time_dgpr_pct, 0)}% · Checklist ${fmtNum(st.checklist_pct, 0)}%</span>
                       <span class="ixd-rk-bar"><i style="width:${st.on_time_dgpr_pct}%; background:${CAT_COLORS[idx % CAT_COLORS.length]};"></i></span>
                     </div>`
-                  )
-                  .join('')}
+          )
+          .join('')}
               </div>
             </article>
           </div>
@@ -985,18 +1251,18 @@
         const slicesHtml =
           totalKwh > 0
             ? invs
-                .map((inv, idx) => {
-                  const span = (inv.gen_kwh / totalKwh) * Math.PI * 2;
-                  const a0 = angle + gap / 2;
-                  const a1 = Math.max(a0, angle + span - gap / 2);
-                  angle += span;
-                  const d = arcPath(cx, cy, r0, R, a0, a1);
-                  const col = PIE_COLORS[idx % PIE_COLORS.length];
-                  return `<path class="ixd-inv-slice" data-inv-idx="${idx}" d="${d}" fill="${col}">
+              .map((inv, idx) => {
+                const span = (inv.gen_kwh / totalKwh) * Math.PI * 2;
+                const a0 = angle + gap / 2;
+                const a1 = Math.max(a0, angle + span - gap / 2);
+                angle += span;
+                const d = arcPath(cx, cy, r0, R, a0, a1);
+                const col = PIE_COLORS[idx % PIE_COLORS.length];
+                return `<path class="ixd-inv-slice" data-inv-idx="${idx}" d="${d}" fill="${col}">
                     <title>${inv.name}: ${fmtNum(inv.gen_kwh, 1)} kWh (${fmtNum(inv.share_pct, 1)}%) • ${fmtNum(inv.specific_yield, 2)} kWh/kWp</title>
                   </path>`;
-                })
-                .join('')
+              })
+              .join('')
             : `<circle cx="${cx}" cy="${cy}" r="${(R + r0) / 2}" fill="none" stroke="var(--grid)" stroke-width="${R - r0}" />`;
 
         const centerMain = totalKwh >= 1000 ? `${fmtNum(totalKwh / 1000, 1)}` : `${fmtNum(totalKwh, 0)}`;
@@ -1018,14 +1284,14 @@
               </svg>
               <div class="ixd-inv-legend">
                 ${invs
-                  .map((inv, idx) => {
-                    const col = PIE_COLORS[idx % PIE_COLORS.length];
-                    return `<div class="ixd-inv-row" data-inv-idx="${idx}" title="${fmtNum(inv.specific_yield, 2)} kWh/kWp">
+            .map((inv, idx) => {
+              const col = PIE_COLORS[idx % PIE_COLORS.length];
+              return `<div class="ixd-inv-row" data-inv-idx="${idx}" title="${fmtNum(inv.specific_yield, 2)} kWh/kWp">
                       <span class="ixd-inv-name"><i class="ixd-inv-dot" style="background:${col};"></i>${inv.name}</span>
                       <span class="ixd-inv-meta">${fmtNum(inv.gen_kwh, 0)} kWh · <b>${fmtNum(inv.share_pct, 1)}%</b> · ${fmtNum(inv.specific_yield, 2)}</span>
                     </div>`;
-                  })
-                  .join('')}
+            })
+            .join('')}
               </div>
             </div>
           </article>
@@ -1044,9 +1310,9 @@
             </div>
             <div style="display:grid; gap:12px; margin-top:16px;">
               ${siteGroups
-                .map((group) => {
-                  const remarkText = (group.lowest_remark || '').trim();
-                  return `
+            .map((group) => {
+              const remarkText = (group.lowest_remark || '').trim();
+              return `
                     <div class="ixd-inv-remark-box">
                       <div class="ixd-inv-remark-head">
                         <span>${group.site_name}</span>
@@ -1057,8 +1323,8 @@
                       </div>
                     </div>
                   `;
-                })
-                .join('')}
+            })
+            .join('')}
             </div>
           </article>
         `;
@@ -1088,11 +1354,11 @@
             </select>
             <div class="ixd-seg ixd-glass" role="group" aria-label="Date range" data-ixd-range-seg>
               ${[7, 14, 30, 90]
-                .map(
-                  (r) =>
-                    `<button type="button" data-range="${r}" aria-pressed="${!this.invMonth && this.selectedRange === r}">${r}d</button>`
-                )
-                .join('')}
+          .map(
+            (r) =>
+              `<button type="button" data-range="${r}" aria-pressed="${!this.invMonth && this.selectedRange === r}">${r}d</button>`
+          )
+          .join('')}
             </div>
           </div>
         </header>
@@ -1114,11 +1380,10 @@
           </section>
 
           <div class="ixd-row-c">
-            ${
-              siteGroups.length
-                ? siteGroups.map(renderSitePieCard).join('') + renderRemarksColumnCard()
-                : `<article class="ixd-card ixd-glass"><p style="color:var(--muted);font-size:13px;">No active DGPR inverters found for the selected filter.</p></article>`
-            }
+            ${siteGroups.length
+          ? siteGroups.map(renderSitePieCard).join('') + renderRemarksColumnCard()
+          : `<article class="ixd-card ixd-glass"><p style="color:var(--muted);font-size:13px;">No active DGPR inverters found for the selected filter.</p></article>`
+        }
           </div>
         </div>
       `;

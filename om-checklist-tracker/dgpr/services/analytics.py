@@ -178,6 +178,10 @@ def build_solar_analytics_payload(
     cmp_to=12,
     cmp_years=5,
     inv_month=None,
+    health_start=None,
+    health_end=None,
+    cmp_start=None,
+    cmp_end=None,
 ):
     """Aggregate live DGPR & Checklist data into a JSON-ready analytics payload."""
     from datetime import date as _date
@@ -374,6 +378,23 @@ def build_solar_analytics_payload(
         .annotate(cnt=Count("id"))
     }
 
+    today_ist = timezone.localdate()
+    mtd_start = today_ist.replace(day=1)
+    mtd_rec_rows = {
+        r["site_id"]: r
+        for r in DgprDailyRecord.objects.filter(site_id__in=site_ids, date__range=(mtd_start, today_ist))
+        .values("site_id")
+        .annotate(irr_sum=Sum("irradiation"))
+    }
+    mtd_inv_rows = {
+        r["daily_record__site_id"]: r
+        for r in DgprInverterGeneration.objects.filter(
+            daily_record__site_id__in=site_ids, daily_record__date__range=(mtd_start, today_ist)
+        )
+        .values("daily_record__site_id")
+        .annotate(gen_kwh=Sum("generation_kwh"))
+    }
+
     site_breakdown = []
     for s in sites:
         r_rec = site_rec_rows.get(s.id, {})
@@ -389,6 +410,9 @@ def build_solar_analytics_payload(
         cleaned = int(r_inv.get("cleaned") or 0)
         total_mods = site_modules.get(s.id, 0)
         cleaning_pct = min(100.0, _safe_pct(cleaned, total_mods)) if total_mods else 0.0
+        mtd_gen_kwh = float(mtd_inv_rows.get(s.id, {}).get("gen_kwh") or 0.0)
+        mtd_irr_sum = float(mtd_rec_rows.get(s.id, {}).get("irr_sum") or 0.0)
+        mtd_pr_pct = round((mtd_gen_kwh / (dc_kwp * mtd_irr_sum)) * 100.0, 1) if (dc_kwp > 0 and mtd_irr_sum > 0) else 0.0
 
         site_breakdown.append(
             {
@@ -402,6 +426,7 @@ def build_solar_analytics_payload(
                 "specific_yield": specific_yield,
                 "avg_irradiation": round(float(r_rec.get("irr_avg") or 0.0), 2),
                 "pr_pct": min(100.0, pr_pct),
+                "mtd_pr_pct": min(100.0, mtd_pr_pct),
                 "on_time_dgpr_pct": _safe_pct(on_time, recs),
                 "checklist_pct": min(100.0, _safe_pct(site_sub_rows.get(s.id, 0), effective_days)),
                 "cleaning_pct": round(cleaning_pct, 1),
@@ -517,6 +542,109 @@ def build_solar_analytics_payload(
 
     inverter_list.sort(key=lambda x: x["specific_yield"], reverse=True)
 
+    def _shift_month_back(d):
+        import calendar
+        y = d.year if d.month > 1 else d.year - 1
+        m = d.month - 1 if d.month > 1 else 12
+        max_d = calendar.monthrange(y, m)[1]
+        return d.replace(year=y, month=m, day=min(d.day, max_d))
+
+    def _pct_delta(cur, prev):
+        if not prev:
+            return None
+        return round(((cur - prev) / prev) * 100.0, 1)
+
+    def _custom_site_breakdown(r_start_str, r_end_str, include_prev_month=False):
+        if not (r_start_str or r_end_str):
+            r_start, r_end = mtd_start, today_ist
+        else:
+            try:
+                r_start = _date.fromisoformat(r_start_str) if r_start_str else _date.fromisoformat(r_end_str)
+                r_end = _date.fromisoformat(r_end_str) if r_end_str else r_start
+                if r_end < r_start:
+                    r_start, r_end = r_end, r_start
+            except ValueError:
+                return site_breakdown
+
+        try:
+            r_rec_rows = {
+                r["site_id"]: r
+                for r in DgprDailyRecord.objects.filter(site_id__in=site_ids, date__range=(r_start, r_end))
+                .values("site_id")
+                .annotate(
+                    net_kwh=Sum("net_billed"),
+                    irr_sum=Sum("irradiation"),
+                    recs=Count("id"),
+                    on_time=Count("id", filter=Q(is_on_time=True)),
+                )
+            }
+            r_inv_rows = {
+                r["daily_record__site_id"]: r
+                for r in DgprInverterGeneration.objects.filter(
+                    daily_record__site_id__in=site_ids, daily_record__date__range=(r_start, r_end)
+                )
+                .values("daily_record__site_id")
+                .annotate(gen_kwh=Sum("generation_kwh"))
+            }
+            p_rec_rows = {}
+            p_inv_rows = {}
+            if include_prev_month:
+                p_start = _shift_month_back(r_start)
+                p_end = _shift_month_back(r_end)
+                p_rec_rows = {
+                    r["site_id"]: r
+                    for r in DgprDailyRecord.objects.filter(site_id__in=site_ids, date__range=(p_start, p_end))
+                    .values("site_id")
+                    .annotate(net_kwh=Sum("net_billed"))
+                }
+                p_inv_rows = {
+                    r["daily_record__site_id"]: r
+                    for r in DgprInverterGeneration.objects.filter(
+                        daily_record__site_id__in=site_ids, daily_record__date__range=(p_start, p_end)
+                    )
+                    .values("daily_record__site_id")
+                    .annotate(gen_kwh=Sum("generation_kwh"))
+                }
+            out = []
+            for s in sites:
+                r_rec = r_rec_rows.get(s.id, {})
+                r_inv = r_inv_rows.get(s.id, {})
+                gen_kwh = float(r_inv.get("gen_kwh") or 0.0)
+                net_kwh = float(r_rec.get("net_kwh") or 0.0)
+                dc_kwp = site_dc_kwp.get(s.id, 0.0)
+                irr_sum = float(r_rec.get("irr_sum") or 0.0)
+                specific_yield = round(gen_kwh / dc_kwp, 2) if dc_kwp > 0 else 0.0
+                pr_pct = round((gen_kwh / (dc_kwp * irr_sum)) * 100.0, 1) if (dc_kwp > 0 and irr_sum > 0) else 0.0
+                recs = int(r_rec.get("recs") or 0)
+                on_time = int(r_rec.get("on_time") or 0)
+                mtd_gen_kwh = float(mtd_inv_rows.get(s.id, {}).get("gen_kwh") or 0.0)
+                mtd_irr_sum = float(mtd_rec_rows.get(s.id, {}).get("irr_sum") or 0.0)
+                mtd_pr_pct = round((mtd_gen_kwh / (dc_kwp * mtd_irr_sum)) * 100.0, 1) if (dc_kwp > 0 and mtd_irr_sum > 0) else 0.0
+                p_gen_kwh = float(p_inv_rows.get(s.id, {}).get("gen_kwh") or 0.0)
+                p_net_kwh = float(p_rec_rows.get(s.id, {}).get("net_kwh") or 0.0)
+                p_yield = round(p_gen_kwh / dc_kwp, 2) if dc_kwp > 0 else 0.0
+                out.append(
+                    {
+                        "id": s.id,
+                        "name": s.name,
+                        "gen_mwh": round(gen_kwh / 1000.0, 2),
+                        "net_billed_mwh": round(net_kwh / 1000.0, 2),
+                        "specific_yield": specific_yield,
+                        "pr_pct": min(100.0, pr_pct),
+                        "mtd_pr_pct": min(100.0, mtd_pr_pct),
+                        "on_time_dgpr_pct": _safe_pct(on_time, recs),
+                        "gen_mwh_delta_pct": _pct_delta(round(gen_kwh / 1000.0, 2), round(p_gen_kwh / 1000.0, 2)) if include_prev_month else None,
+                        "net_billed_mwh_delta_pct": _pct_delta(round(net_kwh / 1000.0, 2), round(p_net_kwh / 1000.0, 2)) if include_prev_month else None,
+                        "specific_yield_delta_pct": _pct_delta(specific_yield, p_yield) if include_prev_month else None,
+                    }
+                )
+            return out
+        except ValueError:
+            return site_breakdown
+
+    health_sites = _custom_site_breakdown(health_start, health_end)
+    cmp_sites = _custom_site_breakdown(cmp_start, cmp_end, include_prev_month=True)
+
     return {
         "range_days": effective_days,
         "custom_range": custom_range_active,
@@ -541,6 +669,8 @@ def build_solar_analytics_payload(
         },
         "daily": daily,
         "sites": site_breakdown,
+        "health_sites": health_sites,
+        "cmp_sites": cmp_sites,
         "monthly": monthly,
         "inverters": inverter_list,
         "inverters_by_site": inverters_by_site,
