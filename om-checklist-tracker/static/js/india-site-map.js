@@ -29,8 +29,8 @@
     longitude: 82.0,
     latitude: 21.8,
     zoom: 3.1,
-    minZoom: -0.35,
-    maxZoom: 13.5,
+    minZoom: -1.2,
+    maxZoom: 18,
   };
 
   const EARTH_SPHERE_POLYGON = {
@@ -98,8 +98,8 @@
 
       const nextViewState = {
         ...this.viewState,
-        minZoom: this.is3D ? -0.35 : 2.5,
-        maxZoom: 13.5,
+        minZoom: this.is3D ? -1.2 : 2.5,
+        maxZoom: 18,
         zoom: this.is3D ? this.viewState.zoom : Math.max(2.5, this.viewState.zoom),
         pitch: 0,
         bearing: 0,
@@ -149,8 +149,8 @@
             longitude: centerLon,
             latitude: centerLat,
             zoom: Number(lo.toFixed(2)),
-            minZoom: -0.35,
-            maxZoom: 13.5,
+            minZoom: -1.2,
+            maxZoom: 18,
           };
         } catch (_e) {
           // Fall back below
@@ -161,6 +161,41 @@
 
     _syncSpaceClass(zoom) {
       this.root.classList.toggle('is-globe', this.is3D && zoom <= SPACE_ZOOM_THRESHOLD);
+      const shouldRotate = this.is3D && zoom <= 2.3 && !this._rotationDisabledByReset;
+      if (!this._wheelBound && this.canvasEl) {
+        this._wheelBound = true;
+        this.canvasEl.addEventListener(
+          'wheel',
+          () => {
+            this._rotationDisabledByReset = false;
+            this._isWheeling = true;
+            clearTimeout(this._wheelTimer);
+            this._wheelTimer = setTimeout(() => {
+              this._isWheeling = false;
+            }, 220);
+          },
+          { passive: true }
+        );
+      }
+      if (shouldRotate && !this._rotRaf) {
+        const tick = () => {
+          if (!this.is3D || this.viewState.zoom > 2.3) {
+            this._rotRaf = null;
+            return;
+          }
+          if (!this._isDragging && !this._isWheeling && this.deckgl) {
+            let nextLon = this.viewState.longitude - 0.06;
+            if (nextLon < -180) nextLon += 360;
+            this.viewState = { ...this.viewState, longitude: nextLon };
+            this.deckgl.setProps({ viewState: this.viewState });
+          }
+          this._rotRaf = global.requestAnimationFrame(tick);
+        };
+        this._rotRaf = global.requestAnimationFrame(tick);
+      } else if (!shouldRotate && this._rotRaf) {
+        global.cancelAnimationFrame(this._rotRaf);
+        this._rotRaf = null;
+      }
     }
 
     async _initDeckGL() {
@@ -191,7 +226,8 @@
         views,
         initialViewState: this.viewState,
         controller: true,
-        onViewStateChange: ({ viewState: next }) => {
+        onViewStateChange: ({ viewState: next, interactionState }) => {
+          this._isDragging = Boolean(interactionState && interactionState.isDragging);
           this.viewState = next;
           this._syncSpaceClass(next.zoom);
           this.deckgl.setProps({ viewState: this.viewState, layers: this._buildLayers() });
@@ -237,7 +273,9 @@
       const showStates = zoom >= STATE_ZOOM_THRESHOLD;
       const layers = [];
 
-      // 1. Earth sphere (only in 3D Globe mode)
+      const satOpacity = 1;
+
+      // 1. Earth sphere + polar caps (fills >85° Web Mercator gaps seamlessly)
       if (this.is3D) {
         layers.push(
           new global.deck.GeoJsonLayer({
@@ -245,13 +283,53 @@
             data: EARTH_SPHERE_POLYGON,
             filled: true,
             stroked: false,
-            getFillColor: [4, 9, 20, 255],
+            getFillColor: [18, 48, 82, 255],
+            parameters: { depthTest: false },
+          }),
+          new global.deck.GeoJsonLayer({
+            id: 'ism-south-pole-cap',
+            data: {
+              type: 'Feature',
+              geometry: {
+                type: 'Polygon',
+                coordinates: [[[-180, -90], [180, -90], [180, -84.8], [-180, -84.8], [-180, -90]]],
+              },
+            },
+            filled: true,
+            stroked: false,
+            getFillColor: [226, 232, 240, 255],
+            parameters: { depthTest: false },
           })
         );
       }
 
-      // 2. Subtle world continents (visible when zoomed out to globe in space)
-      if (this.worldLandGeoJson) {
+      // 1b. Realistic Satellite Earth layer when zoomed out to globe view
+      if (satOpacity > 0.01 && global.deck.TileLayer && global.deck.BitmapLayer) {
+        layers.push(
+          new global.deck.TileLayer({
+            id: 'ism-satellite-earth',
+            data: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+            minZoom: 0,
+            maxZoom: 18,
+            zoomOffset: 1,
+            maxRequests: 12,
+            refinementStrategy: 'best-available',
+            tileSize: 256,
+            opacity: satOpacity,
+            renderSubLayers: (props) => {
+              const { boundingBox } = props.tile;
+              return new global.deck.BitmapLayer(props, {
+                data: null,
+                image: props.data,
+                bounds: [boundingBox[0][0], boundingBox[0][1], boundingBox[1][0], boundingBox[1][1]],
+              });
+            },
+          })
+        );
+      }
+
+      // 2. Subtle world continents (visible when zoomed out to globe in space, hidden when satellite is active)
+      if (this.worldLandGeoJson && satOpacity < 0.5) {
         layers.push(
           new global.deck.GeoJsonLayer({
             id: 'ism-world-land',
@@ -266,27 +344,28 @@
         );
       }
 
-      // 3. Complete India crisp white outline + pitch-black landmass + zoom-in state borders
-      if (this.indiaGeoJson) {
+      // 3. Subtle Google-Earth-style India outline + state borders (hidden while Earth is rotating)
+      const isRotating = this.is3D && zoom <= 2.3 && !this._rotationDisabledByReset;
+      if (this.indiaGeoJson && !isRotating) {
         layers.push(
           new global.deck.GeoJsonLayer({
             id: 'ism-india-outer-outline',
+            visible: true,
             data: this.indiaGeoJson,
             filled: false,
             stroked: true,
-            getLineColor: [255, 255, 255, 245],
-            lineWidthMinPixels: isSpaceView ? 2.5 : 4.5,
-            lineWidthMaxPixels: 6,
+            getLineColor: [255, 255, 255, 115],
+            lineWidthMinPixels: 1.2,
+            lineWidthMaxPixels: 1.8,
             lineJointRounded: true,
             lineCapRounded: true,
-            updateTriggers: { lineWidthMinPixels: [isSpaceView] },
           }),
           new global.deck.GeoJsonLayer({
             id: 'ism-india-landmass',
             data: this.indiaGeoJson,
             filled: true,
             stroked: false,
-            getFillColor: [0, 0, 0, 255],
+            getFillColor: [0, 0, 0, 0],
           }),
           new global.deck.GeoJsonLayer({
             id: 'ism-india-state-borders',
@@ -294,9 +373,9 @@
             visible: showStates,
             filled: false,
             stroked: true,
-            getLineColor: [255, 255, 255, 165],
-            lineWidthMinPixels: 1.1,
-            lineWidthMaxPixels: 2,
+            getLineColor: [255, 255, 255, 85],
+            lineWidthMinPixels: 0.9,
+            lineWidthMaxPixels: 1.4,
             updateTriggers: { visible: [showStates] },
           })
         );
@@ -311,9 +390,10 @@
         return 30000 + (val / maxGen) * 240000;
       };
 
-      // 4. Subtle pulsing ring at the base of each site pillar
-      layers.push(
-        new global.deck.ScatterplotLayer({
+      // 4. Subtle pulsing ring, pillars & labels (only shown when zoomed in on India, hidden when globe is rotating)
+      if (!isRotating) {
+        layers.push(
+          new global.deck.ScatterplotLayer({
           id: 'ism-site-pulse',
           data: this.sites,
           filled: false,
@@ -376,7 +456,7 @@
           pickable: true,
           getPosition: (d) => [d.coordinates[0], d.coordinates[1], (this.is3D ? getSiteElevation(d) : 0) + 22000],
           getText: (d) =>
-            typeof d.generation_mwh === 'number' ? `${d.name} • ${d.generation_mwh.toFixed(1)} MWp` : d.name,
+            typeof d.generation_mwh === 'number' ? `● ${d.name} • ${d.generation_mwh.toFixed(1)} MWp` : `● ${d.name}`,
           getSize: 11.5,
           getTextAnchor: 'start',
           getAlignmentBaseline: 'center',
@@ -396,7 +476,8 @@
             getText: [this.sites.length],
           },
         })
-      );
+        );
+      }
 
       return layers;
     }
@@ -458,12 +539,19 @@
 
       if (this.btnReset) {
         this.btnReset.addEventListener('click', () => {
+          if (this._rotRaf) {
+            global.cancelAnimationFrame(this._rotRaf);
+            this._rotRaf = null;
+          }
+          this._isDragging = false;
+          this._isWheeling = false;
+          this._rotationDisabledByReset = true;
           const fit = this._getFitIndiaView();
           this.viewState = {
             ...fit,
-            minZoom: this.is3D ? -0.35 : 2.5,
-            transitionDuration: 900,
-            transitionInterpolator: global.deck ? new global.deck.FlyToInterpolator() : undefined,
+            minZoom: this.is3D ? -1.2 : 2.5,
+            maxZoom: 18,
+            transitionDuration: 0,
           };
           this._syncSpaceClass(fit.zoom);
           if (this.deckgl) {
