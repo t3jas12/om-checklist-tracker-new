@@ -2709,6 +2709,57 @@ class SiteInchargeAndRankingTests(TestCase):
             self.assertIn("data:image/png;base64,", acct_section)
 
 
+class SessionSecurityAndNavigationTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="secadmin", password="secret", is_staff=True, is_superuser=True
+        )
+        self.site = Site.objects.create(name="Sec Solar")
+        self.op = User.objects.create_user(username="secop", password="secret")
+        UserSite.objects.create(user=self.op, site=self.site)
+
+    def test_authenticated_user_cannot_view_login_and_no_store_headers_set(self):
+        for acct in (self.admin, self.op):
+            self.client.force_login(acct)
+            resp = self.client.get("/login/")
+            self.assertRedirects(resp, "/", fetch_redirect_response=False)
+
+            dash = self.client.get("/")
+            self.assertEqual(dash.status_code, 200)
+            self.assertIn("no-store", dash.get("Cache-Control", ""))
+
+    def test_login_ignores_next_deep_link_and_lands_on_dashboard(self):
+        next_get = self.client.get("/login/?next=/manage/users/")
+        self.assertRedirects(next_get, "/login/", fetch_redirect_response=False)
+
+        login_page = self.client.get("/login/")
+        self.assertEqual(login_page.status_code, 200)
+        self.assertIn("no-store", login_page.get("Cache-Control", ""))
+        self.assertNotIn('name="next"', login_page.content.decode())
+
+        post_resp = self.client.post("/login/?next=/manage/users/", {
+            "username": "secadmin",
+            "password": "secret",
+        })
+        self.assertRedirects(post_resp, "/", fetch_redirect_response=False)
+
+    def test_idle_timeout_logs_out_after_five_minutes(self):
+        import time as py_time
+
+        for acct, target_url in ((self.admin, "/manage/users/"), (self.op, "/rewards/")):
+            self.client.force_login(acct)
+            self.assertEqual(self.client.get(target_url).status_code, 200)
+
+            sess = self.client.session
+            sess["_last_activity_ts"] = py_time.time() - 305
+            sess.save()
+
+            expired_resp = self.client.get(target_url)
+            self.assertRedirects(expired_resp, "/login/", fetch_redirect_response=False)
+            self.assertFalse(expired_resp.wsgi_request.user.is_authenticated)
+
+
+
 
 
 

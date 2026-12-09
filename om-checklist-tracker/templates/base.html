@@ -224,6 +224,34 @@
     });
   })();
   </script>
+  {% if request.user.is_authenticated %}
+  <script>
+  (function () {
+    var IDLE_LIMIT_MS = 5 * 60 * 1000;
+    var KEY = 'om-last-active-ms';
+    try { localStorage.setItem(KEY, String(Date.now())); } catch (e) {}
+
+    window.addEventListener('pageshow', function (ev) {
+      if (ev.persisted) {
+        window.location.reload();
+      }
+    });
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') {
+        try {
+          var last = Number(localStorage.getItem(KEY) || 0);
+          if (last && (Date.now() - last) > IDLE_LIMIT_MS) {
+            window.location.reload();
+            return;
+          }
+          localStorage.setItem(KEY, String(Date.now()));
+        } catch (e) {}
+      }
+    });
+  })();
+  </script>
+  {% endif %}
   {% if request.user.is_authenticated and request.user.is_staff %}
   <script>
   (function () {

@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model, update_session_auth_hash
+from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, models, transaction
@@ -75,6 +76,23 @@ User = get_user_model()
 
 def is_admin(user):
     return user.is_authenticated and user.is_staff
+
+
+class CustomLoginView(auth_views.LoginView):
+    """Redirect already-authenticated users to dashboard, drop ?next= deep links, and always land on /."""
+
+    template_name = "registration/login.html"
+    redirect_authenticated_user = True
+
+    def get(self, request, *args, **kwargs):
+        if request.user.is_authenticated:
+            return redirect(self.get_success_url())
+        if "next" in request.GET:
+            return redirect("login")
+        return super().get(request, *args, **kwargs)
+
+    def get_success_url(self):
+        return reverse("dashboard")
 
 
 def assigned_site(user):

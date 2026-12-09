@@ -59,9 +59,6 @@
         {{ form.username }}
         <label for="id_password">Password</label>
         {{ form.password }}
-        {% if next %}
-          <input type="hidden" name="next" value="{{ next }}">
-        {% endif %}
         <button class="button primary full">Sign in <span>→</span></button>
       </form>
       <p class="small muted">Need access? Ask your administrator to create an account.</p>
@@ -79,4 +76,11 @@
 <script src="{% static 'vendor/deck.gl.min.js' %}"></script>
 <script src="{% static 'js/sites-config.js' %}?v=9"></script>
 <script src="{% static 'js/india-site-map.js' %}?v=10"></script>
+<script>
+window.addEventListener('pageshow', function (ev) {
+  if (ev.persisted) {
+    window.location.reload();
+  }
+});
+</script>
 {% endblock %}
