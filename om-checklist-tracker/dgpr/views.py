@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from checklist.models import GlobalSettings, Site
+from checklist.models import GlobalSettings, Site, SiteIncharge
 
 from .forms import (
     DgprDailyRecordForm,
@@ -155,12 +155,25 @@ def dashboard(request):
         if site
         else None
     )
-    default_filled_by = (
-        (existing_record.filled_by if existing_record and existing_record.filled_by else "")
-        or request.session.get("last_filled_by")
-        or request.user.get_full_name()
-        or request.user.username
+    site_incharges = (
+        list(SiteIncharge.objects.filter(site=site, active=True).order_by("name"))
+        if site
+        else []
     )
+    incharge_names_lower = {inc.name.strip().lower(): inc.name for inc in site_incharges}
+    raw_session_filler = (request.session.get("last_filled_by") or "").strip()
+    if existing_record and existing_record.filled_by:
+        default_filled_by = existing_record.filled_by
+    elif len(site_incharges) == 1:
+        default_filled_by = site_incharges[0].name
+    elif site_incharges:
+        default_filled_by = incharge_names_lower.get(raw_session_filler.lower(), site_incharges[0].name)
+    else:
+        default_filled_by = (
+            raw_session_filler
+            or request.user.get_full_name()
+            or request.user.username
+        )
     if existing_record:
         daily_form = DgprDailyRecordForm(
             instance=existing_record,
@@ -369,6 +382,8 @@ def dashboard(request):
         "lowest_remark": lowest_remark_obj.remark if lowest_remark_obj else "",
         "lowest_inverter_name": lowest_inverter_name,
         "site_remarks_history": site_remarks_history,
+        "site_incharges": site_incharges,
+        "default_filled_by": default_filled_by,
     })
 
 

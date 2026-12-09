@@ -1,3 +1,5 @@
+import base64
+import re
 from datetime import datetime
 
 from django import forms
@@ -6,7 +8,7 @@ from django.contrib.auth.forms import UserCreationForm
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import CATEGORY_CHOICES, ChecklistItem, ChecklistTemplate, GlobalSettings, MapSite, Site, SiteChecklist, SiteEquipment
+from .models import CATEGORY_CHOICES, ChecklistItem, ChecklistTemplate, GlobalSettings, MapSite, Site, SiteChecklist, SiteEquipment, SiteIncharge
 
 User = get_user_model()
 
@@ -465,3 +467,101 @@ class MapSiteForm(forms.ModelForm):
         if mwh < 0:
             raise forms.ValidationError("DC Capacity (MWp) cannot be negative.")
         return mwh
+
+
+_DATA_URI_RE = re.compile(r"^data:image/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/=]+)$")
+
+
+def _detect_image_mime(raw_bytes):
+    if raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw_bytes.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw_bytes.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+class SiteInchargeForm(forms.ModelForm):
+    photo = forms.FileField(
+        required=False,
+        label="User Photo",
+        widget=forms.ClearableFileInput(attrs={"accept": "image/png,image/jpeg,image/webp,image/gif"}),
+    )
+    cropped_photo_data_uri = forms.CharField(required=False, widget=forms.HiddenInput())
+    remove_photo = forms.BooleanField(required=False, label="Remove existing photo")
+
+    class Meta:
+        model = SiteIncharge
+        fields = ["site", "name", "site_description"]
+        labels = {
+            "site": "Site (User Account)",
+            "name": "User / Incharge Name",
+            "site_description": "Site Description (Optional)",
+        }
+        widgets = {
+            "name": forms.TextInput(attrs={"placeholder": "e.g., Ramesh Kumar"}),
+            "site_description": forms.TextInput(attrs={"placeholder": "Optional role/area note, e.g., Morning Shift · Block A"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["site"].queryset = Site.objects.filter(active=True).order_by("name")
+
+    def clean_name(self):
+        name = (self.cleaned_data.get("name") or "").strip()
+        if not name:
+            raise forms.ValidationError("Enter the user's name.")
+        return name
+
+    def clean(self):
+        cleaned = super().clean()
+        site = cleaned.get("site")
+        name = cleaned.get("name")
+        if site and name:
+            dup_qs = SiteIncharge.objects.filter(site=site, name__iexact=name)
+            if self.instance and self.instance.pk:
+                dup_qs = dup_qs.exclude(pk=self.instance.pk)
+            if dup_qs.exists():
+                raise forms.ValidationError(f"'{name}' is already assigned to {site.name}.")
+
+        cropped = (cleaned.get("cropped_photo_data_uri") or "").strip()
+        uploaded = cleaned.get("photo")
+        remove_photo = cleaned.get("remove_photo")
+        resolved_uri = self.instance.photo_data_uri if (self.instance and self.instance.pk) else ""
+
+        if remove_photo:
+            resolved_uri = ""
+        elif cropped:
+            m = _DATA_URI_RE.match(cropped)
+            if not m:
+                raise forms.ValidationError("Invalid image format.")
+            try:
+                decoded = base64.b64decode(m.group(2), validate=True)
+            except ValueError:
+                raise forms.ValidationError("Invalid encoded photo data.")
+            if len(decoded) > 450 * 1024:
+                raise forms.ValidationError("Processed photo exceeds 450 KB.")
+            resolved_uri = cropped
+        elif uploaded is not None:
+            if uploaded.size > 2 * 1024 * 1024:
+                raise forms.ValidationError("Uploaded photo must be 2 MB or smaller.")
+            raw = uploaded.read()
+            mime = _detect_image_mime(raw)
+            if not mime:
+                raise forms.ValidationError("Upload a valid PNG, JPEG, WebP, or GIF image.")
+            resolved_uri = f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+
+        cleaned["resolved_photo_data_uri"] = resolved_uri
+        return cleaned
+
+    def save(self, commit=True):
+        obj = super().save(commit=False)
+        obj.name = self.cleaned_data["name"]
+        obj.site_description = (self.cleaned_data.get("site_description") or "").strip()
+        obj.photo_data_uri = self.cleaned_data.get("resolved_photo_data_uri", "")
+        if commit:
+            obj.save()
+        return obj

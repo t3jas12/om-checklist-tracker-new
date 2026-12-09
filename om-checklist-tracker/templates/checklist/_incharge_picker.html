@@ -1,0 +1,74 @@
+{% if site_incharges %}
+  {% if site_incharges|length == 1 %}
+    {% with inc=site_incharges.0 %}
+      <input type="hidden" name="filled_by" value="{{ inc.name }}">
+      <div class="incharge-single-card">
+        {% if inc.photo_data_uri %}
+          <img src="{{ inc.photo_data_uri }}" alt="{{ inc.name }}" class="incharge-avatar md">
+        {% else %}
+          <span class="incharge-avatar md fallback">{{ inc.initials }}</span>
+        {% endif %}
+        <div class="incharge-single-copy">
+          <strong>{{ inc.name }}</strong>
+          {% if inc.site_description %}<small>{{ inc.site_description }}</small>{% else %}<small>Assigned site incharge · Auto-selected</small>{% endif %}
+        </div>
+      </div>
+    {% endwith %}
+  {% else %}
+    <div class="incharge-picker-wrap" data-incharge-picker>
+      <div class="incharge-picker-grid">
+        {% for inc in site_incharges %}
+          <label class="incharge-pick-card {% if default_filled_by == inc.name %}is-selected{% endif %}">
+            <input type="radio" name="_incharge_pick" value="{{ inc.name }}" {% if default_filled_by == inc.name %}checked{% endif %} data-incharge-radio>
+            {% if inc.photo_data_uri %}
+              <img src="{{ inc.photo_data_uri }}" alt="{{ inc.name }}" class="incharge-avatar md">
+            {% else %}
+              <span class="incharge-avatar md fallback">{{ inc.initials }}</span>
+            {% endif %}
+            <span class="incharge-pick-text">
+              <strong>{{ inc.name }}</strong>
+              {% if inc.site_description %}<small>{{ inc.site_description }}</small>{% endif %}
+            </span>
+          </label>
+        {% endfor %}
+      </div>
+      <select name="filled_by" id="{{ picker_input_id|default:'id_filled_by' }}" class="incharge-select" required data-incharge-select>
+        {% for inc in site_incharges %}
+          <option value="{{ inc.name }}" {% if default_filled_by == inc.name %}selected{% endif %}>{{ inc.name }}{% if inc.site_description %} — {{ inc.site_description }}{% endif %}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <script>
+    (function () {
+      document.querySelectorAll('[data-incharge-picker]').forEach(function (wrap) {
+        if (wrap.dataset.bound) return;
+        wrap.dataset.bound = '1';
+        var sel = wrap.querySelector('[data-incharge-select]');
+        var cards = wrap.querySelectorAll('.incharge-pick-card');
+        var radios = wrap.querySelectorAll('[data-incharge-radio]');
+        function sync(val) {
+          if (sel) sel.value = val;
+          cards.forEach(function (card) {
+            var r = card.querySelector('[data-incharge-radio]');
+            var match = r && r.value === val;
+            if (r) r.checked = match;
+            card.classList.toggle('is-selected', Boolean(match));
+          });
+        }
+        radios.forEach(function (r) {
+          r.addEventListener('change', function () {
+            if (r.checked) sync(r.value);
+          });
+        });
+        if (sel) {
+          sel.addEventListener('change', function () {
+            sync(sel.value);
+          });
+        }
+      });
+    })();
+    </script>
+  {% endif %}
+{% else %}
+  <input type="text" id="{{ picker_input_id|default:'id_filled_by' }}" name="filled_by" value="{{ default_filled_by }}" maxlength="160" placeholder="Enter name of person who filled this entry" style="width: 100%; max-width: 340px; padding: 7px 10px; border: 1px solid #d5e0da; border-radius: 6px; font-size: 13px; background: #fff;">
+{% endif %}

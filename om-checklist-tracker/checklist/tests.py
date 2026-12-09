@@ -2466,7 +2466,7 @@ class NavAndFloatPrecisionTests(TestCase):
         # Theme toggle replaces role chip in account header and syncs om-site-theme
         self.assertIn('data-site-theme-toggle', html)
         self.assertIn('om-site-theme', html)
-        self.assertIn('app.css?v=23', html)
+        self.assertIn('app.css?v=24', html)
         self.assertIn('theme-transition', html)
 
         # Map settings uses DC Capacity (MWp) instead of Generation (MWh)
@@ -2523,6 +2523,162 @@ class NavAndFloatPrecisionTests(TestCase):
         stds = list(tpl.items.order_by("checkpoint_no").values_list("standard", flat=True))
         self.assertEqual(stds[0], "Total Modules: 28 | Module Wp: 0.55 | Connected Capacity in Kw: 15.4")
         self.assertEqual(stds[1], "Total Modules: 56 | Module Wp: 0.55 | Connected Capacity in Kw: 30.8")
+
+
+class SiteInchargeAndRankingTests(TestCase):
+    PNG_1X1 = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+        b"\x00\x00\x03\x01\x01\x00\xc9\xfe\x92\xef\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="rankadmin", password="secret", is_staff=True, is_superuser=True
+        )
+        GlobalSettings.objects.update_or_create(pk=1, defaults={"deadline": time(23, 59), "reward_enabled": True})
+        self.site_a = Site.objects.create(name="Dhansa Solar")
+        self.site_b = Site.objects.create(name="Auchandi Solar")
+        self.op_a = User.objects.create_user(username="op_dhansa", password="secret")
+        self.op_b = User.objects.create_user(username="op_auchandi", password="secret")
+        UserSite.objects.create(user=self.op_a, site=self.site_a)
+        UserSite.objects.create(user=self.op_b, site=self.site_b)
+
+        self.tmpl_a1 = ChecklistTemplate.objects.create(name="Inv 1", version=1)
+        ChecklistItem.objects.create(
+            template=self.tmpl_a1, checkpoint_no=1, description="Check", answer_type="boolean", position=1
+        )
+        self.tmpl_a2 = ChecklistTemplate.objects.create(name="Inv 2", version=1)
+        ChecklistItem.objects.create(
+            template=self.tmpl_a2, checkpoint_no=1, description="Check", answer_type="boolean", position=1
+        )
+        SiteChecklist.objects.create(site=self.site_a, template=self.tmpl_a1, position=0, active=True)
+        SiteChecklist.objects.create(site=self.site_a, template=self.tmpl_a2, position=1, active=True)
+        SiteChecklist.objects.create(site=self.site_b, template=self.tmpl_a1, position=0, active=True)
+
+    def test_admin_settings_assigns_incharges_with_photos_and_renders_avatars_and_rankings(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .models import SiteIncharge
+
+        self.client.force_login(self.admin)
+
+        # Reject invalid non-image upload
+        bad_file = SimpleUploadedFile("bad.txt", b"not-an-image", content_type="text/plain")
+        bad_resp = self.client.post("/admin-settings/", {
+            "add_incharge": "1",
+            "site": str(self.site_a.pk),
+            "name": "Bad Upload",
+            "photo": bad_file,
+        }, follow=True)
+        self.assertContains(bad_resp, "valid PNG, JPEG, WebP, or GIF")
+        self.assertFalse(SiteIncharge.objects.filter(name="Bad Upload").exists())
+
+        # Assign 2 users to Dhansa (multi-user) and 1 user to Auchandi (single user)
+        for site_obj, nm, desc in [
+            (self.site_a, "Ramesh Kumar", "Shift Lead · Block A"),
+            (self.site_a, "Suresh Yadav", ""),
+            (self.site_b, "Anil Sharma", "Single Incharge"),
+        ]:
+            img = SimpleUploadedFile(f"{nm}.png", self.PNG_1X1, content_type="image/png")
+            r = self.client.post("/admin-settings/", {
+                "add_incharge": "1",
+                "site": str(site_obj.pk),
+                "name": nm,
+                "site_description": desc,
+                "photo": img,
+            }, follow=True)
+            self.assertEqual(r.status_code, 200)
+
+        self.assertEqual(SiteIncharge.objects.filter(site=self.site_a).count(), 2)
+        self.assertEqual(SiteIncharge.objects.filter(site=self.site_b).count(), 1)
+        ramesh = SiteIncharge.objects.get(site=self.site_a, name="Ramesh Kumar")
+        self.assertTrue(ramesh.photo_data_uri.startswith("data:image/png;base64,"))
+        self.assertEqual(ramesh.site_description, "Shift Lead · Block A")
+
+        # Operator A (multi-user site) sees picker on lock-in, Operator B (single-user) sees auto-selected card
+        today = timezone.localdate()
+        self.client.force_login(self.op_a)
+        item_a1 = self.tmpl_a1.items.first()
+        post_draft_a = self.client.post(f"/checklist/?template_id={self.tmpl_a1.pk}", {
+            "template_id": str(self.tmpl_a1.pk),
+            f"item_{item_a1.id}": "YES",
+            "remarks": "All good",
+        })
+        self.assertEqual(post_draft_a.status_code, 200)
+        lock_a = self.client.get(f"/checklist/finalize/?template_id={self.tmpl_a1.pk}")
+        self.assertEqual(lock_a.status_code, 200)
+        self.assertContains(lock_a, "data-incharge-picker")
+        self.assertContains(lock_a, "Suresh Yadav")
+
+        # Operator A submits checklist as Ramesh Kumar via picker
+        fin_a1 = self.client.post("/checklist/finalize/", {
+            "template_id": str(self.tmpl_a1.pk),
+            "checklist_date": today.isoformat(),
+            "filled_by": "Ramesh Kumar",
+            "confirm_lockin": "yes",
+        })
+        self.assertEqual(fin_a1.status_code, 302)
+
+        # Operator A submits second checklist as Ramesh Kumar (2 pts total)
+        item_a2 = self.tmpl_a2.items.first()
+        self.client.post(f"/checklist/?template_id={self.tmpl_a2.pk}", {
+            "template_id": str(self.tmpl_a2.pk),
+            f"item_{item_a2.id}": "YES",
+        })
+        self.client.post("/checklist/finalize/", {
+            "template_id": str(self.tmpl_a2.pk),
+            "checklist_date": today.isoformat(),
+            "filled_by": "Ramesh Kumar",
+            "confirm_lockin": "yes",
+        })
+
+        # Operator B (single-user site) sees auto-selected card and submits (1 pt)
+        self.client.force_login(self.op_b)
+        self.client.post(f"/checklist/?template_id={self.tmpl_a1.pk}", {
+            "template_id": str(self.tmpl_a1.pk),
+            f"item_{item_a1.id}": "YES",
+        })
+        lock_b = self.client.get(f"/checklist/finalize/?template_id={self.tmpl_a1.pk}")
+        self.assertEqual(lock_b.status_code, 200)
+        self.assertContains(lock_b, "incharge-single-card")
+        self.assertContains(lock_b, "Anil Sharma")
+        self.client.post("/checklist/finalize/", {
+            "template_id": str(self.tmpl_a1.pk),
+            "checklist_date": today.isoformat(),
+            "filled_by": "Anil Sharma",
+            "confirm_lockin": "yes",
+        })
+
+        # Admin Dashboard shows avatar in Site Status + Ranking below Site Status (only on status tab)
+        self.client.force_login(self.admin)
+        admin_dash = self.client.get("/")
+        self.assertEqual(admin_dash.status_code, 200)
+        admin_html = admin_dash.content.decode()
+        self.assertIn("incharge-avatar sm", admin_html)
+        self.assertIn("data:image/png;base64,", admin_html)
+        self.assertIn("id=\"points-ranking\"", admin_html)
+        self.assertGreater(admin_html.index('id="points-ranking"'), admin_html.index("Assigned user"))
+        self.assertIn("leader-gold-star", admin_html)
+
+        review_tab = self.client.get("/?tab=review")
+        self.assertNotContains(review_tab, 'id="points-ranking"')
+
+        # User Dashboard and User Rewards both show all-sites ranking with Gold Star for leader
+        self.client.force_login(self.op_b)
+        for url in ("/", "/rewards/"):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            body = resp.content.decode()
+            self.assertIn('id="points-ranking"', body)
+            rank_html = body[body.index('id="points-ranking"'):]
+            self.assertIn("Ramesh Kumar", rank_html)
+            self.assertIn("Suresh Yadav", rank_html)
+            self.assertIn("Anil Sharma", rank_html)
+            self.assertIn("leader-gold-star", rank_html)
+            self.assertIn("data:image/png;base64,", rank_html)
+            self.assertLess(rank_html.index("Ramesh Kumar"), rank_html.index("Anil Sharma"))
+            self.assertLess(rank_html.index("Anil Sharma"), rank_html.index("Suresh Yadav"))
+
 
 
 

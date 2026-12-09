@@ -307,6 +307,8 @@
     <p class="muted small" style="padding: 1rem;">No activity yet.</p>
   {% endfor %}
 </section>
+
+{% include 'checklist/_fleet_ranking_panel.html' with current_site_id=site.id %}
   </div>
 
   {% include 'checklist/_operator_sidebar.html' %}

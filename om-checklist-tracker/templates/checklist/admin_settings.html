@@ -87,6 +87,169 @@
         </div>
       </form>
     </section>
+
+    <!-- Assign Site User Incharges & Photos (Rewards System) Panel -->
+    <section class="panel reward-config-panel" style="margin-bottom: 0;" id="incharge-settings">
+      <div class="panel-head">
+        <div>
+          <h2>Assign site users &amp; photos (Rewards System)</h2>
+          <p>Assign one or multiple named users to each site's account, upload their photo, and optionally add a site description to identify them.</p>
+        </div>
+        <span class="badge success">{{ site_incharges|length }} Assigned</span>
+      </div>
+
+      <form method="post" enctype="multipart/form-data" data-incharge-upload-form>
+        {% csrf_token %}
+        {% if editing_incharge %}
+          <input type="hidden" name="incharge_id" value="{{ editing_incharge.id }}">
+        {% endif %}
+        {{ incharge_form.cropped_photo_data_uri }}
+
+        <div class="reward-grid-2x2">
+          <div>
+            <label for="{{ incharge_form.site.id_for_label }}">{{ incharge_form.site.label }}</label>
+            {{ incharge_form.site }}
+          </div>
+          <div>
+            <label for="{{ incharge_form.name.id_for_label }}">{{ incharge_form.name.label }}</label>
+            {{ incharge_form.name }}
+          </div>
+          <div>
+            <label for="{{ incharge_form.site_description.id_for_label }}">{{ incharge_form.site_description.label }}</label>
+            {{ incharge_form.site_description }}
+          </div>
+          <div>
+            <label for="{{ incharge_form.photo.id_for_label }}">{{ incharge_form.photo.label }}</label>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              {% if editing_incharge and editing_incharge.photo_data_uri %}
+                <img src="{{ editing_incharge.photo_data_uri }}" alt="{{ editing_incharge.name }}" class="incharge-avatar md" data-incharge-preview-img>
+              {% else %}
+                <span class="incharge-avatar md fallback" data-incharge-preview-fallback>?</span>
+                <img src="" alt="Preview" class="incharge-avatar md" style="display:none;" data-incharge-preview-img>
+              {% endif %}
+              <div style="flex:1;min-width:160px;">
+                {{ incharge_form.photo }}
+              </div>
+            </div>
+            {% if editing_incharge and editing_incharge.photo_data_uri %}
+              <label class="checkbox-item" style="margin-top:6px;font-weight:600;">
+                {{ incharge_form.remove_photo }}
+                <span>{{ incharge_form.remove_photo.label }}</span>
+              </label>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="panel-foot" style="margin-bottom: 14px;">
+          <span class="muted" style="font-size:11px;">Adding multiple users to one site automatically switches that site's checklist &amp; DGPR form to a user selector.</span>
+          <div style="display:flex;gap:8px;align-items:center;">
+            {% if editing_incharge %}
+              <a class="button secondary" href="{% url 'admin-settings' %}#incharge-settings">Cancel</a>
+              <button class="button primary" type="submit" name="save_incharge">Save user changes</button>
+            {% else %}
+              <button class="button primary" type="submit" name="add_incharge">+ Assign user to site</button>
+            {% endif %}
+          </div>
+        </div>
+      </form>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Site</th>
+              <th>Site Description</th>
+              <th>Access Mode</th>
+              <th style="text-align:right;">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for inc in site_incharges %}
+              <tr>
+                <td>
+                  <div class="incharge-cell">
+                    {% if inc.photo_data_uri %}
+                      <img src="{{ inc.photo_data_uri }}" alt="{{ inc.name }}" class="incharge-avatar sm">
+                    {% else %}
+                      <span class="incharge-avatar sm fallback">{{ inc.initials }}</span>
+                    {% endif %}
+                    <strong>{{ inc.name }}</strong>
+                  </div>
+                </td>
+                <td><strong>{{ inc.site.name }}</strong></td>
+                <td>{{ inc.site_description|default:"—" }}</td>
+                <td>
+                  {% if inc.site_user_count > 1 %}
+                    <span class="badge warn">{{ inc.site_user_count }} Users (Shared)</span>
+                  {% else %}
+                    <span class="badge success">Single User</span>
+                  {% endif %}
+                </td>
+                <td style="text-align:right;white-space:nowrap;">
+                  <a href="{% url 'admin-settings' %}?edit_incharge={{ inc.id }}#incharge-settings" class="table-action" style="margin-right:12px;">Edit</a>
+                  <form method="post" style="display:inline;margin:0;" onsubmit="return confirm('Remove {{ inc.name|escapejs }} from {{ inc.site.name|escapejs }}?');">
+                    {% csrf_token %}
+                    <input type="hidden" name="incharge_id" value="{{ inc.id }}">
+                    <button type="submit" name="delete_incharge" class="link-button danger-link" style="font-size:11px;">Remove</button>
+                  </form>
+                </td>
+              </tr>
+            {% empty %}
+              <tr>
+                <td colspan="5" class="empty">No users assigned in Rewards Settings yet. Add a user with their photo above.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <script>
+    (function () {
+      var form = document.querySelector('[data-incharge-upload-form]');
+      if (!form) return;
+      var fileInput = form.querySelector('input[type="file"]');
+      var hiddenUri = form.querySelector('input[name="cropped_photo_data_uri"]');
+      var previewImg = form.querySelector('[data-incharge-preview-img]');
+      var previewFallback = form.querySelector('[data-incharge-preview-fallback]');
+      if (!fileInput || !hiddenUri) return;
+
+      fileInput.addEventListener('change', function () {
+        var file = fileInput.files && fileInput.files[0];
+        if (!file) {
+          hiddenUri.value = '';
+          return;
+        }
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+          var img = new Image();
+          img.onload = function () {
+            var size = 160;
+            var canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            var ctx = canvas.getContext('2d');
+            var minDim = Math.min(img.width, img.height);
+            var sx = (img.width - minDim) / 2;
+            var sy = (img.height - minDim) / 2;
+            ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
+            var dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+            hiddenUri.value = dataUrl;
+            if (previewImg) {
+              previewImg.src = dataUrl;
+              previewImg.style.display = 'inline-block';
+            }
+            if (previewFallback) {
+              previewFallback.style.display = 'none';
+            }
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    })();
+    </script>
   </div>
 
   <!-- Admin Credentials Management Panel -->

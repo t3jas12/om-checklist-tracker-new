@@ -4,7 +4,7 @@ from datetime import date
 
 from django.utils import timezone
 
-from checklist.models import ChecklistTemplate, GlobalSettings, MonthlyRewardRecord, Submission
+from checklist.models import ChecklistTemplate, GlobalSettings, MonthlyRewardRecord, Site, SiteIncharge, Submission
 from dgpr.models import DgprDailyRecord, DgprInverter
 
 
@@ -282,3 +282,98 @@ def evaluate_user_reward_history(site, current_year, current_month, *, months_ba
         if summary["daily_rows"] or summary["reward_given"]:
             history.append(summary)
     return history
+
+
+def build_incharge_lookup(sites=None):
+    """Return {(site_id, name_lower): SiteIncharge} and {site_id: [SiteIncharge, ...]} for active incharges."""
+    qs = SiteIncharge.objects.filter(active=True, site__active=True).select_related("site").order_by("site__name", "name")
+    if sites is not None:
+        site_ids = [s.id if hasattr(s, "id") else s for s in sites]
+        qs = qs.filter(site_id__in=site_ids)
+    by_site = {}
+    by_key = {}
+    for inc in qs:
+        by_site.setdefault(inc.site_id, []).append(inc)
+        by_key[(inc.site_id, inc.name.strip().lower())] = inc
+    return by_site, by_key
+
+
+def resolve_incharge_avatar(site_id, person_name, by_site, by_key):
+    """Find matching SiteIncharge photo/description for a person name on a site (or single site incharge)."""
+    clean = (person_name or "").strip()
+    if clean:
+        hit = by_key.get((site_id, clean.lower()))
+        if hit:
+            return hit.photo_data_uri, hit.site_description, hit.initials
+    site_list = by_site.get(site_id) or []
+    if len(site_list) == 1 and not clean:
+        only = site_list[0]
+        return only.photo_data_uri, only.site_description, only.initials
+    parts = [p[0].upper() for p in clean.split() if p]
+    return "", "", ("".join(parts[:2]) or "?")
+
+
+def evaluate_fleet_user_rankings(year, month, *, settings_obj=None, today=None):
+    """
+    Build a cross-site ranking list of all Admin-assigned SiteIncharge users for `(year, month)`
+    using their MTD points earned from checklist and DGPR submissions.
+    """
+    if settings_obj is None:
+        settings_obj = GlobalSettings.get_solo()
+    if today is None:
+        today = timezone.localdate()
+
+    month_start = date(year, month, 1)
+    active_sites = list(Site.objects.filter(active=True).order_by("name"))
+    by_site, _ = build_incharge_lookup(active_sites)
+
+    entries = []
+    for site in active_sites:
+        incharges = by_site.get(site.id, [])
+        if not incharges:
+            continue
+        site_summary = evaluate_site_monthly_rewards(site, year, month, settings_obj=settings_obj, today=today)
+        contrib_by_name = {
+            (row["name"] or "").strip().lower(): row
+            for row in site_summary.get("filled_by_breakdown", [])
+        }
+        for inc in incharges:
+            stat = contrib_by_name.get(inc.name.strip().lower())
+            pts_val = stat["points"] if stat else 0
+            entries.append({
+                "incharge_id": inc.id,
+                "name": inc.name,
+                "initials": inc.initials,
+                "photo_data_uri": inc.photo_data_uri,
+                "site_id": site.id,
+                "site_name": site.name,
+                "site_description": inc.site_description,
+                "points": pts_val,
+                "days_count": stat["days_count"] if stat else 0,
+                "entries": stat["entries"] if stat else 0,
+            })
+
+    entries.sort(
+        key=lambda r: (-float(r["points"]), -r["days_count"], -r["entries"], r["site_name"].lower(), r["name"].lower())
+    )
+
+    top_points = float(entries[0]["points"]) if entries else 0.0
+    prev_score = None
+    current_rank = 0
+    for idx, row in enumerate(entries, start=1):
+        score_tuple = (float(row["points"]), row["days_count"], row["entries"])
+        if score_tuple != prev_score:
+            current_rank = idx
+            prev_score = score_tuple
+        row["rank"] = current_rank
+        row["is_leader"] = bool(top_points > 0 and float(row["points"]) == top_points)
+
+    return {
+        "year": year,
+        "month": month,
+        "month_str": f"{year:04d}-{month:02d}",
+        "month_label": month_start.strftime("%B %Y"),
+        "rankings": entries,
+        "leader_points": entries[0]["points"] if entries else 0,
+        "total_users": len(entries),
+    }

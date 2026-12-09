@@ -1,0 +1,57 @@
+<section class="panel ranking-panel" id="points-ranking">
+  <div class="panel-head" style="border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
+    <div>
+      <div class="eyebrow">POINTS LEADERBOARD · ALL SITES</div>
+      <h2 style="margin: 4px 0 2px;">User Points Ranking ({{ fleet_rankings.month_label }})</h2>
+      <p>Monthly on-time points across all assigned users from every solar site. Leading operator earns the gold star.</p>
+    </div>
+    <span class="badge neutral">{{ fleet_rankings.total_users }} Assigned User{{ fleet_rankings.total_users|pluralize }}</span>
+  </div>
+
+  {% if fleet_rankings.rankings %}
+    <div class="ranking-list">
+      {% for entry in fleet_rankings.rankings %}
+        <div class="ranking-row {% if entry.is_leader %}is-leader{% endif %} {% if current_site_id and entry.site_id == current_site_id %}is-own-site{% endif %}">
+          <div class="ranking-rank">#{{ entry.rank }}</div>
+          <div class="ranking-avatar-wrap">
+            {% if entry.photo_data_uri %}
+              <img src="{{ entry.photo_data_uri }}" alt="{{ entry.name }}" class="incharge-avatar lg {% if entry.is_leader %}leader-ring{% endif %}">
+            {% else %}
+              <span class="incharge-avatar lg fallback {% if entry.is_leader %}leader-ring{% endif %}">{{ entry.initials }}</span>
+            {% endif %}
+            {% if entry.is_leader %}
+              <span class="leader-gold-star" title="Leading Operator (#1)" aria-label="Gold Star Leader">★</span>
+            {% endif %}
+          </div>
+          <div class="ranking-user-info">
+            <div class="ranking-user-top">
+              <strong>{{ entry.name }}</strong>
+              {% if entry.is_leader %}
+                <span class="badge warn" style="padding: 2px 8px; font-size: 10px;">★ Leader</span>
+              {% endif %}
+              {% if current_site_id and entry.site_id == current_site_id %}
+                <span class="site-tag">Your Site</span>
+              {% endif %}
+            </div>
+            <div class="ranking-meta">
+              <span>{{ entry.site_name }}</span>
+              {% if entry.site_description %}<span>· {{ entry.site_description }}</span>{% endif %}
+              <span>· {{ entry.days_count }} active day{{ entry.days_count|pluralize }}</span>
+            </div>
+          </div>
+          <div class="ranking-points">
+            <strong>{{ entry.points }}</strong>
+            <small>pts</small>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty" style="padding: 22px 12px;">
+      No site users assigned in Rewards Settings yet.
+      {% if request.user.is_staff %}
+        <a href="{% url 'admin-settings' %}#incharge-settings">Assign users &amp; upload photos in Settings →</a>
+      {% endif %}
+    </div>
+  {% endif %}
+</section>

@@ -284,10 +284,47 @@
               </td>
               <td>
                 {% if row.first_submission %}
-                  <strong>{{ row.first_submission.signer_name|default:row.first_submission.submitted_by.get_full_name|default:row.first_submission.submitted_by.username }}</strong>
-                  <small>Account: {{ row.first_submission.submitted_by.username }}</small>
+                  <div class="incharge-cell">
+                    {% if row.filler_avatar %}
+                      <img src="{{ row.filler_avatar }}" alt="{{ row.filler_name }}" class="incharge-avatar sm">
+                    {% else %}
+                      <span class="incharge-avatar sm fallback">{{ row.filler_initials }}</span>
+                    {% endif %}
+                    <div>
+                      <strong>{{ row.filler_name }}</strong>
+                      <small>{% if row.filler_desc %}{{ row.filler_desc }}{% else %}Account: {{ row.first_submission.submitted_by.username }}{% endif %}</small>
+                    </div>
+                  </div>
                 {% else %}
-                  {% if row.site.user_assignment %}
+                  {% if row.site_incharges|length == 1 %}
+                    <div class="incharge-cell">
+                      {% if row.filler_avatar %}
+                        <img src="{{ row.filler_avatar }}" alt="{{ row.filler_name }}" class="incharge-avatar sm">
+                      {% else %}
+                        <span class="incharge-avatar sm fallback">{{ row.filler_initials }}</span>
+                      {% endif %}
+                      <div>
+                        <strong>{{ row.filler_name }}</strong>
+                        {% if row.filler_desc %}<small>{{ row.filler_desc }}</small>{% endif %}
+                      </div>
+                    </div>
+                  {% elif row.site_incharges|length > 1 %}
+                    <div class="incharge-cell">
+                      <div class="incharge-avatar-stack">
+                        {% for inc in row.site_incharges|slice:":3" %}
+                          {% if inc.photo_data_uri %}
+                            <img src="{{ inc.photo_data_uri }}" alt="{{ inc.name }}" class="incharge-avatar sm" title="{{ inc.name }}">
+                          {% else %}
+                            <span class="incharge-avatar sm fallback" title="{{ inc.name }}">{{ inc.initials }}</span>
+                          {% endif %}
+                        {% endfor %}
+                      </div>
+                      <div>
+                        <strong>{{ row.site_incharges|length }} Assigned Users</strong>
+                        <small>{{ row.site.user_assignment.user.username|default:"Shared account" }}</small>
+                      </div>
+                    </div>
+                  {% elif row.site.user_assignment %}
                     {{ row.site.user_assignment.user.get_full_name|default:row.site.user_assignment.user.username }}
                   {% else %}
                     <span class="muted">Unassigned</span>
@@ -369,4 +406,8 @@
     </div>
   {% endif %}
 </section>
+
+{% if active_tab != 'review' %}
+  {% include 'checklist/_fleet_ranking_panel.html' %}
+{% endif %}
 {% endblock %}

@@ -37,6 +37,31 @@ class UserSite(models.Model):
         return f"{self.user} → {self.site}"
 
 
+class SiteIncharge(models.Model):
+    """Named site operator/incharge person (1 or multiple) sharing a site's User account, with photo & optional note."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="incharges")
+    name = models.CharField(max_length=120)
+    site_description = models.CharField(max_length=200, blank=True)
+    photo_data_uri = models.TextField(blank=True)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["site__name", "name"]
+        constraints = [
+            models.UniqueConstraint(fields=["site", "name"], name="unique_incharge_name_per_site"),
+        ]
+
+    @property
+    def initials(self):
+        parts = [p[0].upper() for p in (self.name or "").split() if p]
+        return "".join(parts[:2]) or "?"
+
+    def __str__(self):
+        return f"{self.name} ({self.site.name})"
+
+
 CATEGORY_CHOICES = [
     ("Inverters", "Inverters"),
     ("Transformers", "Transformers"),

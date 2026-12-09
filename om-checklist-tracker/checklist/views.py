@@ -25,6 +25,7 @@ from .forms import (
     RewardSettingsForm,
     SiteChecklistAssignForm,
     SiteForm,
+    SiteInchargeForm,
     UserEditForm,
     UserProvisionForm,
 )
@@ -41,6 +42,7 @@ from .models import (
     Site,
     SiteChecklist,
     SiteEquipment,
+    SiteIncharge,
     Submission,
     UserSite,
     active_checklist_permissions_for_site,
@@ -56,7 +58,13 @@ from .services.exports import (
     range_excel_response,
     range_pdf_response,
 )
-from .services.rewards import evaluate_site_monthly_rewards, evaluate_user_reward_history
+from .services.rewards import (
+    build_incharge_lookup,
+    evaluate_fleet_user_rankings,
+    evaluate_site_monthly_rewards,
+    evaluate_user_reward_history,
+    resolve_incharge_avatar,
+)
 from .services.summary import build_executive_summary, summarize_submission_choices
 from .services.workbook_import import import_uploaded_csv, import_uploaded_excel, import_uploaded_pdf
 
@@ -523,6 +531,7 @@ def dashboard(request):
         }
 
         site_cat_map = _site_category_map()
+        by_site_incharges, by_key_incharges = build_incharge_lookup(all_sites)
         rows = []
         fleet_dc_kwp = 0.0
         fleet_inverters = 0
@@ -577,10 +586,38 @@ def dashboard(request):
                 for c in sorted(group_counts.keys(), key=lambda k: (CATEGORY_ORDER.get(k, 99), k.lower()))
             ]
 
+            site_incharges_list = by_site_incharges.get(site.id, [])
+            first_sub = subs[0] if subs else None
+            if first_sub:
+                filler_name = (
+                    first_sub.signer_name
+                    or first_sub.submitted_by.get_full_name()
+                    or first_sub.submitted_by.username
+                ).strip()
+                filler_avatar, filler_desc, filler_initials = resolve_incharge_avatar(
+                    site.id, filler_name, by_site_incharges, by_key_incharges
+                )
+            elif len(site_incharges_list) == 1:
+                only_inc = site_incharges_list[0]
+                filler_name = only_inc.name
+                filler_avatar = only_inc.photo_data_uri
+                filler_desc = only_inc.site_description
+                filler_initials = only_inc.initials
+            else:
+                filler_name = ""
+                filler_avatar = ""
+                filler_desc = ""
+                filler_initials = "?"
+
             rows.append({
                 "site": site,
                 "submissions": subs,
-                "first_submission": subs[0] if subs else None,
+                "first_submission": first_sub,
+                "filler_name": filler_name,
+                "filler_avatar": filler_avatar,
+                "filler_initials": filler_initials,
+                "filler_desc": filler_desc,
+                "site_incharges": site_incharges_list,
                 "assigned_checklists": assigned_checklists,
                 "group_progress": group_progress,
                 "completed_count": completed_count,
@@ -635,10 +672,12 @@ def dashboard(request):
 
         all_templates = ChecklistTemplate.objects.filter(active=True).order_by("name", "-version")
         all_categories = [c[0] for c in CATEGORY_CHOICES]
+        fleet_rankings = evaluate_fleet_user_rankings(today.year, today.month, today=today)
 
         return render(request, "checklist/admin_dashboard.html", {
             "rows": rows,
             "fleet_summary": fleet_summary,
+            "fleet_rankings": fleet_rankings,
             "today": today,
             "deadline": cutoff_info["deadline"],
             "cutoff_info": cutoff_info,
@@ -774,6 +813,13 @@ def dashboard(request):
         d_tile["possible"] = pts_info.get("possible", shift_cal_reward["max_daily_points"])
         d_tile["has_late"] = pts_info.get("has_late", False)
 
+    fleet_rankings = evaluate_fleet_user_rankings(
+        today.year,
+        today.month,
+        settings_obj=reward_settings,
+        today=today,
+    )
+
     return render(request, "checklist/user_dashboard.html", {
         "site": site,
         "submission": first_submission,
@@ -804,6 +850,7 @@ def dashboard(request):
         "active_dgpr_grants_count": len(active_dgpr_grants),
         "shift_calendar": shift_calendar,
         "shift_cal_reward": shift_cal_reward,
+        "fleet_rankings": fleet_rankings,
         "reward_settings": reward_settings,
         "is_rewards_page": False,
     })
@@ -880,6 +927,12 @@ def operator_rewards(request):
         settings_obj=reward_settings,
         today=today,
     )
+    fleet_rankings = evaluate_fleet_user_rankings(
+        reward_anchor.year,
+        reward_anchor.month,
+        settings_obj=reward_settings,
+        today=today,
+    )
 
     return render(request, "checklist/operator_rewards.html", {
         "site": site,
@@ -892,6 +945,7 @@ def operator_rewards(request):
         "shift_cal_reward": shift_cal_reward,
         "monthly_reward": monthly_reward,
         "reward_history": reward_history,
+        "fleet_rankings": fleet_rankings,
         "reward_settings": reward_settings,
         "reward_month_str": reward_anchor.strftime("%Y-%m"),
         "is_rewards_page": True,
@@ -1166,11 +1220,19 @@ def finalize_checklist(request):
     done_ids = {item["template"].pk for item in checklist_options if item["submission"]}
     available_after = [item["template"] for item in checklist_options if item["available"] and item["template"].pk != template.pk]
     is_last_checklist = len(available_after) == 0
-    default_filled_by = (
-        request.session.get("last_filled_by")
-        or request.user.get_full_name()
-        or request.user.username
-    )
+    site_incharges = list(SiteIncharge.objects.filter(site=site, active=True).order_by("name"))
+    incharge_names_lower = {inc.name.strip().lower(): inc.name for inc in site_incharges}
+    session_filler = (request.session.get("last_filled_by") or "").strip()
+    if len(site_incharges) == 1:
+        default_filled_by = site_incharges[0].name
+    elif site_incharges:
+        default_filled_by = incharge_names_lower.get(session_filler.lower(), site_incharges[0].name)
+    else:
+        default_filled_by = (
+            session_filler
+            or request.user.get_full_name()
+            or request.user.username
+        )
     checklist_progress = [{"template": t, "done": t.pk in done_ids} for t in all_templates]
     current_index = next((i for i, t in enumerate(all_templates) if t.pk == template.pk), 0)
     ctx = {
@@ -1185,6 +1247,7 @@ def finalize_checklist(request):
         "is_last_checklist": is_last_checklist,
         "existing_day_subs_count": len(done_ids),
         "default_filled_by": default_filled_by,
+        "site_incharges": site_incharges,
     }
 
     if request.method == "GET":
@@ -1583,6 +1646,11 @@ def admin_settings(request):
     if edit_map_site_id:
         editing_map_site = MapSite.objects.filter(pk=edit_map_site_id).first()
     map_form = MapSiteForm(instance=editing_map_site)
+    editing_incharge = None
+    edit_incharge_id = request.GET.get("edit_incharge")
+    if edit_incharge_id:
+        editing_incharge = SiteIncharge.objects.filter(pk=edit_incharge_id).first()
+    incharge_form = SiteInchargeForm(instance=editing_incharge)
     target_admin = request.user
     credential_form = AdminCredentialChangeForm(user=target_admin)
 
@@ -1606,6 +1674,26 @@ def admin_settings(request):
             for field_errors in reward_form.errors.values():
                 for err in field_errors:
                     messages.error(request, err)
+        elif "add_incharge" in request.POST or "save_incharge" in request.POST:
+            incharge_id = request.POST.get("incharge_id")
+            inc_instance = get_object_or_404(SiteIncharge, pk=incharge_id) if incharge_id else None
+            incharge_form = SiteInchargeForm(request.POST, request.FILES, instance=inc_instance)
+            if incharge_form.is_valid():
+                inc_obj = incharge_form.save()
+                action_word = "Updated" if inc_instance else "Assigned"
+                messages.success(request, f"{action_word} '{inc_obj.name}' for {inc_obj.site.name}.")
+                return redirect(f"{reverse('admin-settings')}#incharge-settings")
+            editing_incharge = inc_instance
+            for field_errors in incharge_form.errors.values():
+                for err in field_errors:
+                    messages.error(request, err)
+        elif "delete_incharge" in request.POST:
+            incharge_id = request.POST.get("incharge_id")
+            inc_obj = get_object_or_404(SiteIncharge, pk=incharge_id)
+            inc_name, inc_site = inc_obj.name, inc_obj.site.name
+            inc_obj.delete()
+            messages.success(request, f"Removed '{inc_name}' from {inc_site}.")
+            return redirect(f"{reverse('admin-settings')}#incharge-settings")
         elif "add_map_site" in request.POST or "save_map_site" in request.POST:
             map_site_id = request.POST.get("map_site_id")
             instance = get_object_or_404(MapSite, pk=map_site_id) if map_site_id else None
@@ -1641,10 +1729,21 @@ def admin_settings(request):
 
     daily_max_with_dgpr = settings_obj.points_per_checklist + settings_obj.points_per_dgpr
     map_sites = MapSite.objects.order_by("name")
+    site_incharges = list(
+        SiteIncharge.objects.filter(active=True).select_related("site").order_by("site__name", "name")
+    )
+    incharge_counts = {}
+    for inc in site_incharges:
+        incharge_counts[inc.site_id] = incharge_counts.get(inc.site_id, 0) + 1
+    for inc in site_incharges:
+        inc.site_user_count = incharge_counts.get(inc.site_id, 0)
 
     return render(request, "checklist/admin_settings.html", {
         "form": deadline_form,
         "reward_form": reward_form,
+        "incharge_form": incharge_form,
+        "editing_incharge": editing_incharge,
+        "site_incharges": site_incharges,
         "map_form": map_form,
         "editing_map_site": editing_map_site,
         "map_sites": map_sites,
