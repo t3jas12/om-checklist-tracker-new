@@ -13,7 +13,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="{% static 'app.css' %}?v=28">
+  <link rel="stylesheet" href="{% static 'app.css' %}?v=30">
   {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -175,7 +175,47 @@
     {% endif %}
   </header>
   <main class="{% block main_class %}container{% endblock %}">
-    {% if messages %}<div class="messages">{% for message in messages %}<div class="message {{ message.tags }}">{{ message }}</div>{% endfor %}</div>{% endif %}
+    {% if messages %}
+      <div class="messages">
+        {% for message in messages %}
+          {% if 'upload-popup' not in message.tags %}
+            <div class="message {{ message.tags }}">{{ message }}</div>
+          {% endif %}
+        {% endfor %}
+      </div>
+      {% for message in messages %}
+        {% if 'upload-popup' in message.tags %}
+          <div class="upload-popup-backdrop" data-upload-popup role="dialog" aria-modal="true" aria-labelledby="upload-popup-title-{{ forloop.counter }}">
+            <div class="upload-popup-card {% if 'error' in message.tags %}is-error{% else %}is-success{% endif %}">
+              <div class="upload-popup-icon" aria-hidden="true">{% if 'error' in message.tags %}!{% else %}✓{% endif %}</div>
+              <h3 id="upload-popup-title-{{ forloop.counter }}">
+                {% if 'error' in message.tags %}Upload Failed{% else %}Uploaded Successfully{% endif %}
+              </h3>
+              <p class="upload-popup-msg">{{ message }}</p>
+              <button type="button" class="button upload-popup-close" data-upload-popup-close autofocus>OK</button>
+            </div>
+          </div>
+        {% endif %}
+      {% endfor %}
+      <script>
+      (function () {
+        document.querySelectorAll('[data-upload-popup]').forEach(function (modal) {
+          function closeModal() { modal.remove(); }
+          modal.querySelectorAll('[data-upload-popup-close]').forEach(function (btn) {
+            btn.addEventListener('click', closeModal);
+          });
+          modal.addEventListener('click', function (ev) {
+            if (ev.target === modal) closeModal();
+          });
+        });
+        document.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Escape') {
+            document.querySelectorAll('[data-upload-popup]').forEach(function (m) { m.remove(); });
+          }
+        });
+      })();
+      </script>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
   <footer>O&amp;M Checklist Tracker <span>•</span> IST (Asia/Kolkata)</footer>

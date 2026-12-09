@@ -28,6 +28,7 @@ from .models import (
     DgprLowestInverterRemark,
     DgprMonthlyTarget,
     DgprSiteSetting,
+    DgprUploadLog,
     active_dgpr_permissions_for_site,
     can_access_dgpr,
     can_user_edit_dgpr_date,
@@ -384,6 +385,11 @@ def dashboard(request):
         "site_remarks_history": site_remarks_history,
         "site_incharges": site_incharges,
         "default_filled_by": default_filled_by,
+        "upload_logs": (
+            list(DgprUploadLog.objects.select_related("site", "uploaded_by").order_by("-uploaded_at")[:50])
+            if is_dgpr_admin
+            else []
+        ),
     })
 
 
@@ -646,17 +652,45 @@ def import_excel(request):
     err_redirect = _dgpr_redirect(site.id, month_str, tab="upload") if from_tab == "upload" else redirect(f"{reverse('dgpr:setup')}?site={site.id}&month={month_str}")
     form = DgprWorkbookImportForm(request.POST, request.FILES)
     if not form.is_valid():
-        messages.error(request, "Please select an Excel or CSV file.")
+        messages.error(request, "Please select an Excel or CSV file.", extra_tags="upload-popup")
         return err_redirect
 
+    uploaded_file = form.cleaned_data["file"]
+    file_name = (getattr(uploaded_file, "name", "") or "uploaded-sheet")[:255]
+    file_size_kb = max(1, int(round((getattr(uploaded_file, "size", 0) or 0) / 1024))) if getattr(uploaded_file, "size", 0) else 0
+
     try:
-        res = import_dgpr_generation_sheet(site=site, uploaded_file=form.cleaned_data["file"], user=request.user)
+        res = import_dgpr_generation_sheet(site=site, uploaded_file=uploaded_file, user=request.user)
     except Exception as exc:
-        messages.error(request, f"Import failed: {exc}")
+        DgprUploadLog.objects.create(
+            site=site,
+            uploaded_by=request.user,
+            file_name=file_name,
+            file_size_kb=file_size_kb,
+            target_month=month_str[:7],
+            status=DgprUploadLog.STATUS_FAILED,
+            notes=str(exc),
+        )
+        messages.error(request, f"Import failed: {exc}", extra_tags="upload-popup")
         return err_redirect
 
     imported_month = f"{res['year']}-{res['month']:02d}"
-    messages.success(request, f"Imported {res['inverters']} inverter(s) and {res['days']} day(s) into {site.name} ({imported_month}).")
+    DgprUploadLog.objects.create(
+        site=site,
+        uploaded_by=request.user,
+        file_name=file_name,
+        file_size_kb=file_size_kb,
+        target_month=imported_month,
+        inverters_count=int(res.get("inverters") or 0),
+        days_count=int(res.get("days") or 0),
+        status=DgprUploadLog.STATUS_SUCCESS,
+        notes=f"Imported {res['inverters']} inverter(s) and {res['days']} day(s)",
+    )
+    messages.success(
+        request,
+        f"Imported {res['inverters']} inverter(s) and {res['days']} day(s) into {site.name} ({imported_month}).",
+        extra_tags="upload-popup",
+    )
     return _dgpr_redirect(site.id, imported_month, tab="generation")
 
 

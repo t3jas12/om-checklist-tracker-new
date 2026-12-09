@@ -1,14 +1,15 @@
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from io import BytesIO
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 from openpyxl import Workbook, load_workbook
 
-from .models import Answer, ChecklistItem, ChecklistTemplate, GlobalSettings, Site, SiteChecklist, SiteEquipment, Submission, UserSite
+from .models import Answer, ChecklistItem, ChecklistTemplate, GlobalSettings, Site, SiteChecklist, SiteEquipment, SiteIncharge, Submission, UserSite
 
 User = get_user_model()
 
@@ -2467,7 +2468,7 @@ class NavAndFloatPrecisionTests(TestCase):
         # Theme toggle replaces role chip in account header and syncs om-site-theme
         self.assertIn('data-site-theme-toggle', html)
         self.assertIn('om-site-theme', html)
-        self.assertIn('app.css?v=28', html)
+        self.assertIn('app.css?v=30', html)
         self.assertIn('theme-transition', html)
 
         # Map settings uses DC Capacity (MWp) instead of Generation (MWh)
@@ -2830,18 +2831,148 @@ class AdminShiftCalendarTests(TestCase):
         self.assertIn("All Sites Combined (2)", fleet_html)
         self.assertIn('id="cal-day-detail"', fleet_html)
 
-        # 2. Filter by Site A -> shows assigned incharge names on top, partial status, drill-down, & reward card
+        # Blank signer_name (user ID fallback) and inactive SiteIncharge should NOT appear in SITE INCHARGE
+        Submission.objects.create(
+            site=self.site_a,
+            template=self.tmpl_2,
+            submitted_by=self.op_a,
+            checklist_date=today,
+            submitted_at=timezone.now(),
+            signer_name="",
+            is_on_time=True,
+        )
+        SiteIncharge.objects.create(site=self.site_a, name="Inactive Person", active=False)
+        Submission.objects.create(
+            site=self.site_a,
+            template=self.tmpl_1,
+            submitted_by=self.op_a,
+            checklist_date=today - timedelta(days=1) if today.day > 1 else today,
+            submitted_at=timezone.now(),
+            signer_name="Inactive Person",
+            is_on_time=True,
+        )
+
+        # 2. Filter by Site A -> shows checklist filler (Ramesh Kumar), not unassigned Suresh Yadav, not blank/inactive
         site_resp = self.client.get(f"/?cal_site={self.site_a.pk}&cal_date={today.isoformat()}")
         self.assertEqual(site_resp.status_code, 200)
         site_html = site_resp.content.decode()
         cal_section = site_html[site_html.index('id="admin-shift-calendar"'):]
-        self.assertIn("Ramesh Kumar", cal_section)
-        self.assertIn("Suresh Yadav", cal_section)
+        incharge_block = cal_section[cal_section.index('class="admin-cal-incharges"'):cal_section.index('class="shift-cal-head"')]
+        self.assertIn("Ramesh Kumar", incharge_block)
+        self.assertNotIn("Suresh Yadav", incharge_block)
+        self.assertNotIn("Inactive Person", incharge_block)
+        self.assertNotIn(self.op_a.username, incharge_block)
         self.assertIn("SITE REWARD", cal_section)
         self.assertIn("Trafo 1", cal_section)
-        self.assertIn("Pending: Trafo 1", cal_section)
         self.assertIn("Inv 1", cal_section)
         self.assertIn("data-cal-month-picker", cal_section)
+
+    def test_upload_popup_modal_renders_on_checklist_and_dpgr_uploads(self):
+        self.client.force_login(self.admin)
+        # 1. Checklist upload with invalid extension triggers Upload Failed popup modal
+        bad_file = SimpleUploadedFile("bad.txt", b"not-a-spreadsheet", content_type="text/plain")
+        resp = self.client.post(
+            reverse("manage-checklists"),
+            {"template_name": "Bad Upload", "file": bad_file},
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode()
+        self.assertIn("data-upload-popup", html)
+        self.assertIn("Upload Failed", html)
+
+        # 2. DPGR import without file triggers Upload Failed popup modal
+        dpgr_resp = self.client.post(
+            reverse("dgpr:import-excel"),
+            {"site": self.site_a.pk, "month": "2026-12", "from_tab": "upload"},
+            follow=True,
+        )
+        self.assertEqual(dpgr_resp.status_code, 200)
+        dpgr_html = dpgr_resp.content.decode()
+        self.assertIn("data-upload-popup", dpgr_html)
+        self.assertIn("Upload Failed", dpgr_html)
+        self.assertIn("Please select an Excel or CSV file.", dpgr_html)
+
+    def test_percentage_leaderboard_includes_previous_days_and_dpgr_upload_history(self):
+        from dgpr.models import DgprInverter, DgprUploadLog
+        from .services.rewards import evaluate_fleet_user_rankings
+
+        # Site A has 2 checklists (tmpl_1, tmpl_2) + 1 DPGR inverter -> 3 items/day
+        DgprInverter.objects.create(
+            site=self.site_a, name="INV-1", inverter_capacity_kw=500, total_modules=100, is_active=True
+        )
+        # Site B has only 1 checklist (tmpl_1) and no DPGR -> 1 item/day
+        site_b = Site.objects.create(name="Beta Mini Solar")
+        SiteChecklist.objects.create(site=site_b, template=self.tmpl_1, position=1, active=True)
+        op_b = User.objects.create_user(username="op_beta", password="pass")
+        UserSite.objects.create(user=op_b, site=site_b)
+        SiteIncharge.objects.create(site=site_b, name="Vikram Singh", active=True)
+
+        # Simulate site made online on Dec 3 with backfilled Dec 1 & Dec 2 entries (submitted today, is_on_time=False)
+        today_ref = date(2026, 12, 3)
+        for day_num in (1, 2, 3):
+            d = date(2026, 12, day_num)
+            # Beta Mini completes 1/1 every day -> 3/3 = 100.0%
+            Submission.objects.create(
+                site=site_b,
+                template=self.tmpl_1,
+                submitted_by=op_b,
+                checklist_date=d,
+                submitted_at=timezone.now(),
+                signer_name="Vikram Singh",
+                is_on_time=(day_num == 3),
+            )
+            # Site A completes 2/3 per day -> 6/9 = 66.7% (more raw items than Beta's 3, but lower %)
+            Submission.objects.create(
+                site=self.site_a,
+                template=self.tmpl_1,
+                submitted_by=self.op_a,
+                checklist_date=d,
+                submitted_at=timezone.now(),
+                signer_name="Ramesh Kumar",
+                is_on_time=(day_num == 3),
+            )
+            Submission.objects.create(
+                site=self.site_a,
+                template=self.tmpl_2,
+                submitted_by=self.op_a,
+                checklist_date=d,
+                submitted_at=timezone.now(),
+                signer_name="Ramesh Kumar",
+                is_on_time=(day_num == 3),
+            )
+
+        res = evaluate_fleet_user_rankings(2026, 12, today=today_ref)
+        by_name = {r["name"]: r for r in res["rankings"]}
+        self.assertEqual(by_name["Vikram Singh"]["completion_pct"], 100.0)
+        self.assertEqual(by_name["Vikram Singh"]["completed_items"], 3)
+        self.assertEqual(by_name["Vikram Singh"]["possible_items"], 3)
+        self.assertTrue(by_name["Vikram Singh"]["is_leader"])
+
+        self.assertEqual(by_name["Ramesh Kumar"]["completion_pct"], 66.7)
+        self.assertEqual(by_name["Ramesh Kumar"]["completed_items"], 6)
+        self.assertEqual(by_name["Ramesh Kumar"]["possible_items"], 9)
+        self.assertFalse(by_name["Ramesh Kumar"]["is_leader"])
+
+        # DPGR upload history renders recorded uploads on tab=upload
+        DgprUploadLog.objects.create(
+            site=self.site_a,
+            uploaded_by=self.admin,
+            file_name="dec_dpgr.xlsx",
+            file_size_kb=42,
+            target_month="2026-12",
+            inverters_count=1,
+            days_count=9,
+            status=DgprUploadLog.STATUS_SUCCESS,
+            notes="Imported 1 inverter(s) and 9 day(s)",
+        )
+        self.client.force_login(self.admin)
+        up_resp = self.client.get(f"{reverse('dgpr:dashboard')}?site={self.site_a.pk}&tab=upload")
+        self.assertEqual(up_resp.status_code, 200)
+        up_html = up_resp.content.decode()
+        self.assertIn('id="dpgr-upload-history"', up_html)
+        self.assertIn("dec_dpgr.xlsx", up_html)
+        self.assertIn("2026-12", up_html)
 
 
 

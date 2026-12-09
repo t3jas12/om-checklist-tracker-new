@@ -19,24 +19,59 @@
     <div class="admin-cal-incharges">
       <span class="eyebrow" style="display:block;margin-bottom:4px;">SITE INCHARGE{{ admin_calendar.incharges|length|pluralize|upper }}</span>
       {% if admin_calendar.incharges %}
-        <div class="admin-incharge-pills">
-          {% for inc in admin_calendar.incharges %}
-            <span class="admin-incharge-pill" title="{{ inc.name }}{% if inc.site_description %} — {{ inc.site_description }}{% endif %}">
-              {% if inc.photo_data_uri %}
-                <img src="{{ inc.photo_data_uri }}" alt="{{ inc.name }}" class="incharge-avatar xs">
-              {% else %}
-                <span class="incharge-avatar xs fallback">{{ inc.initials }}</span>
-              {% endif %}
-              <span>{{ inc.name }}</span>
-            </span>
-          {% endfor %}
-        </div>
-      {% elif admin_calendar.account_fallback %}
-        <div class="admin-incharge-pills">
-          <span class="admin-incharge-pill"><span>{{ admin_calendar.account_fallback }}</span></span>
-        </div>
+        {% if admin_calendar.mode == 'fleet' or admin_calendar.incharges|length > 2 %}
+          <details class="cal-filler-dropdown">
+            <summary class="cal-filler-summary">
+              <span class="cal-filler-avatars">
+                {% for inc in admin_calendar.incharges|slice:":3" %}
+                  {% if inc.photo_data_uri %}
+                    <img src="{{ inc.photo_data_uri }}" alt="{{ inc.name }}" class="incharge-avatar xs">
+                  {% else %}
+                    <span class="incharge-avatar xs fallback">{{ inc.initials }}</span>
+                  {% endif %}
+                {% endfor %}
+              </span>
+              <span class="cal-filler-summary-text">
+                {% with first=admin_calendar.incharges.0 total=admin_calendar.incharges|length %}
+                  {{ first.name }}{% if total > 1 %} +{{ total|add:"-1" }} more{% endif %}
+                {% endwith %}
+              </span>
+              <span class="cal-filler-count">{{ admin_calendar.incharges|length }}</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="cal-filler-popover">
+              {% for inc in admin_calendar.incharges %}
+                <div class="cal-filler-row">
+                  {% if inc.photo_data_uri %}
+                    <img src="{{ inc.photo_data_uri }}" alt="{{ inc.name }}" class="incharge-avatar xs">
+                  {% else %}
+                    <span class="incharge-avatar xs fallback">{{ inc.initials }}</span>
+                  {% endif %}
+                  <div class="cal-filler-row-info">
+                    <strong>{{ inc.name }}</strong>
+                    {% if inc.sites_label %}<small>{{ inc.sites_label }}</small>{% endif %}
+                  </div>
+                  <span class="cal-filler-row-badge">{{ inc.count }}</span>
+                </div>
+              {% endfor %}
+            </div>
+          </details>
+        {% else %}
+          <div class="admin-incharge-pills">
+            {% for inc in admin_calendar.incharges %}
+              <span class="admin-incharge-pill" title="{{ inc.name }}{% if inc.site_description %} — {{ inc.site_description }}{% endif %} ({{ inc.count }} filled)">
+                {% if inc.photo_data_uri %}
+                  <img src="{{ inc.photo_data_uri }}" alt="{{ inc.name }}" class="incharge-avatar xs">
+                {% else %}
+                  <span class="incharge-avatar xs fallback">{{ inc.initials }}</span>
+                {% endif %}
+                <span>{{ inc.name }}</span>
+              </span>
+            {% endfor %}
+          </div>
+        {% endif %}
       {% else %}
-        <span class="muted" style="font-size:10.5px;">No user assigned yet</span>
+        <span class="muted" style="font-size:10.5px;">No checklist fillers this month</span>
       {% endif %}
     </div>
 

@@ -1,9 +1,9 @@
 <section class="panel ranking-panel" id="points-ranking">
   <div class="panel-head" style="border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
     <div>
-      <div class="eyebrow">POINTS LEADERBOARD · ALL SITES</div>
-      <h2 style="margin: 4px 0 2px;">User Points Ranking ({{ fleet_rankings.month_label }})</h2>
-      <p>Monthly on-time points across all assigned users from every solar site. Leading operator earns the gold star.</p>
+      <div class="eyebrow">PERFORMANCE LEADERBOARD · ALL SITES</div>
+      <h2 style="margin: 4px 0 2px;">User Performance Ranking ({{ fleet_rankings.month_label }})</h2>
+      <p>Monthly completion % across all checklists &amp; DPGR entries for every site (including previous days). Top % earns the gold star.</p>
     </div>
     <span class="badge neutral">{{ fleet_rankings.total_users }} Assigned User{{ fleet_rankings.total_users|pluralize }}</span>
   </div>
@@ -40,8 +40,8 @@
             </div>
           </div>
           <div class="ranking-points">
-            <strong>{{ entry.points }}</strong>
-            <small>pts</small>
+            <strong>{{ entry.completion_pct|floatformat:1 }}%</strong>
+            <small>{{ entry.completed_items }}/{{ entry.possible_items }} done</small>
           </div>
         </div>
       {% endfor %}

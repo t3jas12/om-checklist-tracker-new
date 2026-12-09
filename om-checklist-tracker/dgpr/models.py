@@ -290,3 +290,33 @@ class DgprLowestInverterRemark(models.Model):
 
     def __str__(self):
         return f"{self.site.name} · {self.year}-{self.month:02d} Remark"
+
+
+class DgprUploadLog(models.Model):
+    """Audit history of DPGR Excel/CSV workbook uploads & imports."""
+
+    STATUS_SUCCESS = "success"
+    STATUS_FAILED = "failed"
+    STATUS_CHOICES = [
+        (STATUS_SUCCESS, "Success"),
+        (STATUS_FAILED, "Failed"),
+    ]
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="dgpr_upload_logs")
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    file_name = models.CharField(max_length=255)
+    file_size_kb = models.PositiveIntegerField(default=0)
+    target_month = models.CharField(max_length=7, blank=True, default="")
+    inverters_count = models.PositiveIntegerField(default=0)
+    days_count = models.PositiveIntegerField(default=0)
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_SUCCESS)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-uploaded_at"]
+
+    def __str__(self):
+        return f"{self.site.name} · {self.file_name} ({self.status})"

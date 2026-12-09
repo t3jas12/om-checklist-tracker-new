@@ -419,6 +419,61 @@
   </section>
 </div>
 
+<section class="panel" id="dpgr-upload-history" style="margin-top:16px;">
+  <div class="panel-head">
+    <div>
+      <h2>DPGR Upload History</h2>
+      <p>Audit log of DPGR workbook imports with upload timestamp, target month, counts, and status.</p>
+    </div>
+    <span class="badge neutral">{{ upload_logs|length }} record{{ upload_logs|length|pluralize }}</span>
+  </div>
+  {% if upload_logs %}
+    <div style="overflow-x:auto;">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Uploaded At (IST)</th>
+            <th>Site</th>
+            <th>File Name</th>
+            <th>Month</th>
+            <th>Inverters</th>
+            <th>Days</th>
+            <th>Uploaded By</th>
+            <th>Status</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for log in upload_logs %}
+            <tr>
+              <td style="white-space:nowrap;">{{ log.uploaded_at|date:"d M Y, H:i" }}</td>
+              <td><strong>{{ log.site.name }}</strong></td>
+              <td>
+                <code>{{ log.file_name }}</code>
+                {% if log.file_size_kb %}<span class="muted" style="font-size:11px;"> ({{ log.file_size_kb }} KB)</span>{% endif %}
+              </td>
+              <td>{{ log.target_month|default:"—" }}</td>
+              <td>{{ log.inverters_count }}</td>
+              <td>{{ log.days_count }}</td>
+              <td>{% if log.uploaded_by %}{{ log.uploaded_by.get_full_name|default:log.uploaded_by.username }}{% else %}—{% endif %}</td>
+              <td>
+                {% if log.status == 'success' %}
+                  <span class="badge success">Success</span>
+                {% else %}
+                  <span class="badge danger">Failed</span>
+                {% endif %}
+              </td>
+              <td style="font-size:12px;max-width:260px;">{{ log.notes|default:"—" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty" style="padding:18px 12px;">No DPGR workbook uploads recorded yet.</div>
+  {% endif %}
+</section>
+
 {% elif tab == 'export' %}
 <div class="split-layout">
   <section class="panel create-panel">

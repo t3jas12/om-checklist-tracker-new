@@ -564,6 +564,48 @@ def _build_admin_shift_calendar(
 
     reward_settings = GlobalSettings.get_solo()
     month_str = cal_anchor.strftime("%Y-%m")
+    site_name_by_id = {s.id: s.name for s in all_sites}
+    inactive_incharge_keys = {
+        (row["site_id"], (row["name"] or "").strip().lower())
+        for row in SiteIncharge.objects.filter(site__in=all_sites, active=False).values("site_id", "name")
+        if (row["site_id"], (row["name"] or "").strip().lower()) not in by_key_incharges
+    }
+
+    def _collect_checklist_fillers(subs_iter):
+        by_person = {}
+        for sub in subs_iter:
+            f_name = (sub.signer_name or "").strip()
+            if not f_name:
+                continue
+            if sub.submitted_by_id and not sub.submitted_by.is_active:
+                continue
+            key = f_name.lower()
+            if (sub.site_id, key) in inactive_incharge_keys:
+                continue
+            entry = by_person.get(key)
+            s_name = site_name_by_id.get(sub.site_id, "")
+            if entry is None:
+                f_av, f_desc, f_init = resolve_incharge_avatar(
+                    sub.site_id, f_name, by_site_incharges, by_key_incharges
+                )
+                entry = {
+                    "name": f_name,
+                    "photo_data_uri": f_av,
+                    "initials": f_init,
+                    "site_description": f_desc or s_name,
+                    "sites": set([s_name]) if s_name else set(),
+                    "count": 0,
+                }
+                by_person[key] = entry
+            elif s_name:
+                entry["sites"].add(s_name)
+            entry["count"] += 1
+
+        results = sorted(by_person.values(), key=lambda x: (-x["count"], x["name"].lower()))
+        for item in results:
+            sites_sorted = sorted(item.pop("sites"))
+            item["sites_label"] = ", ".join(sites_sorted) if sites_sorted else item["site_description"]
+        return results
 
     if selected_site is not None:
         active_invs = [inv for inv in selected_site.dgpr_inverters.all() if inv.is_active]
@@ -671,41 +713,13 @@ def _build_admin_shift_calendar(
             else:
                 day_dgpr_info = {"filed": False}
 
-        def _append_sub_fillers(target_list, seen_keys, subs_iter):
-            for sub in subs_iter:
-                f_name = (
-                    sub.signer_name
-                    or sub.submitted_by.get_full_name()
-                    or sub.submitted_by.username
-                ).strip()
-                key = f_name.lower()
-                if f_name and key not in seen_keys:
-                    seen_keys.add(key)
-                    f_av, f_desc, f_init = resolve_incharge_avatar(
-                        sub.site_id, f_name, by_site_incharges, by_key_incharges
-                    )
-                    target_list.append({
-                        "name": f_name,
-                        "photo_data_uri": f_av,
-                        "initials": f_init,
-                        "site_description": f_desc or "",
-                    })
-
-        incharges = list(by_site_incharges.get(selected_site.id, []))
-        seen_names = {
-            (getattr(inc, "name", None) or (inc.get("name", "") if isinstance(inc, dict) else "")).strip().lower()
-            for inc in incharges
-        }
         month_site_subs = (
             Submission.objects.filter(site=selected_site, checklist_date__range=[cal_start, cal_end])
             .select_related("submitted_by")
             .order_by("submitted_at")
         )
-        _append_sub_fillers(incharges, seen_names, month_site_subs)
+        incharges = _collect_checklist_fillers(month_site_subs)
         account_fallback = None
-        if not incharges and hasattr(selected_site, "user_assignment"):
-            u = selected_site.user_assignment.user
-            account_fallback = (u.get_full_name() or u.username).strip()
 
         return {
             "mode": "site",
@@ -878,38 +892,7 @@ def _build_admin_shift_calendar(
     compliance_pct = int(round((completed_days_count / elapsed_days) * 100)) if elapsed_days else 0
     selected_tile = next((t for t in days_payload if t["date"] == cal_selected_date.strftime("%Y-%m-%d")), None)
 
-    fleet_incharges = []
-    seen_fleet_keys = set()
-    for s in all_sites:
-        for inc in by_site_incharges.get(s.id, []):
-            inc_name = (getattr(inc, "name", None) or (inc.get("name", "") if isinstance(inc, dict) else "")).strip()
-            key = inc_name.lower()
-            if inc_name and key not in seen_fleet_keys:
-                seen_fleet_keys.add(key)
-                fleet_incharges.append({
-                    "name": inc_name,
-                    "photo_data_uri": getattr(inc, "photo_data_uri", None) or (inc.get("photo_data_uri", "") if isinstance(inc, dict) else ""),
-                    "initials": getattr(inc, "initials", None) or (inc.get("initials", "") if isinstance(inc, dict) else ""),
-                    "site_description": (getattr(inc, "site_description", None) or (inc.get("site_description", "") if isinstance(inc, dict) else "")) or s.name,
-                })
-    for sub in subs_qs:
-        f_name = (
-            sub.signer_name
-            or sub.submitted_by.get_full_name()
-            or sub.submitted_by.username
-        ).strip()
-        key = f_name.lower()
-        if f_name and key not in seen_fleet_keys:
-            seen_fleet_keys.add(key)
-            f_av, f_desc, f_init = resolve_incharge_avatar(
-                sub.site_id, f_name, by_site_incharges, by_key_incharges
-            )
-            fleet_incharges.append({
-                "name": f_name,
-                "photo_data_uri": f_av,
-                "initials": f_init,
-                "site_description": f_desc or "",
-            })
+    fleet_incharges = _collect_checklist_fillers(subs_qs)
 
     return {
         "mode": "fleet",
@@ -2855,7 +2838,7 @@ def manage_checklists(request):
                 elif file_name.endswith(".pdf"):
                     template, count = import_uploaded_pdf(upload_file, template_name)
                 else:
-                    messages.error(request, "Unsupported file format. Please upload .xlsx, .xls, .xlx, .csv, or .pdf.")
+                    messages.error(request, "Unsupported file format. Please upload .xlsx, .xls, .xlx, .csv, or .pdf.", extra_tags="upload-popup")
                     return redirect("manage-checklists")
 
                 chosen_category = (form.cleaned_data.get("category") or "").strip()
@@ -2882,19 +2865,20 @@ def manage_checklists(request):
                     messages.success(
                         request,
                         f"Created {len(created_templates)} {resolved_cat} sibling checklists ({names_list}) with {count} checkpoints each.",
+                        extra_tags="upload-popup",
                     )
                     redirect_site = selected_site or (str(sites_to_assign[0].pk) if sites_to_assign else "all")
                     return redirect(_manage_checklists_url(redirect_site))
 
-                messages.success(request, f"Checklist '{template.name}' (v{template.version}) uploaded with {count} checkpoints.")
+                messages.success(request, f"Checklist '{template.name}' (v{template.version}) uploaded with {count} checkpoints.", extra_tags="upload-popup")
                 return redirect("preview-checklist-template", template_id=template.id)
             except Exception as e:
-                messages.error(request, f"Error processing file: {e}")
+                messages.error(request, f"Error processing file: {e}", extra_tags="upload-popup")
                 return redirect("manage-checklists")
         else:
             for field_errors in form.errors.values():
                 for err in field_errors:
-                    messages.error(request, err)
+                    messages.error(request, err, extra_tags="upload-popup")
     else:
         initial = {}
         if selected_site_obj and selected_site_obj.active:
