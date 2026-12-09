@@ -407,7 +407,7 @@ def save_daily(request):
         deadline = GlobalSettings.get_solo().deadline
         messages.error(
             request,
-            f"DGPR filing for {target_date:%d %b %Y} is locked (cutoff: {deadline:%H:%M} IST). "
+            f"DPGR filing for {target_date:%d %b %Y} is locked (cutoff: {deadline:%H:%M} IST). "
             "Ask your administrator to grant permission for missed dates.",
         )
         return _dgpr_redirect(site.id, target_date.strftime("%Y-%m"), tab="filing", selected_date=target_date)
@@ -492,7 +492,7 @@ def save_daily(request):
                 },
             )
 
-    messages.success(request, f"Saved DGPR entry for {site.name} ({rec.date:%d %b %Y}).")
+    messages.success(request, f"Saved DPGR entry for {site.name} ({rec.date:%d %b %Y}).")
     return _dgpr_redirect(site.id, rec.date.strftime("%Y-%m"), tab="filing", selected_date=rec.date)
 
 
@@ -539,7 +539,7 @@ def grant_permission(request):
     )
     messages.success(
         request,
-        f"Granted DGPR filing access for {site.name} ({scope}) until {active_until:%d %b %Y} {deadline:%H:%M} IST.",
+        f"Granted DPGR filing access for {site.name} ({scope}) until {active_until:%d %b %Y} {deadline:%H:%M} IST.",
     )
     return _dgpr_redirect(site.id, month_str, tab="filing", selected_date=selected_date)
 
@@ -551,7 +551,7 @@ def revoke_permission(request, permission_id):
     month_str = request.POST.get("month") or timezone.localdate().strftime("%Y-%m")
     perm.revoked_at = timezone.now()
     perm.save(update_fields=["revoked_at"])
-    messages.info(request, f"Revoked missed-date DGPR permission for {perm.site.name}.")
+    messages.info(request, f"Revoked missed-date DPGR permission for {perm.site.name}.")
     return _dgpr_redirect(perm.site_id, month_str, tab="filing")
 
 
@@ -585,7 +585,7 @@ def save_settings(request):
             },
         )
 
-    messages.success(request, f"Saved DGPR settings for {site.name} ({month_name}).")
+    messages.success(request, f"Saved DPGR settings for {site.name} ({month_name}).")
     return _dgpr_redirect(site.id, month_str, tab="settings")
 
 

@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load checklist_tags %}
 {% block title %}My checklist · O&amp;M{% endblock %}
 {% block content %}
 <div class="page-heading">
@@ -31,7 +32,7 @@
     </p>
     <div class="plant-hero-meta">
       {% if site_dc_kwp %}
-        <span class="hero-stat-pill">⚡ {{ site_dc_kwp|floatformat:1 }} kWp DC</span>
+        <span class="hero-stat-pill">⚡ {{ site_dc_kwp|fmt_power_kpi:"kWp,1" }} DC</span>
         <span class="hero-stat-pill">{{ site_inverter_count }} Inverter{{ site_inverter_count|pluralize }}</span>
         <span class="hero-stat-pill">{{ site_total_modules }} Modules</span>
       {% endif %}
@@ -85,7 +86,7 @@
   <section class="hub-card" style="border-top:3px solid var(--sun);">
     <div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span class="eyebrow">2 · DAILY GENERATION &amp; CLEANING (DGPR)</span>
+        <span class="eyebrow">2 · DAILY GENERATION &amp; CLEANING (DPGR)</span>
         {% if today_dgpr %}
           <span class="badge success">● Filed today</span>
         {% elif open %}
@@ -98,7 +99,7 @@
         <div class="site-metrics-row" style="margin-top:10px;">
           <div class="site-metric">
             <span>Total Gen</span>
-            <strong>{{ today_dgpr.gen_kwh|floatformat:1 }} kWh</strong>
+            <strong>{{ today_dgpr.gen_kwh|fmt_power_kpi:"kWh,1" }}</strong>
           </div>
           <div class="site-metric">
             <span>Irradiation</span>
@@ -110,7 +111,7 @@
           </div>
         </div>
         <p class="muted small" style="margin:8px 0 0;">
-          Net Billed: <strong>{{ today_dgpr.net_billed|floatformat:1 }} kWh</strong> · Modules Cleaned: <strong>{{ today_dgpr.cleaned_modules }}</strong>
+          Net Billed: <strong>{{ today_dgpr.net_billed|fmt_power_kpi:"kWh,1" }}</strong> · Modules Cleaned: <strong>{{ today_dgpr.cleaned_modules }}</strong>
         </p>
       {% else %}
         <h2 style="margin:6px 0 4px;">Log today's inverter &amp; cleaning readings</h2>

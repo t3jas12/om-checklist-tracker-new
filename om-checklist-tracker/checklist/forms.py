@@ -33,7 +33,7 @@ class RewardSettingsForm(forms.ModelForm):
         labels = {
             "reward_enabled": "Enable monthly operator rewards system",
             "points_per_checklist": "Points per Checklist (on-time)",
-            "points_per_dgpr": "Points per DGPR (on-time)",
+            "points_per_dgpr": "Points per DPGR (on-time)",
             "reward_required_pct": "Monthly % required for reward (1–100%)",
             "silver_reward_name": "Monthly Reward / Gift name",
         }
@@ -339,8 +339,8 @@ class UserEditForm(forms.ModelForm):
 class MissedDatePermissionForm(forms.Form):
     TARGET_CHOICES = [
         ("checklist", "Checklist"),
-        ("dgpr", "DGPR"),
-        ("both", "Both (Checklist & DGPR)"),
+        ("dgpr", "DPGR"),
+        ("both", "Both (Checklist & DPGR)"),
     ]
 
     site = forms.ModelChoiceField(

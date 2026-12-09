@@ -519,6 +519,371 @@ def _build_operator_shift_calendar(
     }
 
 
+def _build_admin_shift_calendar(
+    request,
+    all_sites,
+    *,
+    today,
+    now_local,
+    now_open,
+    active_tab,
+    by_site_incharges,
+    by_key_incharges,
+):
+    """Build interactive Admin Shift Calendar (All-Sites Combined heatmap OR Site-filtered drill-down)."""
+    raw_site = (request.GET.get("cal_site") or "").strip()
+    selected_site = next((s for s in all_sites if str(s.id) == raw_site), None)
+
+    raw_cal_month = (request.GET.get("cal_month") or "").strip()
+    current_month_first = today.replace(day=1)
+    cal_anchor = current_month_first
+    if raw_cal_month:
+        try:
+            cal_anchor = datetime.strptime(raw_cal_month, "%Y-%m").date().replace(day=1)
+        except ValueError:
+            cal_anchor = current_month_first
+    if cal_anchor > current_month_first:
+        cal_anchor = current_month_first
+
+    days_in_month = calendar.monthrange(cal_anchor.year, cal_anchor.month)[1]
+    cal_start = cal_anchor
+    cal_end = cal_anchor.replace(day=days_in_month)
+    prev_cal_month = (cal_start - timedelta(days=1)).replace(day=1).strftime("%Y-%m")
+    next_first = (cal_end + timedelta(days=1)).replace(day=1)
+    next_cal_month = next_first.strftime("%Y-%m") if next_first <= current_month_first else None
+
+    raw_cal_date = (request.GET.get("cal_date") or "").strip()
+    cal_selected_date = today if cal_anchor == current_month_first else cal_end
+    if raw_cal_date:
+        try:
+            parsed_d = datetime.strptime(raw_cal_date, "%Y-%m-%d").date()
+            if cal_start <= parsed_d <= cal_end:
+                cal_selected_date = parsed_d
+        except ValueError:
+            pass
+
+    reward_settings = GlobalSettings.get_solo()
+    month_str = cal_anchor.strftime("%Y-%m")
+
+    if selected_site is not None:
+        active_invs = [inv for inv in selected_site.dgpr_inverters.all() if inv.is_active]
+        site_dc_kwp = round(sum(inv.dc_capacity for inv in active_invs), 1)
+        has_dgpr_access = len(active_invs) > 0
+        active_cl_grants = active_checklist_permissions_for_site(selected_site, now=now_local)
+        active_dg_grants = active_dgpr_permissions_for_site(selected_site, now=now_local) if active_invs else []
+
+        shift_cal = _build_operator_shift_calendar(
+            request,
+            selected_site,
+            today=today,
+            selected_date=cal_selected_date,
+            now_open=now_open,
+            active_checklist_grants=active_cl_grants,
+            active_dgpr_grants=active_dg_grants,
+            has_dgpr_access=has_dgpr_access,
+            site_dc_kwp=site_dc_kwp,
+        )
+        cal_reward = evaluate_site_monthly_rewards(
+            selected_site,
+            cal_anchor.year,
+            cal_anchor.month,
+            settings_obj=reward_settings,
+            today=today,
+        )
+        selected_tile = None
+        for tile in shift_cal["days"]:
+            pts_info = cal_reward["daily_points_by_date"].get(tile["date"], {})
+            tile["points"] = pts_info.get("points", 0)
+            tile["possible"] = pts_info.get("possible", cal_reward["max_daily_points"])
+            tile["has_late"] = pts_info.get("has_late", False)
+            tile["dgpr_state"] = "done" if tile["dgpr_done"] else "none"
+            tile["click_url"] = (
+                f"?tab={active_tab}&cal_site={selected_site.id}&cal_month={month_str}&cal_date={tile['date']}"
+                if not tile["is_future"]
+                else ""
+            )
+            if tile["date"] == cal_selected_date.strftime("%Y-%m-%d"):
+                selected_tile = tile
+
+        day_subs = list(
+            Submission.objects.filter(site=selected_site, checklist_date=cal_selected_date)
+            .select_related("template", "submitted_by")
+            .order_by("submitted_at")
+        )
+        d_iso = cal_selected_date.strftime("%Y-%m-%d")
+        sub_rows = []
+        for sub in day_subs:
+            f_name = (
+                sub.signer_name
+                or sub.submitted_by.get_full_name()
+                or sub.submitted_by.username
+            ).strip()
+            f_avatar, f_desc, f_init = resolve_incharge_avatar(
+                selected_site.id, f_name, by_site_incharges, by_key_incharges
+            )
+            sub_rows.append({
+                "template_name": sub.template.name,
+                "filler_name": f_name,
+                "filler_avatar": f_avatar,
+                "filler_initials": f_init,
+                "filler_desc": f_desc,
+                "submitted_at": sub.submitted_at,
+                "is_on_time": sub.is_on_time,
+                "review_url": f"?tab=review&site={selected_site.id}&template={sub.template_id}&start_date={d_iso}&end_date={d_iso}",
+                "excel_url": reverse("export-submission", args=[sub.id, "xlsx"]),
+                "pdf_url": reverse("export-submission", args=[sub.id, "pdf"]),
+            })
+
+        day_dgpr_info = None
+        if has_dgpr_access:
+            rec = (
+                DgprDailyRecord.objects.filter(site=selected_site, date=cal_selected_date)
+                .prefetch_related("inverter_generations")
+                .select_related("updated_by")
+                .first()
+            )
+            if rec:
+                ig_list = list(rec.inverter_generations.all())
+                gen_kwh = round(sum(ig.generation_kwh or 0.0 for ig in ig_list), 1)
+                pr_pct = (
+                    round((float(rec.net_billed or 0.0) / (site_dc_kwp * rec.irradiation)) * 100, 1)
+                    if (site_dc_kwp > 0 and rec.irradiation and rec.irradiation > 0)
+                    else None
+                )
+                d_filler = (
+                    rec.filled_by
+                    or (rec.updated_by.get_full_name() if rec.updated_by else "")
+                    or (rec.updated_by.username if rec.updated_by else "")
+                ).strip()
+                d_av, _, d_init = resolve_incharge_avatar(
+                    selected_site.id, d_filler, by_site_incharges, by_key_incharges
+                )
+                day_dgpr_info = {
+                    "filed": True,
+                    "gen_kwh": gen_kwh,
+                    "net_billed": rec.net_billed,
+                    "pr_pct": pr_pct,
+                    "filler_name": d_filler,
+                    "filler_avatar": d_av,
+                    "filler_initials": d_init,
+                    "dgpr_url": f"{reverse('dgpr:dashboard')}?site={selected_site.id}&month={month_str}&tab=filing&date={d_iso}",
+                }
+            else:
+                day_dgpr_info = {"filed": False}
+
+        incharges = by_site_incharges.get(selected_site.id, [])
+        account_fallback = None
+        if not incharges and hasattr(selected_site, "user_assignment"):
+            u = selected_site.user_assignment.user
+            account_fallback = (u.get_full_name() or u.username).strip()
+
+        return {
+            "mode": "site",
+            "selected_site": selected_site,
+            "selected_site_id": str(selected_site.id),
+            "incharges": incharges,
+            "account_fallback": account_fallback,
+            "shift_calendar": shift_cal,
+            "cal_reward": cal_reward,
+            "selected_date": cal_selected_date,
+            "selected_tile": selected_tile,
+            "day_detail": {
+                "mode": "site",
+                "date": cal_selected_date,
+                "status": selected_tile["status"] if selected_tile else "open",
+                "submissions": sub_rows,
+                "pending_names": selected_tile["pending_names"] if selected_tile else [],
+                "dgpr": day_dgpr_info,
+                "points": selected_tile.get("points", 0) if selected_tile else 0,
+                "possible": selected_tile.get("possible", cal_reward["max_daily_points"]) if selected_tile else 0,
+                "review_day_url": f"?tab=review&site={selected_site.id}&start_date={d_iso}&end_date={d_iso}",
+            },
+        }
+
+    # Mode 2: All Sites Combined Fleet Heatmap
+    subs_qs = (
+        Submission.objects.filter(site__in=all_sites, checklist_date__range=[cal_start, cal_end])
+        .select_related("template", "submitted_by")
+        .order_by("submitted_at")
+    )
+    subs_by_site_day = {}
+    for s in subs_qs:
+        subs_by_site_day.setdefault((s.site_id, s.checklist_date), []).append(s)
+
+    dgpr_qs = (
+        DgprDailyRecord.objects.filter(site__in=all_sites, date__range=[cal_start, cal_end])
+        .prefetch_related("inverter_generations")
+        .select_related("updated_by")
+    )
+    dgpr_by_site_day = {(r.site_id, r.date): r for r in dgpr_qs}
+
+    site_meta = []
+    for s in all_sites:
+        req_ids = {
+            sc.template_id
+            for sc in s.checklists.all()
+            if sc.active and sc.template.active
+        }
+        active_invs = [inv for inv in s.dgpr_inverters.all() if inv.is_active]
+        site_meta.append({
+            "site": s,
+            "req_ids": req_ids,
+            "cl_total": len(req_ids),
+            "has_dgpr": len(active_invs) > 0,
+        })
+
+    total_sites = len(site_meta)
+    dgpr_sites_total = sum(1 for m in site_meta if m["has_dgpr"])
+    leading_blanks = list(range(cal_start.weekday()))
+    days_payload = []
+    completed_days_count = 0
+    partial_days_count = 0
+    elapsed_days = 0
+    selected_day_sites = []
+
+    for day_num in range(1, days_in_month + 1):
+        d = cal_anchor.replace(day=day_num)
+        d_str = d.strftime("%Y-%m-%d")
+        is_today = d == today
+        is_future = d > today
+        if not is_future:
+            elapsed_days += 1
+
+        full_sites = 0
+        partial_sites = 0
+        cl_full_sites = 0
+        cl_any_sites = 0
+        dgpr_done_sites = 0
+
+        for m in site_meta:
+            s = m["site"]
+            d_subs = subs_by_site_day.get((s.id, d), [])
+            done_ids = {sub.template_id for sub in d_subs}
+            cl_done = len(done_ids & m["req_ids"]) if m["req_ids"] else len(d_subs)
+            cl_total = m["cl_total"]
+            cl_all = (cl_total == 0 and len(d_subs) > 0) or (cl_total > 0 and cl_done >= cl_total)
+            if cl_all:
+                cl_full_sites += 1
+            if cl_done > 0 or len(d_subs) > 0:
+                cl_any_sites += 1
+
+            dg_rec = dgpr_by_site_day.get((s.id, d)) if m["has_dgpr"] else None
+            dg_done = dg_rec is not None
+            if dg_done:
+                dgpr_done_sites += 1
+
+            site_done = cl_all and (not m["has_dgpr"] or dg_done)
+            site_part = (not site_done) and (cl_done > 0 or len(d_subs) > 0 or dg_done)
+            if site_done:
+                full_sites += 1
+            elif site_part:
+                partial_sites += 1
+
+            if d == cal_selected_date:
+                first_sub = d_subs[0] if d_subs else None
+                if first_sub:
+                    f_name = (
+                        first_sub.signer_name
+                        or first_sub.submitted_by.get_full_name()
+                        or first_sub.submitted_by.username
+                    ).strip()
+                    f_av, _, f_init = resolve_incharge_avatar(s.id, f_name, by_site_incharges, by_key_incharges)
+                else:
+                    s_incs = by_site_incharges.get(s.id, [])
+                    f_name = s_incs[0].name if len(s_incs) == 1 else ""
+                    f_av = s_incs[0].photo_data_uri if len(s_incs) == 1 else ""
+                    f_init = s_incs[0].initials if len(s_incs) == 1 else "?"
+                dg_gen = None
+                if dg_rec:
+                    dg_gen = round(sum(ig.generation_kwh or 0.0 for ig in dg_rec.inverter_generations.all()), 1)
+                selected_day_sites.append({
+                    "site": s,
+                    "status": "complete" if site_done else ("partial" if site_part else ("open" if is_today else "missed")),
+                    "cl_done": cl_done,
+                    "cl_total": cl_total,
+                    "has_dgpr": m["has_dgpr"],
+                    "dgpr_done": dg_done,
+                    "dgpr_gen_kwh": dg_gen,
+                    "filler_name": f_name,
+                    "filler_avatar": f_av,
+                    "filler_initials": f_init,
+                    "filter_url": f"?tab={active_tab}&cal_site={s.id}&cal_month={month_str}&cal_date={d_str}",
+                    "review_url": f"?tab=review&site={s.id}&start_date={d_str}&end_date={d_str}" if first_sub else "",
+                })
+
+        if is_future:
+            status = "future"
+        elif total_sites > 0 and full_sites == total_sites:
+            status = "complete"
+            completed_days_count += 1
+        elif full_sites > 0 or partial_sites > 0:
+            status = "partial"
+            partial_days_count += 1
+        elif is_today:
+            status = "open"
+        else:
+            status = "missed"
+
+        cl_state = "done" if (total_sites > 0 and cl_full_sites == total_sites) else ("partial" if cl_any_sites > 0 else "none")
+        dg_state = "done" if (dgpr_sites_total > 0 and dgpr_done_sites == dgpr_sites_total) else ("partial" if dgpr_done_sites > 0 else "none")
+
+        days_payload.append({
+            "day": day_num,
+            "date": d_str,
+            "label": d.strftime("%a, %d %b %Y"),
+            "is_today": is_today,
+            "is_selected": d == cal_selected_date,
+            "is_future": is_future,
+            "status": status,
+            "full_sites": full_sites,
+            "total_sites": total_sites,
+            "dgpr_done_sites": dgpr_done_sites,
+            "dgpr_sites_total": dgpr_sites_total,
+            "checklist_state": cl_state,
+            "dgpr_state": dg_state,
+            "has_dgpr_access": dgpr_sites_total > 0,
+            "click_url": f"?tab={active_tab}&cal_month={month_str}&cal_date={d_str}" if not is_future else "",
+        })
+
+    compliance_pct = int(round((completed_days_count / elapsed_days) * 100)) if elapsed_days else 0
+    selected_tile = next((t for t in days_payload if t["date"] == cal_selected_date.strftime("%Y-%m-%d")), None)
+
+    return {
+        "mode": "fleet",
+        "selected_site": None,
+        "selected_site_id": "",
+        "incharges": [],
+        "account_fallback": None,
+        "shift_calendar": {
+            "year": cal_anchor.year,
+            "month": cal_anchor.month,
+            "month_label": cal_anchor.strftime("%B %Y"),
+            "month_str": month_str,
+            "prev_month": prev_cal_month,
+            "next_month": next_cal_month,
+            "is_current_month": cal_anchor == current_month_first,
+            "leading_blanks": leading_blanks,
+            "days": days_payload,
+            "completed_days": completed_days_count,
+            "partial_days": partial_days_count,
+            "elapsed_days": elapsed_days,
+            "days_in_month": days_in_month,
+            "compliance_pct": compliance_pct,
+        },
+        "cal_reward": None,
+        "selected_date": cal_selected_date,
+        "selected_tile": selected_tile,
+        "day_detail": {
+            "mode": "fleet",
+            "date": cal_selected_date,
+            "status": selected_tile["status"] if selected_tile else "open",
+            "sites": selected_day_sites,
+            "full_sites": selected_tile["full_sites"] if selected_tile else 0,
+            "total_sites": total_sites,
+        },
+    }
+
+
 @login_required
 def dashboard(request):
     now_local = timezone.localtime()
@@ -691,11 +1056,22 @@ def dashboard(request):
         all_templates = ChecklistTemplate.objects.filter(active=True).order_by("name", "-version")
         all_categories = [c[0] for c in CATEGORY_CHOICES]
         fleet_rankings = evaluate_fleet_user_rankings(today.year, today.month, today=today)
+        admin_calendar = _build_admin_shift_calendar(
+            request,
+            all_sites,
+            today=today,
+            now_local=now_local,
+            now_open=cutoff_info["is_open"],
+            active_tab=active_tab,
+            by_site_incharges=by_site_incharges,
+            by_key_incharges=by_key_incharges,
+        )
 
         return render(request, "checklist/admin_dashboard.html", {
             "rows": rows,
             "fleet_summary": fleet_summary,
             "fleet_rankings": fleet_rankings,
+            "admin_calendar": admin_calendar,
             "today": today,
             "deadline": cutoff_info["deadline"],
             "cutoff_info": cutoff_info,
@@ -1833,7 +2209,7 @@ def manage_permissions(request):
                         granted_by=request.user,
                         granted_at=now_local,
                     )
-                    granted_labels.append("DGPR")
+                    granted_labels.append("DPGR")
                     scope_str = dgpr_perm.scope_display()
 
             messages.success(
@@ -1886,7 +2262,7 @@ def manage_permissions(request):
 
     all_records = (
         [_serialize_perm(p, "checklist", "Checklist") for p in cl_qs]
-        + [_serialize_perm(p, "dgpr", "DGPR") for p in dgpr_qs]
+        + [_serialize_perm(p, "dgpr", "DPGR") for p in dgpr_qs]
     )
     all_records.sort(key=lambda item: item["granted_at"], reverse=True)
     active_grants = [r for r in all_records if r["status"] == "active"]
@@ -1944,7 +2320,7 @@ def revoke_permission(request, module, permission_id):
         label = "Checklist"
     elif module == "dgpr":
         perm = get_object_or_404(DgprDatePermission, pk=permission_id)
-        label = "DGPR"
+        label = "DPGR"
     else:
         return HttpResponseForbidden("Invalid permission module.")
     perm.revoked_at = timezone.now()

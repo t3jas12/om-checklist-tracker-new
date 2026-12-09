@@ -1852,7 +1852,7 @@ class PreviewBackAndDeleteUserTests(TestCase):
             self.assertEqual(revoked_only.status_code, 200)
             self.assertContains(revoked_only, "1 record")
             self.assertContains(revoked_only, "Checklist: 0")
-            self.assertContains(revoked_only, "DGPR: 1")
+            self.assertContains(revoked_only, "DPGR: 1")
             sitewise_html = revoked_only.content.decode().split("Sitewise permission record", 1)[1]
             self.assertIn("Full backfill window", sitewise_html)
             self.assertNotIn("Random dates audit", sitewise_html)
@@ -2466,7 +2466,7 @@ class NavAndFloatPrecisionTests(TestCase):
         # Theme toggle replaces role chip in account header and syncs om-site-theme
         self.assertIn('data-site-theme-toggle', html)
         self.assertIn('om-site-theme', html)
-        self.assertIn('app.css?v=25', html)
+        self.assertIn('app.css?v=26', html)
         self.assertIn('theme-transition', html)
 
         # Map settings uses DC Capacity (MWp) instead of Generation (MWh)
@@ -2743,20 +2743,100 @@ class SessionSecurityAndNavigationTests(TestCase):
         })
         self.assertRedirects(post_resp, "/", fetch_redirect_response=False)
 
-    def test_idle_timeout_logs_out_after_five_minutes(self):
+    def test_idle_timeout_logs_out_after_fifteen_minutes(self):
         import time as py_time
 
         for acct, target_url in ((self.admin, "/manage/users/"), (self.op, "/rewards/")):
             self.client.force_login(acct)
             self.assertEqual(self.client.get(target_url).status_code, 200)
 
+            # 6 minutes idle stays authenticated
             sess = self.client.session
-            sess["_last_activity_ts"] = py_time.time() - 305
+            sess["_last_activity_ts"] = py_time.time() - 360
             sess.save()
+            still_ok = self.client.get(target_url)
+            self.assertEqual(still_ok.status_code, 200)
 
+            # > 15 minutes idle logs out and redirects to /login/
+            sess = self.client.session
+            sess["_last_activity_ts"] = py_time.time() - 905
+            sess.save()
             expired_resp = self.client.get(target_url)
             self.assertRedirects(expired_resp, "/login/", fetch_redirect_response=False)
             self.assertFalse(expired_resp.wsgi_request.user.is_authenticated)
+
+    def test_fmt_power_kpi_converts_above_five_digits_to_mw(self):
+        from checklist.templatetags.checklist_tags import fmt_power_kpi
+
+        self.assertEqual(fmt_power_kpi(14840.0, "kWp,1"), "14840.0 kWp")
+        self.assertEqual(fmt_power_kpi(99999.0, "kW,0"), "99999 kW")
+        self.assertEqual(fmt_power_kpi(100000.0, "kW,1"), "100.00 MW")
+        self.assertEqual(fmt_power_kpi(125430.5, "kWh,1"), "125.43 MWh")
+        self.assertEqual(fmt_power_kpi(105500.0, "kWp,1"), "105.50 MWp")
+
+
+class AdminShiftCalendarTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="caladmin", password="secret", is_staff=True, is_superuser=True
+        )
+        GlobalSettings.objects.update_or_create(pk=1, defaults={"deadline": time(23, 59), "reward_enabled": True})
+        self.site_a = Site.objects.create(name="Cal Dhansa")
+        self.site_b = Site.objects.create(name="Cal Auchandi")
+        self.op_a = User.objects.create_user(username="calop_a", password="secret")
+        UserSite.objects.create(user=self.op_a, site=self.site_a)
+
+        self.tmpl_1 = ChecklistTemplate.objects.create(name="Inv 1", version=1)
+        ChecklistItem.objects.create(
+            template=self.tmpl_1, checkpoint_no=1, description="Check", answer_type="boolean", position=1
+        )
+        self.tmpl_2 = ChecklistTemplate.objects.create(name="Trafo 1", version=1)
+        ChecklistItem.objects.create(
+            template=self.tmpl_2, checkpoint_no=1, description="Check", answer_type="boolean", position=1
+        )
+        SiteChecklist.objects.create(site=self.site_a, template=self.tmpl_1, position=0, active=True)
+        SiteChecklist.objects.create(site=self.site_a, template=self.tmpl_2, position=1, active=True)
+        SiteChecklist.objects.create(site=self.site_b, template=self.tmpl_1, position=0, active=True)
+
+        from .models import SiteIncharge
+        SiteIncharge.objects.create(site=self.site_a, name="Ramesh Kumar", site_description="Shift Lead")
+        SiteIncharge.objects.create(site=self.site_a, name="Suresh Yadav")
+
+    def test_admin_calendar_fleet_mode_site_filter_incharges_and_day_drilldown(self):
+        today = timezone.localdate()
+        Submission.objects.create(
+            site=self.site_a,
+            template=self.tmpl_1,
+            submitted_by=self.op_a,
+            checklist_date=today,
+            submitted_at=timezone.now(),
+            signer_name="Ramesh Kumar",
+            is_on_time=True,
+        )
+
+        self.client.force_login(self.admin)
+
+        # 1. Default All Sites Combined heatmap mode
+        fleet_resp = self.client.get("/")
+        self.assertEqual(fleet_resp.status_code, 200)
+        fleet_html = fleet_resp.content.decode()
+        self.assertIn('id="admin-shift-calendar"', fleet_html)
+        self.assertIn("FLEET HEATMAP", fleet_html)
+        self.assertIn("All Sites Combined (2)", fleet_html)
+        self.assertIn('id="cal-day-detail"', fleet_html)
+
+        # 2. Filter by Site A -> shows assigned incharge names on top, partial status, drill-down, & reward card
+        site_resp = self.client.get(f"/?cal_site={self.site_a.pk}&cal_date={today.isoformat()}")
+        self.assertEqual(site_resp.status_code, 200)
+        site_html = site_resp.content.decode()
+        cal_section = site_html[site_html.index('id="admin-shift-calendar"'):]
+        self.assertIn("Ramesh Kumar", cal_section)
+        self.assertIn("Suresh Yadav", cal_section)
+        self.assertIn("SITE REWARD", cal_section)
+        self.assertIn("Trafo 1", cal_section)
+        self.assertIn("Pending: Trafo 1", cal_section)
+        self.assertIn("Inv 1", cal_section)
+
 
 
 

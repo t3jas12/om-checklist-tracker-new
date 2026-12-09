@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load checklist_tags %}
 {% block title %}Admin dashboard · O&amp;M{% endblock %}
 {% block content %}
 <div class="page-heading">
@@ -25,8 +26,8 @@
   </article>
   <article class="pulse-card amber">
     <span>Today's Solar Generation</span>
-    <strong>{{ fleet_summary.today_gen_kwh|floatformat:1 }} kWh</strong>
-    <small>{{ fleet_summary.dgpr_logged }} / {{ rows|length }} DGPR filed{% if fleet_summary.avg_pr_pct %} · Avg Net PR {{ fleet_summary.avg_pr_pct }}%{% endif %}</small>
+    <strong>{{ fleet_summary.today_gen_kwh|fmt_power_kpi:"kWh,1" }}</strong>
+    <small>{{ fleet_summary.dgpr_logged }} / {{ rows|length }} DPGR filed{% if fleet_summary.avg_pr_pct %} · Avg Net PR {{ fleet_summary.avg_pr_pct }}%{% endif %}</small>
   </article>
   <article class="pulse-card {% if fleet_summary.non_op_total > 0 %}fault{% endif %}">
     <span>Inverter &amp; Asset Alerts</span>
@@ -35,6 +36,7 @@
   </article>
 </div>
 
+{% if active_tab != 'review' %}<div class="operator-main-layout admin-dash-layout"><div class="operator-main-col">{% endif %}
 <section class="panel">
   <div class="panel-head" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid var(--border, #cbd5d1); padding-bottom: 1rem; margin-bottom: 1rem;">
     <div>
@@ -260,7 +262,7 @@
           <tr>
             <th>Solar site &amp; capacity</th>
             <th>Assigned user</th>
-            <th>Checklist &amp; DGPR status</th>
+            <th>Checklist &amp; DPGR status</th>
             <th>Latest filing</th>
             <th>Actions</th>
           </tr>
@@ -272,7 +274,7 @@
                 <strong>{{ row.site.name }}</strong>
                 <small>
                   {% if row.dgpr_dc_kwp %}
-                    <strong>{{ row.dgpr_dc_kwp|floatformat:1 }} kWp</strong> · {{ row.dgpr_inverter_count }} inverter{{ row.dgpr_inverter_count|pluralize }}
+                    <strong>{{ row.dgpr_dc_kwp|fmt_power_kpi:"kWp,1" }}</strong> · {{ row.dgpr_inverter_count }} inverter{{ row.dgpr_inverter_count|pluralize }}
                     {% if row.site.equipment.all %} · {% endif %}
                   {% endif %}
                   {% for equipment in row.site.equipment.all %}
@@ -341,9 +343,9 @@
                     <span class="badge pending">● Pending (0/{{ row.total_required }})</span>
                   {% endif %}
                   {% if row.dgpr_today_rec %}
-                    <span class="badge success">DGPR: {{ row.dgpr_today_gen|floatformat:0 }} kWh{% if row.dgpr_today_pr_pct %} · PR {{ row.dgpr_today_pr_pct }}%{% endif %}</span>
+                    <span class="badge success">DPGR: {{ row.dgpr_today_gen|fmt_power_kpi:"kWh,0" }}{% if row.dgpr_today_pr_pct %} · PR {{ row.dgpr_today_pr_pct }}%{% endif %}</span>
                   {% elif row.dgpr_inverter_count > 0 %}
-                    <span class="badge neutral">DGPR pending</span>
+                    <span class="badge neutral">DPGR pending</span>
                   {% endif %}
                 </div>
                 {% if row.group_progress %}
@@ -385,7 +387,7 @@
                       <a href="{% url 'export-monthly' 'xlsx' %}?site={{ row.site.id }}&month={{ current_month_str }}">Month Excel (.xlsx)</a>
                       <a href="{% url 'export-monthly' 'pdf' %}?site={{ row.site.id }}&month={{ current_month_str }}">Month PDF (.pdf)</a>
                       {% if row.dgpr_inverter_count > 0 %}
-                        <a href="{% url 'dgpr:dashboard' %}?site={{ row.site.id }}">Open Site DGPR →</a>
+                        <a href="{% url 'dgpr:dashboard' %}?site={{ row.site.id }}">Open Site DPGR →</a>
                       {% endif %}
                     </div>
                   </details>
@@ -409,5 +411,8 @@
 
 {% if active_tab != 'review' %}
   {% include 'checklist/_fleet_ranking_panel.html' %}
+</div>
+{% include 'checklist/_admin_calendar_sidebar.html' %}
+</div>
 {% endif %}
 {% endblock %}

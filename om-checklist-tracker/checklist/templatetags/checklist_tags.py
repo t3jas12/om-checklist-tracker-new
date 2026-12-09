@@ -59,3 +59,36 @@ def get_comment(mapping, item_id):
         return ""
     value = mapping.get(str(item_id), mapping.get(f"comment_{item_id}", ""))
     return value.get("comment", "") if isinstance(value, dict) else value
+
+
+_MEGA_UNIT_MAP = {
+    "kw": "MW",
+    "kwp": "MWp",
+    "kwh": "MWh",
+}
+
+
+@register.filter
+def fmt_power_kpi(value, spec="kW,1"):
+    """
+    Format power/energy KPI values. When the integer part exceeds 5 digits (>= 100,000),
+    automatically convert kW/kWp/kWh to MW/MWp/MWh rounded to 2 decimal places.
+    """
+    if value is None or value == "":
+        return "—"
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+
+    parts = [p.strip() for p in str(spec or "kW,1").split(",")]
+    base_unit = parts[0] if parts and parts[0] else "kW"
+    try:
+        dec = int(parts[1]) if len(parts) > 1 else 1
+    except ValueError:
+        dec = 1
+
+    if abs(num) >= 100000:
+        mw_unit = _MEGA_UNIT_MAP.get(base_unit.lower(), "MW")
+        return f"{num / 1000.0:.2f} {mw_unit}"
+    return f"{num:.{dec}f} {base_unit}"

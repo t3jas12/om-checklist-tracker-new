@@ -42,7 +42,7 @@
           <a
             href="{{ d.click_url }}"
             class="shift-cal-cell {{ d.status }} {% if d.is_today %}is-today{% endif %} {% if d.is_selected %}is-selected{% endif %} {% if d.admin_unlocked %}is-unlocked{% endif %}"
-            title="{{ d.label }} · {{ d.checklist_done }}/{{ d.checklist_total }} checklists{% if d.has_dgpr_access %} · DGPR: {% if d.dgpr_done %}Filed{% else %}Pending{% endif %}{% endif %}{% if shift_cal_reward.reward_enabled and not d.is_future %} · ({{ d.points }}/{{ d.possible }} pts){% if d.has_late %} (backfill: 0 pts){% endif %}{% endif %}{% if d.checklist_editable %} (Click to open & fill){% elif d.review_url %} (Click to review){% endif %}"
+            title="{{ d.label }} · {{ d.checklist_done }}/{{ d.checklist_total }} checklists{% if d.has_dgpr_access %} · DPGR: {% if d.dgpr_done %}Filed{% else %}Pending{% endif %}{% endif %}{% if shift_cal_reward.reward_enabled and not d.is_future %} · ({{ d.points }}/{{ d.possible }} pts){% if d.has_late %} (backfill: 0 pts){% endif %}{% endif %}{% if d.checklist_editable %} (Click to open & fill){% elif d.review_url %} (Click to review){% endif %}"
           >
             <span class="shift-day-num">{{ d.day }}</span>
             {% if d.admin_unlocked %}<span class="shift-star">★</span>{% endif %}

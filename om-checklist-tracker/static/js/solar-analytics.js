@@ -18,6 +18,16 @@
     return Math.round(v || 0).toLocaleString('en-US');
   }
 
+  function fmtPowerKpi(v, baseUnit = 'kW', dec = 1) {
+    const num = Number(v || 0);
+    if (Math.abs(num) >= 100000) {
+      const unitMap = { kw: 'MW', kwp: 'MWp', kwh: 'MWh' };
+      const mwUnit = unitMap[String(baseUnit).toLowerCase()] || 'MW';
+      return `${fmtNum(num / 1000, 2)} ${mwUnit}`;
+    }
+    return `${fmtNum(num, dec)} ${baseUnit}`;
+  }
+
   function deltaBadge(cur, prev, unit, upIsGood = true, label = 'vs prior period') {
     if (!prev) {
       return `<span class="ixd-delta"><span class="vs">No prior baseline</span></span>`;
@@ -663,7 +673,7 @@
                           </div>`;
               })
               .join('')
-            : `<div style="margin:auto;color:var(--muted);font-size:13px;">No DGPR site data in this period.</div>`
+            : `<div style="margin:auto;color:var(--muted);font-size:13px;">No DPGR site data in this period.</div>`
           }
               </div>
               <div class="ixd-b-axis">
@@ -690,7 +700,7 @@
       })();
 
       this.viewEl.innerHTML = `
-        ${this._rangeToolbarHtml('Solar Assets Overview', 'Live DGPR generation, irradiation, and compliance across sites')}
+        ${this._rangeToolbarHtml('Solar Assets Overview', 'Live DPGR generation, irradiation, and compliance across sites')}
         <div class="ixd-stack">
           <section class="ixd-grid-4">
             <article class="ixd-card ixd-glass ixd-tile">
@@ -737,7 +747,7 @@
               </div>
               <div class="ixd-v-note">
                 ${deltaBadge(s.gen_mwh, s.prev_gen_mwh, 'MWh')}
-                <small>DC Capacity: ${fmtNum(s.total_dc_kwp, 1)} kWp • ${s.active_inverters} Inverters</small>
+                <small>DC Capacity: ${fmtPowerKpi(s.total_dc_kwp, 'kWp', 1)} • ${s.active_inverters} Inverters</small>
               </div>
             </article>
 
@@ -1131,7 +1141,7 @@
           .map((st, idx) => {
             const w = (st.specific_yield / maxYield) * 100;
             return `<div class="ixd-rk">
-                      <span>${st.name} (${fmtNum(st.dc_kwp, 0)} kWp)</span>
+                      <span>${st.name} (${fmtPowerKpi(st.dc_kwp, 'kWp', 0)})</span>
                       <span class="ixd-rk-val">${fmtNum(st.specific_yield, 2)} kWh/kWp</span>
                       <span class="ixd-rk-bar"><i style="width:${w.toFixed(1)}%; background:${CAT_COLORS[(idx + 1) % CAT_COLORS.length]};"></i></span>
                     </div>`;
@@ -1151,11 +1161,11 @@
       const maxClean = Math.max(...daily.map((d) => d.cleaned || 0), 1);
 
       this.viewEl.innerHTML = `
-        ${this._rangeToolbarHtml('O&M Compliance & Cleaning', 'On-time DGPR filings, daily checklists, and module cleaning progress')}
+        ${this._rangeToolbarHtml('O&M Compliance & Cleaning', 'On-time DPGR filings, daily checklists, and module cleaning progress')}
         <div class="ixd-stack">
           <section class="ixd-grid-3">
             <article class="ixd-card ixd-glass ixd-tile">
-              <div class="label">On-Time DGPR Rate</div>
+              <div class="label">On-Time DPGR Rate</div>
               <div class="value">${fmtNum(s.on_time_dgpr_pct, 1)}%</div>
               <span class="ixd-delta good">${s.on_time_dgpr} / ${s.total_dgpr} logs on time</span>
             </article>
@@ -1200,7 +1210,7 @@
               <div class="ixd-card-head">
                 <div>
                   <h2>Site-Wise Filing &amp; Cleaning</h2>
-                  <p class="sub">On-time DGPR % and checklist completion by site</p>
+                  <p class="sub">On-time DPGR % and checklist completion by site</p>
                 </div>
               </div>
               <div class="ixd-rank-list">
@@ -1208,7 +1218,7 @@
           .map(
             (st, idx) => `<div class="ixd-rk">
                       <span>${st.name}</span>
-                      <span class="ixd-rk-val">DGPR ${fmtNum(st.on_time_dgpr_pct, 0)}% · Checklist ${fmtNum(st.checklist_pct, 0)}%</span>
+                      <span class="ixd-rk-val">DPGR ${fmtNum(st.on_time_dgpr_pct, 0)}% · Checklist ${fmtNum(st.checklist_pct, 0)}%</span>
                       <span class="ixd-rk-bar"><i style="width:${st.on_time_dgpr_pct}%; background:${CAT_COLORS[idx % CAT_COLORS.length]};"></i></span>
                     </div>`
           )
@@ -1279,7 +1289,7 @@
             <div class="ixd-card-head">
               <div>
                 <h2>${group.site_name}</h2>
-                <p class="sub">${invs.length} Inverter${invs.length === 1 ? '' : 's'} • ${fmtNum(group.total_dc_kwp, 1)} kWp DC • ${this.data.inv_period_label}</p>
+                <p class="sub">${invs.length} Inverter${invs.length === 1 ? '' : 's'} • ${fmtPowerKpi(group.total_dc_kwp, 'kWp', 1)} DC • ${this.data.inv_period_label}</p>
               </div>
             </div>
             <div class="ixd-inv-pie-wrap">
@@ -1394,18 +1404,18 @@
             </article>
             <article class="ixd-card ixd-glass ixd-tile">
               <div class="label">Total DC Capacity</div>
-              <div class="value">${fmtNum(s.total_dc_kwp, 1)} kWp</div>
+              <div class="value">${fmtPowerKpi(s.total_dc_kwp, 'kWp', 1)}</div>
             </article>
             <article class="ixd-card ixd-glass ixd-tile">
               <div class="label">Total AC Capacity</div>
-              <div class="value">${fmtNum(s.total_ac_kw, 1)} kW</div>
+              <div class="value">${fmtPowerKpi(s.total_ac_kw, 'kW', 1)}</div>
             </article>
           </section>
 
           <div class="ixd-row-c">
             ${siteGroups.length
           ? siteGroups.map(renderSitePieCard).join('') + renderRemarksColumnCard()
-          : `<article class="ixd-card ixd-glass"><p style="color:var(--muted);font-size:13px;">No active DGPR inverters found for the selected filter.</p></article>`
+          : `<article class="ixd-card ixd-glass"><p style="color:var(--muted);font-size:13px;">No active DPGR inverters found for the selected filter.</p></article>`
         }
           </div>
         </div>

@@ -8,7 +8,7 @@ from django.urls import reverse
 
 class SessionSecurityMiddleware:
     """
-    1. Enforce a strict idle session timeout (default 5 minutes / 300s) so closing
+    1. Enforce a strict idle session timeout (default 15 minutes / 900s) so closing
        or leaving the site idle automatically signs out both Users and Admins.
     2. Prevent Browser Back-Forward Cache (BFCache) from serving stale /login/ or
        authenticated pages when pressing Back.
@@ -18,7 +18,7 @@ class SessionSecurityMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        idle_limit = getattr(settings, "SESSION_IDLE_TIMEOUT_SECONDS", 300)
+        idle_limit = getattr(settings, "SESSION_IDLE_TIMEOUT_SECONDS", 900)
         login_path = reverse("login")
 
         if request.user.is_authenticated:

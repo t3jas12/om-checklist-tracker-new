@@ -5,7 +5,7 @@
   <div>
     <div class="eyebrow">ADMINISTRATION · MISSED DATES &amp; REFILL ACCESS</div>
     <h1>Permissions</h1>
-    <p>Grant operators temporary permission to fill missed past dates or refill checklists and DGPR entries. All grants automatically expire after the shared daily cutoff ({{ deadline|time:'H:i' }} IST).</p>
+    <p>Grant operators temporary permission to fill missed past dates or refill checklists and DPGR entries. All grants automatically expire after the shared daily cutoff ({{ deadline|time:'H:i' }} IST).</p>
   </div>
   <div class="cutoff-card {% if not cutoff_info.is_open %}locked{% elif cutoff_info.is_urgent %}urgent{% endif %}">
     <div class="cutoff-top">
@@ -81,7 +81,7 @@
 
   <section class="panel create-panel">
     <h2>Grant permission</h2>
-    <p>Choose a solar site, select <strong>Checklist</strong>, <strong>DGPR</strong>, or <strong>Both</strong>, then pick dates from a range, random days on the calendar, or all past dates.</p>
+    <p>Choose a solar site, select <strong>Checklist</strong>, <strong>DPGR</strong>, or <strong>Both</strong>, then pick dates from a range, random days on the calendar, or all past dates.</p>
 
     <form method="post" id="grant-permission-form">
       {% csrf_token %}
@@ -139,7 +139,7 @@
   <div class="panel-head" style="flex-wrap:wrap;gap:12px;">
     <div>
       <h2>Sitewise permission record</h2>
-      <p>Complete audit history of all Checklist and DGPR permissions granted per site (Active, Expired, and Revoked).</p>
+      <p>Complete audit history of all Checklist and DPGR permissions granted per site (Active, Expired, and Revoked).</p>
     </div>
     <span class="badge neutral">{{ total_records_count }} record{{ total_records_count|pluralize }}</span>
   </div>
@@ -159,7 +159,7 @@
       <select name="filter_module" id="filter_module">
         <option value="">All modules</option>
         <option value="checklist" {% if filter_module == 'checklist' %}selected{% endif %}>Checklist</option>
-        <option value="dgpr" {% if filter_module == 'dgpr' %}selected{% endif %}>DGPR</option>
+        <option value="dgpr" {% if filter_module == 'dgpr' %}selected{% endif %}>DPGR</option>
       </select>
     </div>
     <div class="filter-field compact">
@@ -190,7 +190,7 @@
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--muted);">
             <span class="site-tag">Checklist: {{ entry.checklist_count }}</span>
-            <span class="site-tag">DGPR: {{ entry.dgpr_count }}</span>
+            <span class="site-tag">DPGR: {{ entry.dgpr_count }}</span>
           </div>
         </summary>
         <div class="table-wrap">

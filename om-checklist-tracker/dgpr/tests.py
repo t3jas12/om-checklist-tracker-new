@@ -646,8 +646,8 @@ class DgprSystemTests(TestCase):
         nav_chunk = dash_html[dash_html.index("<nav>"):dash_html.index("</nav>")]
         self.assertIn(">Checklist<", nav_chunk)
         self.assertNotIn(">Dashboard<", nav_chunk)
-        self.assertLess(nav_chunk.index(">Checklist<"), nav_chunk.index(">DGPR<"))
-        self.assertLess(nav_chunk.index(">DGPR<"), nav_chunk.index(">History<"))
+        self.assertLess(nav_chunk.index(">Checklist<"), nav_chunk.index(">DPGR<"))
+        self.assertLess(nav_chunk.index(">DPGR<"), nav_chunk.index(">History<"))
         self.assertEqual(self.client.get(f"/dgpr/?site={self.jhatikara.pk}").status_code, 403)
         self.assertEqual(self.client.get("/dgpr/setup/").status_code, 403)
         self.assertEqual(self.client.post("/dgpr/settings/save/", {"site": self.dhansa.pk}).status_code, 403)
@@ -970,23 +970,23 @@ class DgprSystemTests(TestCase):
         self.assertEqual(filing.status_code, 200)
         self.assertContains(filing, "Upload &amp; Import")
         self.assertContains(filing, "Configure Inverters")
-        self.assertContains(filing, "Export Monthly DGPR Excel")
+        self.assertContains(filing, "Export Monthly DPGR Excel")
         self.assertNotContains(filing, "Save Monthly Remark")
 
         # Dedicated Upload tab + separated /dgpr/setup/
         up = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-10&tab=upload")
         self.assertEqual(up.status_code, 200)
-        self.assertContains(up, "Upload &amp; Import DGPR Sheet")
+        self.assertContains(up, "Upload &amp; Import DPGR Sheet")
         self.assertContains(up, "Configure Site Inverters →")
 
         setup = self.client.get(f"/dgpr/setup/?site={self.dhansa.pk}&month=2026-10")
         self.assertEqual(setup.status_code, 200)
-        self.assertContains(setup, "Open Upload &amp; Import DGPR →")
+        self.assertContains(setup, "Open Upload &amp; Import DPGR →")
 
         # Dedicated Export & Remarks tabs
         exp = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-10&tab=export")
         self.assertEqual(exp.status_code, 200)
-        self.assertContains(exp, "Download 8-Sheet DGPR Workbook")
+        self.assertContains(exp, "Download 8-Sheet DPGR Workbook")
 
         rem = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-10&tab=remarks")
         self.assertEqual(rem.status_code, 200)
@@ -1007,7 +1007,7 @@ class DgprSystemTests(TestCase):
         op_up = self.client.get("/dgpr/?month=2026-10&tab=upload")
         self.assertEqual(op_up.status_code, 200)
         self.assertNotContains(op_up, "data-reui-nav")
-        self.assertNotContains(op_up, "Upload &amp; Import DGPR Sheet —")
+        self.assertNotContains(op_up, "Upload &amp; Import DPGR Sheet —")
         self.assertEqual(self.client.get("/dgpr/?month=2026-10&tab=export").status_code, 200)
         self.assertEqual(self.client.get("/dgpr/?month=2026-10&tab=remarks").status_code, 200)
 

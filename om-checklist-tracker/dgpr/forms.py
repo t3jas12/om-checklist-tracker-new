@@ -40,7 +40,7 @@ class DgprDailyRecordForm(forms.ModelForm):
         required=False,
         max_length=160,
         label="Filled by (Operator / Incharge Name)",
-        widget=forms.TextInput(attrs={"placeholder": "Enter name of person who filled DGPR"}),
+        widget=forms.TextInput(attrs={"placeholder": "Enter name of person who filled DPGR"}),
     )
 
     class Meta:
@@ -66,7 +66,7 @@ class DgprDailyRecordForm(forms.ModelForm):
 
 
 class DgprWorkbookImportForm(forms.Form):
-    file = forms.FileField(help_text="Upload an Excel/CSV file structured like the DGPR GENERATION sheet.")
+    file = forms.FileField(help_text="Upload an Excel/CSV file structured like the DPGR GENERATION sheet.")
 
 
 class DgprDatePermissionForm(forms.Form):

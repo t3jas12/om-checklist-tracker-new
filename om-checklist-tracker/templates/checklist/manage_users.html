@@ -113,7 +113,7 @@
     <span class="badge neutral">{{ reward_rows|length }} active site{{ reward_rows|length|pluralize }}</span>
     <span class="badge success">{{ eligible_count }} eligible in {{ reward_month_label }}</span>
     <span class="badge warn">{{ given_count }} reward{{ given_count|pluralize }} dispatched</span>
-    <span class="site-tag">Rules: {{ reward_settings.points_per_checklist }} pt/checklist · {{ reward_settings.points_per_dgpr }} pt/DGPR</span>
+    <span class="site-tag">Rules: {{ reward_settings.points_per_checklist }} pt/checklist · {{ reward_settings.points_per_dgpr }} pt/DPGR</span>
     <span class="site-tag">Target: ≥ {{ reward_settings.reward_required_pct }}% · 🎁 {{ reward_settings.silver_reward_name|default:'Monthly O&M Excellence Gift' }}</span>
   </div>
 
@@ -124,7 +124,7 @@
           <th>Site</th>
           <th>Site Account</th>
           <th>Filled By Breakdown</th>
-          <th>On-Time Days (CL / DGPR / Late)</th>
+          <th>On-Time Days (CL / DPGR / Late)</th>
           <th>Monthly Points &amp; Eligibility</th>
           <th>Reward Status &amp; Action</th>
         </tr>
@@ -134,7 +134,7 @@
           <tr style="{% if row.reward_given %}background:#f2faf7;{% elif row.eligible %}background:#fffdf2;{% endif %}">
             <td>
               <strong>{{ row.site.name }}</strong>
-              <small>{% if row.has_dgpr %}Checklist + DGPR ({{ row.max_daily_points }} pts/day max){% else %}Checklist-only ({{ row.max_daily_points }} pts/day max){% endif %}</small>
+              <small>{% if row.has_dgpr %}Checklist + DPGR ({{ row.max_daily_points }} pts/day max){% else %}Checklist-only ({{ row.max_daily_points }} pts/day max){% endif %}</small>
             </td>
             <td>
               {% if row.assigned_user %}
@@ -158,7 +158,7 @@
             <td>
               <span class="badge success" title="On-time checklist days">CL: {{ row.on_time_checklist_days }}d</span>
               {% if row.has_dgpr %}
-                <span class="badge success" title="On-time DGPR days">DGPR: {{ row.on_time_dgpr_days }}d</span>
+                <span class="badge success" title="On-time DPGR days">DPGR: {{ row.on_time_dgpr_days }}d</span>
               {% endif %}
               {% if row.late_backfill_days > 0 %}
                 <span class="badge fault" title="Backfill or late days earn 0 pts">Late: {{ row.late_backfill_days }}d (0 pts)</span>

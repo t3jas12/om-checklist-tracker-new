@@ -1,0 +1,269 @@
+{% if admin_calendar %}
+{% load checklist_tags %}
+{% with cal=admin_calendar.shift_calendar dd=admin_calendar.day_detail %}
+<aside class="operator-side-col admin-cal-col" id="admin-shift-calendar" aria-label="Admin Shift Calendar">
+  <section class="panel shift-cal-panel">
+    <form method="get" class="admin-cal-filter-form">
+      <input type="hidden" name="tab" value="{{ active_tab }}">
+      <input type="hidden" name="cal_month" value="{{ cal.month_str }}">
+      <input type="hidden" name="cal_date" value="{{ admin_calendar.selected_date|date:'Y-m-d' }}">
+      <label for="id_cal_site" class="eyebrow" style="display:block;margin-bottom:4px;">CALENDAR SITE FILTER</label>
+      <select id="id_cal_site" name="cal_site" class="admin-cal-select" onchange="this.form.submit()">
+        <option value="">All Sites Combined ({{ all_sites|length }})</option>
+        {% for s in all_sites %}
+          <option value="{{ s.id }}" {% if admin_calendar.selected_site_id == s.id|stringformat:'s' %}selected{% endif %}>{{ s.name }}</option>
+        {% endfor %}
+      </select>
+    </form>
+
+    {% if admin_calendar.mode == 'site' %}
+      <div class="admin-cal-incharges">
+        <span class="eyebrow" style="display:block;margin-bottom:4px;">ASSIGNED INCHARGE{{ admin_calendar.incharges|length|pluralize|upper }}</span>
+        {% if admin_calendar.incharges %}
+          <div class="admin-incharge-pills">
+            {% for inc in admin_calendar.incharges %}
+              <span class="admin-incharge-pill" title="{{ inc.name }}{% if inc.site_description %} — {{ inc.site_description }}{% endif %}">
+                {% if inc.photo_data_uri %}
+                  <img src="{{ inc.photo_data_uri }}" alt="{{ inc.name }}" class="incharge-avatar xs">
+                {% else %}
+                  <span class="incharge-avatar xs fallback">{{ inc.initials }}</span>
+                {% endif %}
+                <span>{{ inc.name }}</span>
+              </span>
+            {% endfor %}
+          </div>
+        {% elif admin_calendar.account_fallback %}
+          <div class="admin-incharge-pills">
+            <span class="admin-incharge-pill"><span>{{ admin_calendar.account_fallback }}</span></span>
+          </div>
+        {% else %}
+          <span class="muted" style="font-size:10.5px;">No user assigned to this site</span>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    <div class="shift-cal-head" style="margin-top:8px;">
+      <div>
+        <div class="eyebrow">{% if admin_calendar.mode == 'site' %}{{ admin_calendar.selected_site.name|upper }}{% else %}FLEET HEATMAP{% endif %}</div>
+        <h3 class="shift-cal-title">{{ cal.month_label }}</h3>
+      </div>
+      <div class="shift-cal-nav">
+        <a class="cal-nav-btn" href="?tab={{ active_tab }}&cal_site={{ admin_calendar.selected_site_id }}&cal_month={{ cal.prev_month }}" title="Previous month">‹</a>
+        {% if not cal.is_current_month %}
+          <a class="cal-nav-btn" href="?tab={{ active_tab }}&cal_site={{ admin_calendar.selected_site_id }}&cal_month={{ today|date:'Y-m' }}" title="Current month">Now</a>
+        {% endif %}
+        {% if cal.next_month %}
+          <a class="cal-nav-btn" href="?tab={{ active_tab }}&cal_site={{ admin_calendar.selected_site_id }}&cal_month={{ cal.next_month }}" title="Next month">›</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="shift-cal-badges">
+      <span class="badge success">{{ cal.completed_days }}/{{ cal.elapsed_days }} done ({{ cal.compliance_pct }}%)</span>
+      {% if admin_calendar.mode == 'site' %}
+        <span class="badge {% if cal.streak_days > 0 %}warn{% else %}neutral{% endif %}">{{ cal.streak_days }}d streak</span>
+        {% if cal.unlocked_days_count > 0 %}
+          <span class="badge warn">★ {{ cal.unlocked_days_count }} unlocked</span>
+        {% endif %}
+      {% else %}
+        <span class="badge neutral">{{ cal.partial_days }}d partial</span>
+      {% endif %}
+    </div>
+
+    <div class="progress-bar-wrap shift-cal-bar">
+      <div class="progress-bar-fill" style="width:{{ cal.compliance_pct }}%;"></div>
+    </div>
+
+    <div class="shift-cal-weekdays">
+      <span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span>
+    </div>
+
+    <div class="shift-cal-grid">
+      {% for _ in cal.leading_blanks %}
+        <div class="shift-cal-blank" aria-hidden="true"></div>
+      {% endfor %}
+      {% for d in cal.days %}
+        {% if d.click_url %}
+          <a
+            href="{{ d.click_url }}"
+            class="shift-cal-cell {{ d.status }} {% if d.is_today %}is-today{% endif %} {% if d.is_selected %}is-selected{% endif %} {% if d.admin_unlocked %}is-unlocked{% endif %}"
+            title="{% if admin_calendar.mode == 'site' %}{{ d.label }} · {{ d.checklist_done }}/{{ d.checklist_total }} checklists{% if d.has_dgpr_access %} · DPGR: {% if d.dgpr_done %}Filed{% else %}Pending{% endif %}{% endif %}{% if admin_calendar.cal_reward.reward_enabled %} · ({{ d.points }}/{{ d.possible }} pts){% endif %}{% else %}{{ d.label }} · {{ d.full_sites }}/{{ d.total_sites }} sites done{% if d.has_dgpr_access %} · DPGR: {{ d.dgpr_done_sites }}/{{ d.dgpr_sites_total }}{% endif %}{% endif %}"
+          >
+            <span class="shift-day-num">{{ d.day }}</span>
+            {% if d.admin_unlocked %}<span class="shift-star">★</span>{% endif %}
+            <span class="shift-cal-dots">
+              <i class="mini-dot {{ d.checklist_state }}"></i>
+              {% if d.has_dgpr_access %}
+                <i class="mini-dot {{ d.dgpr_state }}"></i>
+              {% endif %}
+            </span>
+          </a>
+        {% else %}
+          <span
+            class="shift-cal-cell is-locked {{ d.status }} {% if d.is_today %}is-today{% endif %}"
+            title="{{ d.label }} · Upcoming"
+          >
+            <span class="shift-day-num">{{ d.day }}</span>
+            <span class="shift-cal-dots">
+              <i class="mini-dot {{ d.checklist_state }}"></i>
+              {% if d.has_dgpr_access %}
+                <i class="mini-dot {{ d.dgpr_state }}"></i>
+              {% endif %}
+            </span>
+          </span>
+        {% endif %}
+      {% endfor %}
+    </div>
+
+    <div class="shift-cal-legend">
+      <span><i class="legend-swatch complete"></i>Done</span>
+      <span><i class="legend-swatch partial"></i>Part</span>
+      <span><i class="legend-swatch unlocked"></i>★ Open</span>
+      <span><i class="legend-swatch missed"></i>Miss</span>
+    </div>
+  </section>
+
+  <!-- Day Drill-Down Card -->
+  <section class="panel cal-drill-card" id="cal-day-detail">
+    <div class="cal-drill-head">
+      <div>
+        <div class="eyebrow">DAY DRILL-DOWN</div>
+        <strong>{{ dd.date|date:'D, d M Y' }}</strong>
+      </div>
+      {% if dd.status == 'complete' %}
+        <span class="badge success">Complete</span>
+      {% elif dd.status == 'partial' %}
+        <span class="badge warn">Partial</span>
+      {% elif dd.status == 'unlocked' %}
+        <span class="badge warn">★ Unlocked</span>
+      {% elif dd.status == 'open' %}
+        <span class="badge neutral">Open</span>
+      {% else %}
+        <span class="badge fault">Missed</span>
+      {% endif %}
+    </div>
+
+    {% if dd.mode == 'site' %}
+      {% if admin_calendar.cal_reward.reward_enabled %}
+        <div class="cal-drill-score">
+          <span>Points earned</span>
+          <strong>{{ dd.points }} / {{ dd.possible }} pts</strong>
+        </div>
+      {% endif %}
+
+      {% if dd.submissions %}
+        <div class="cal-drill-list">
+          {% for sub in dd.submissions %}
+            <div class="cal-drill-row">
+              <div class="incharge-cell">
+                {% if sub.filler_avatar %}
+                  <img src="{{ sub.filler_avatar }}" alt="{{ sub.filler_name }}" class="incharge-avatar xs">
+                {% else %}
+                  <span class="incharge-avatar xs fallback">{{ sub.filler_initials }}</span>
+                {% endif %}
+                <div>
+                  <strong>{{ sub.template_name }}</strong>
+                  <small>{{ sub.filler_name }} · {{ sub.submitted_at|date:'H:i' }} IST</small>
+                </div>
+              </div>
+              <div class="cal-drill-links">
+                <a href="{{ sub.review_url }}">Review</a>
+                <a href="{{ sub.excel_url }}">XLS</a>
+                <a href="{{ sub.pdf_url }}">PDF</a>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="muted" style="font-size:11px;margin:6px 0;">No checklists submitted on this date.</p>
+      {% endif %}
+
+      {% if dd.pending_names %}
+        <div class="cal-drill-pending">
+          <small>Pending: {{ dd.pending_names|join:", " }}</small>
+        </div>
+      {% endif %}
+
+      {% if dd.dgpr %}
+        <div class="cal-drill-dgpr">
+          {% if dd.dgpr.filed %}
+            <div class="incharge-cell">
+              {% if dd.dgpr.filler_avatar %}
+                <img src="{{ dd.dgpr.filler_avatar }}" alt="{{ dd.dgpr.filler_name }}" class="incharge-avatar xs">
+              {% else %}
+                <span class="incharge-avatar xs fallback">{{ dd.dgpr.filler_initials }}</span>
+              {% endif %}
+              <div>
+                <strong>DPGR: {{ dd.dgpr.gen_kwh|fmt_power_kpi:"kWh,1" }}{% if dd.dgpr.pr_pct %} · PR {{ dd.dgpr.pr_pct }}%{% endif %}</strong>
+                <small>{{ dd.dgpr.filler_name|default:"Filed" }}</small>
+              </div>
+            </div>
+            <a href="{{ dd.dgpr.dgpr_url }}" class="text-link">Open</a>
+          {% else %}
+            <span class="badge neutral">DPGR Pending</span>
+          {% endif %}
+        </div>
+      {% endif %}
+    {% else %}
+      <div class="cal-drill-score">
+        <span>Sites completed</span>
+        <strong>{{ dd.full_sites }} / {{ dd.total_sites }}</strong>
+      </div>
+      <div class="cal-drill-list">
+        {% for sr in dd.sites %}
+          <div class="cal-drill-row">
+            <div class="incharge-cell">
+              {% if sr.filler_avatar %}
+                <img src="{{ sr.filler_avatar }}" alt="{{ sr.filler_name|default:sr.site.name }}" class="incharge-avatar xs">
+              {% else %}
+                <span class="incharge-avatar xs fallback">{{ sr.filler_initials }}</span>
+              {% endif %}
+              <div>
+                <a href="{{ sr.filter_url }}" style="font-weight:700;font-size:11.5px;color:var(--ink);">{{ sr.site.name }}</a>
+                <small>{{ sr.cl_done }}/{{ sr.cl_total }} checklists{% if sr.has_dgpr %} · {% if sr.dgpr_done %}{{ sr.dgpr_gen_kwh|fmt_power_kpi:"kWh,0" }}{% else %}DPGR pending{% endif %}{% endif %}</small>
+              </div>
+            </div>
+            {% if sr.status == 'complete' %}
+              <span class="badge success">Done</span>
+            {% elif sr.status == 'partial' %}
+              <span class="badge warn">Part</span>
+            {% elif sr.status == 'open' %}
+              <span class="badge neutral">Open</span>
+            {% else %}
+              <span class="badge fault">Miss</span>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </section>
+
+  {% if admin_calendar.mode == 'site' and admin_calendar.cal_reward.reward_enabled %}
+    {% with rw=admin_calendar.cal_reward %}
+      <section class="panel shift-reward-card {% if rw.eligible %}is-eligible{% endif %}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+          <span class="eyebrow">🎁 SITE REWARD · {{ rw.month_label|upper }}</span>
+          {% if rw.reward_given %}
+            <span class="badge success">✓ Given</span>
+          {% elif rw.eligible %}
+            <span class="badge warn">Eligible!</span>
+          {% endif %}
+        </div>
+        <h3 style="margin:2px 0 4px;font:800 13.5px/1.25 Manrope,sans-serif;color:var(--ink);">{{ rw.reward_name }}</h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--ink-2);margin-bottom:4px;">
+          <span>Running score: <strong>({{ rw.score_ratio }})</strong></span>
+          <span class="muted" style="font-size:10.5px;">{{ rw.mtd_pct }}% MTD</span>
+        </div>
+        <div class="progress-bar-wrap" style="height:6px;margin:0 0 6px;">
+          <div class="progress-bar-fill" style="width:{{ rw.progress_pct }}%;"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10.5px;">
+          <span class="muted">Goal: {{ rw.required_points }} pts ({{ rw.required_pct }}%)</span>
+          <a href="{% url 'manage-users' %}?reward_month={{ rw.month_str }}#manage-rewards" class="text-link">Manage →</a>
+        </div>
+      </section>
+    {% endwith %}
+  {% endif %}
+</aside>
+{% endwith %}
+{% endif %}

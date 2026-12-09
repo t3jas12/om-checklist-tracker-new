@@ -5,7 +5,7 @@
   <div>
     <div class="eyebrow">MONTHLY REWARDS · {{ site.name }}</div>
     <h1>Monthly points &amp; reward status</h1>
-    <p>Earn points daily by submitting all checklists{% if monthly_reward.has_dgpr %} and DGPR{% endif %} before {{ deadline|time:'H:i' }} IST. Missed-date backfills earn 0 points.</p>
+    <p>Earn points daily by submitting all checklists{% if monthly_reward.has_dgpr %} and DPGR{% endif %} before {{ deadline|time:'H:i' }} IST. Missed-date backfills earn 0 points.</p>
   </div>
   <form method="get" style="display: flex; gap: 6px; align-items: center; margin: 0;">
     <input type="month" name="reward_month" value="{{ reward_month_str }}" style="padding: 7px 10px; border: 1px solid #d5e0da; border-radius: 7px; font-size: 12px; background: #fff;">
@@ -43,12 +43,12 @@
           <article class="pulse-card">
             <span>Running Points (MTD)</span>
             <strong>({{ monthly_reward.score_ratio }})</strong>
-            <small>{{ monthly_reward.mtd_pct }}% on-time MTD · Checklists: {{ monthly_reward.checklist_points_total }}{% if monthly_reward.has_dgpr %} · DGPR: {{ monthly_reward.dgpr_points_total }}{% endif %}</small>
+            <small>{{ monthly_reward.mtd_pct }}% on-time MTD · Checklists: {{ monthly_reward.checklist_points_total }}{% if monthly_reward.has_dgpr %} · DPGR: {{ monthly_reward.dgpr_points_total }}{% endif %}</small>
           </article>
           <article class="pulse-card amber">
             <span>On-Time Compliance</span>
             <strong>{{ monthly_reward.completed_on_time_days }} / {{ monthly_reward.elapsed_days }} days</strong>
-            <small>Full checklist days: {{ monthly_reward.on_time_checklist_days }}{% if monthly_reward.has_dgpr %} · DGPR days: {{ monthly_reward.on_time_dgpr_days }}{% endif %}{% if monthly_reward.late_backfill_days > 0 %} · Backfill/Late: {{ monthly_reward.late_backfill_days }}d (0 pts){% endif %}</small>
+            <small>Full checklist days: {{ monthly_reward.on_time_checklist_days }}{% if monthly_reward.has_dgpr %} · DPGR days: {{ monthly_reward.on_time_dgpr_days }}{% endif %}{% if monthly_reward.late_backfill_days > 0 %} · Backfill/Late: {{ monthly_reward.late_backfill_days }}d (0 pts){% endif %}</small>
           </article>
           <article class="pulse-card">
             <span>Monthly Reward ({{ monthly_reward.required_pct }}% Goal)</span>
@@ -65,7 +65,7 @@
           <strong>Daily Points System ({{ monthly_reward.max_daily_points }} pts/day max):</strong>
           <span class="site-tag">{{ monthly_reward.n_checklists }} checklist{{ monthly_reward.n_checklists|pluralize }} × {{ monthly_reward.pts_per_checklist }} pt = {{ monthly_reward.n_checklists|add:0 }}</span>
           {% if monthly_reward.has_dgpr %}
-            <span class="site-tag">1 DGPR × {{ monthly_reward.pts_per_dgpr }} pt = {{ monthly_reward.pts_per_dgpr }}</span>
+            <span class="site-tag">1 DPGR × {{ monthly_reward.pts_per_dgpr }} pt = {{ monthly_reward.pts_per_dgpr }}</span>
           {% endif %}
           <span class="site-tag">Monthly Threshold: {{ monthly_reward.required_pct }}% ({{ monthly_reward.required_points }} pts)</span>
           <span class="badge fault">Missed-date backfill / after cutoff: 0 pts</span>
@@ -88,7 +88,7 @@
               <tr>
                 <th>Date</th>
                 <th>Checklists</th>
-                {% if monthly_reward.has_dgpr %}<th>DGPR</th>{% endif %}
+                {% if monthly_reward.has_dgpr %}<th>DPGR</th>{% endif %}
                 <th>Filled By</th>
                 <th>Points Earned</th>
               </tr>

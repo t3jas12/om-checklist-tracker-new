@@ -13,7 +13,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="{% static 'app.css' %}?v=25">
+  <link rel="stylesheet" href="{% static 'app.css' %}?v=26">
   {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -95,7 +95,7 @@
                   <li>
                     <a class="reui-menu-link" href="{% url 'manage-permissions' %}" data-active="{% if uname == 'manage-permissions' %}true{% else %}false{% endif %}">
                       <span class="reui-menu-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg></span>
-                      <span class="reui-menu-copy"><span class="reui-menu-title">Permissions</span><span class="reui-menu-desc">Unlock missed past dates for Checklist &amp; DGPR backfills.</span></span>
+                      <span class="reui-menu-copy"><span class="reui-menu-title">Permissions</span><span class="reui-menu-desc">Unlock missed past dates for Checklist &amp; DPGR backfills.</span></span>
                     </a>
                   </li>
                   <li>
@@ -115,7 +115,7 @@
             {% if request.user|has_dgpr_access %}
             <li class="reui-nav-item" data-nav-dropdown>
               <a class="reui-nav-trigger dgpr-nav-btn {% if appn == 'dgpr' %}active{% endif %}" href="{% url 'dgpr:dashboard' %}" aria-expanded="false" data-active="{% if appn == 'dgpr' %}true{% else %}false{% endif %}">
-                DGPR
+                DPGR
                 <svg class="reui-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
               </a>
               <div class="reui-nav-popover">
@@ -123,19 +123,19 @@
                   <li>
                     <a class="reui-menu-link" href="{% url 'dgpr:dashboard' %}" data-active="{% if appn == 'dgpr' and not request.GET.tab or request.GET.tab == 'filing' %}true{% else %}false{% endif %}">
                       <span class="reui-menu-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
-                      <span class="reui-menu-copy"><span class="reui-menu-title">Daily Filing &amp; Sheets</span><span class="reui-menu-desc">Enter daily inverter generation, cleaning &amp; view DGPR tables.</span></span>
+                      <span class="reui-menu-copy"><span class="reui-menu-title">Daily Filing &amp; Sheets</span><span class="reui-menu-desc">Enter daily inverter generation, cleaning &amp; view DPGR tables.</span></span>
                     </a>
                   </li>
                   <li>
                     <a class="reui-menu-link" href="{% url 'dgpr:dashboard' %}?tab=upload" data-active="{% if appn == 'dgpr' and request.GET.tab == 'upload' or uname == 'setup' %}true{% else %}false{% endif %}">
                       <span class="reui-menu-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg></span>
-                      <span class="reui-menu-copy"><span class="reui-menu-title">Upload &amp; Setup</span><span class="reui-menu-desc">Import DGPR Excel/CSV sheets or configure site inverters.</span></span>
+                      <span class="reui-menu-copy"><span class="reui-menu-title">Upload &amp; Setup</span><span class="reui-menu-desc">Import DPGR Excel/CSV sheets or configure site inverters.</span></span>
                     </a>
                   </li>
                   <li>
                     <a class="reui-menu-link" href="{% url 'dgpr:dashboard' %}?tab=export" data-active="{% if appn == 'dgpr' and request.GET.tab == 'export' %}true{% else %}false{% endif %}">
                       <span class="reui-menu-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg></span>
-                      <span class="reui-menu-copy"><span class="reui-menu-title">Export Workbook</span><span class="reui-menu-desc">Select site &amp; month to download 8-sheet DGPR Excel.</span></span>
+                      <span class="reui-menu-copy"><span class="reui-menu-title">Export Workbook</span><span class="reui-menu-desc">Select site &amp; month to download 8-sheet DPGR Excel.</span></span>
                     </a>
                   </li>
                   <li>
@@ -152,7 +152,7 @@
           {% endwith %}
         {% else %}
           <a href="{% url 'dashboard' %}" {% if request.resolver_match.url_name == 'dashboard' or request.resolver_match.url_name == 'checklist-form' or request.resolver_match.url_name == 'finalize-checklist' %}style="color:var(--green)"{% endif %}>Checklist</a>
-          {% if request.user|has_dgpr_access %}<a href="{% url 'dgpr:dashboard' %}" class="dgpr-nav-btn {% if request.resolver_match.app_name == 'dgpr' %}active{% endif %}">DGPR</a>{% endif %}
+          {% if request.user|has_dgpr_access %}<a href="{% url 'dgpr:dashboard' %}" class="dgpr-nav-btn {% if request.resolver_match.app_name == 'dgpr' %}active{% endif %}">DPGR</a>{% endif %}
           <a href="{% url 'rewards' %}" {% if request.resolver_match.url_name == 'rewards' %}style="color:var(--green)"{% endif %}>Rewards</a>
           <a href="{% url 'history' %}" {% if request.resolver_match.url_name == 'history' %}style="color:var(--green)"{% endif %}>History</a>
         {% endif %}
@@ -227,7 +227,7 @@
   {% if request.user.is_authenticated %}
   <script>
   (function () {
-    var IDLE_LIMIT_MS = 5 * 60 * 1000;
+    var IDLE_LIMIT_MS = 15 * 60 * 1000;
     var KEY = 'om-last-active-ms';
     try { localStorage.setItem(KEY, String(Date.now())); } catch (e) {}
 

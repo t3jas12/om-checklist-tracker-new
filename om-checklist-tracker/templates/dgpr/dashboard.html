@@ -1,14 +1,14 @@
 {% extends 'base.html' %}
-{% load dgpr_tags %}
-{% block title %}DGPR · O&amp;M{% endblock %}
+{% load checklist_tags dgpr_tags %}
+{% block title %}DPGR · O&amp;M{% endblock %}
 {% block content %}
 <div class="page-heading compact">
   <div>
     <div class="eyebrow">
-      {% if is_dgpr_admin %}FLEET SOLAR PERFORMANCE · DGPR AUDIT{% else %}PLANT SHIFT LOG · ASSIGNED SITE DGPR{% endif %}
+      {% if is_dgpr_admin %}FLEET SOLAR PERFORMANCE · DPGR AUDIT{% else %}PLANT SHIFT LOG · ASSIGNED SITE DPGR{% endif %}
     </div>
-    <h1>{% if site %}{{ site.name }}{% else %}DGPR{% endif %}</h1>
-    <p>{% if report %}Period: {{ month_name }} · Inverters: {{ report.inverters|length }} · Total DC Capacity: {{ report.total_dc_capacity|floatformat:1 }} kWp{% else %}No active sites configured.{% endif %}</p>
+    <h1>{% if site %}{{ site.name }}{% else %}DPGR{% endif %}</h1>
+    <p>{% if report %}Period: {{ month_name }} · Inverters: {{ report.inverters|length }} · Total DC Capacity: {{ report.total_dc_capacity|fmt_power_kpi:"kWp,1" }}{% else %}No active sites configured.{% endif %}</p>
   </div>
   {% if site %}
   <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
@@ -24,7 +24,7 @@
     <a class="button secondary" href="?site={{ site.id }}&month={{ month_str }}&tab=upload">Upload &amp; Import</a>
     <a class="button secondary" href="{% url 'dgpr:setup' %}?site={{ site.id }}&month={{ month_str }}">Configure Inverters</a>
     {% endif %}
-    <a class="button primary" href="{% url 'dgpr:export-xlsx' %}?site={{ site.id }}&month={{ month_str }}">Export Monthly DGPR Excel <span>↓</span></a>
+    <a class="button primary" href="{% url 'dgpr:export-xlsx' %}?site={{ site.id }}&month={{ month_str }}">Export Monthly DPGR Excel <span>↓</span></a>
   </div>
   {% endif %}
 </div>
@@ -179,13 +179,13 @@
 <div class="solar-pulse-grid">
   <article class="pulse-card">
     <span>Inverter Gen ({{ solar_pulse.period_label }})</span>
-    <strong>{% if solar_pulse.total_plant_gen is not None %}{{ solar_pulse.total_plant_gen|floatformat:1 }} kWh{% else %}—{% endif %}</strong>
+    <strong>{% if solar_pulse.total_plant_gen is not None %}{{ solar_pulse.total_plant_gen|fmt_power_kpi:"kWh,1" }}{% else %}—{% endif %}</strong>
     <small>{{ solar_pulse.logged_days_count }} / {{ solar_pulse.period_total_days }} days logged</small>
   </article>
   <article class="pulse-card">
     <span>Net Billed &amp; Plant PR</span>
     <strong>{% if solar_pulse.total_net_pr is not None %}{{ solar_pulse.total_net_pr|as_pct }}{% else %}—{% endif %}</strong>
-    <small>{% if solar_pulse.total_net_billed is not None %}Net Billed: {{ solar_pulse.total_net_billed|floatformat:1 }} kWh{% else %}No net billed entries{% endif %}</small>
+    <small>{% if solar_pulse.total_net_billed is not None %}Net Billed: {{ solar_pulse.total_net_billed|fmt_power_kpi:"kWh,1" }}{% else %}No net billed entries{% endif %}</small>
   </article>
   <article class="pulse-card amber">
     <span>Cumulative Irradiation</span>
@@ -200,7 +200,7 @@
 </div>
 {% endif %}
 
-<nav class="dgpr-tab-groups" aria-label="DGPR sections">
+<nav class="dgpr-tab-groups" aria-label="DPGR sections">
   <div class="dgpr-tab-cluster">
     <span class="dgpr-tab-cluster-label">Entry</span>
     <a class="admin-tab {% if tab == 'filing' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=filing&date={{ selected_date|date:'Y-m-d' }}">Daily Filing</a>
@@ -221,7 +221,7 @@
     <a class="admin-tab {% if tab == 'summary' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=summary">Summary</a>
     <a class="admin-tab {% if tab == 'export' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=export">Export Workbook</a>
     {% if is_dgpr_admin %}
-    <a class="admin-tab {% if tab == 'upload' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=upload">Upload DGPR</a>
+    <a class="admin-tab {% if tab == 'upload' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=upload">Upload DPGR</a>
     <a class="admin-tab {% if tab == 'settings' %}active{% endif %}" href="?site={{ site.id }}&month={{ month_str }}&tab=settings">Settings</a>
     {% endif %}
   </div>
@@ -298,7 +298,7 @@
     <section class="panel" style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
       <div>
         <h2 style="margin:0 0 2px;font-size:14px;">Missed-Date &amp; Refill Permissions</h2>
-        <p style="margin:0;font-size:12px;">Grant or revoke DGPR and Checklist missed-date permissions in the dedicated Permissions tab ({{ active_permissions|length }} active for {{ site.name }}).</p>
+        <p style="margin:0;font-size:12px;">Grant or revoke DPGR and Checklist missed-date permissions in the dedicated Permissions tab ({{ active_permissions|length }} active for {{ site.name }}).</p>
       </div>
       <a class="button secondary" href="{% url 'manage-permissions' %}?site={{ site.id }}&for=dgpr">Manage Permissions →</a>
     </section>
@@ -386,7 +386,7 @@
 {% elif tab == 'upload' and is_dgpr_admin %}
 <div class="split-layout">
   <section class="panel create-panel">
-    <h2>Upload &amp; Import DGPR Sheet — {{ site.name }}</h2>
+    <h2>Upload &amp; Import DPGR Sheet — {{ site.name }}</h2>
     <p>Upload a populated <code>.xlsx</code>, <code>.xls</code>, or <code>.csv</code> workbook containing a <strong>GENERATION</strong> sheet (and optional <strong>Cleaning Register</strong> sheet) to load inverters and daily readings directly into <strong>{{ site.name }}</strong>.</p>
     <form method="post" action="{% url 'dgpr:import-excel' %}" enctype="multipart/form-data">
       {% csrf_token %}
@@ -398,9 +398,9 @@
         <option value="{{ s.id }}" {% if s.id == site.id %}selected{% endif %}>{{ s.name }}</option>
         {% endfor %}
       </select>
-      <label>DGPR Excel / CSV File</label>
+      <label>DPGR Excel / CSV File</label>
       {{ import_form.file }}
-      <button class="button primary full" type="submit">Upload &amp; Import DGPR Sheet</button>
+      <button class="button primary full" type="submit">Upload &amp; Import DPGR Sheet</button>
     </form>
   </section>
 
@@ -422,8 +422,8 @@
 {% elif tab == 'export' %}
 <div class="split-layout">
   <section class="panel create-panel">
-    <h2>Export Monthly DGPR Excel Workbook</h2>
-    <p>Choose a site and month below to generate and download the complete 8-sheet live-formula DGPR Excel workbook (<code>.xlsx</code>).</p>
+    <h2>Export Monthly DPGR Excel Workbook</h2>
+    <p>Choose a site and month below to generate and download the complete 8-sheet live-formula DPGR Excel workbook (<code>.xlsx</code>).</p>
     <form method="get" action="{% url 'dgpr:export-xlsx' %}">
       {% if is_dgpr_admin %}
       <label>Solar Site</label>
@@ -439,7 +439,7 @@
       {% endif %}
       <label>Month</label>
       <input type="month" name="month" value="{{ month_str }}" required>
-      <button class="button primary full" type="submit">Download 8-Sheet DGPR Workbook <span>↓</span></button>
+      <button class="button primary full" type="submit">Download 8-Sheet DPGR Workbook <span>↓</span></button>
     </form>
   </section>
 
@@ -926,7 +926,7 @@
 {% elif tab == 'settings' and is_dgpr_admin %}
 <div class="split-layout">
   <section class="panel create-panel">
-    <h2>DGPR Settings — {{ site.name }} ({{ month_name }})</h2>
+    <h2>DPGR Settings — {{ site.name }} ({{ month_name }})</h2>
     <p>Optional commercial and projected benchmarks for this site. Leave any field blank to show <strong>N/A</strong>.</p>
     <form method="post" action="{% url 'dgpr:save-settings' %}">
       {% csrf_token %}

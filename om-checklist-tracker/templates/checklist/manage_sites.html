@@ -1,11 +1,12 @@
 {% extends 'base.html' %}
+{% load checklist_tags %}
 {% block title %}Sites · O&amp;M{% endblock %}
 {% block content %}
 <div class="page-heading">
   <div>
     <div class="eyebrow">ADMINISTRATION · FLEET INFRASTRUCTURE</div>
     <h1>Solar sites portfolio</h1>
-    <p>Admin-only portfolio overview across all solar plants. Each active site pairs with one operator, assigned checklists, and DGPR inverter capacity.</p>
+    <p>Admin-only portfolio overview across all solar plants. Each active site pairs with one operator, assigned checklists, and DPGR inverter capacity.</p>
   </div>
 </div>
 
@@ -50,7 +51,7 @@
             <div class="site-metrics-row">
               <div class="site-metric">
                 <span>DC Capacity</span>
-                <strong>{% if card.dc_kwp %}{{ card.dc_kwp|floatformat:1 }} kWp{% else %}—{% endif %}</strong>
+                <strong>{% if card.dc_kwp %}{{ card.dc_kwp|fmt_power_kpi:"kWp,1" }}{% else %}—{% endif %}</strong>
               </div>
               <div class="site-metric">
                 <span>Inverters</span>
