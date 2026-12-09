@@ -390,7 +390,19 @@
         return 30000 + (val / maxGen) * 240000;
       };
 
-      // 4. Subtle pulsing ring, pillars & labels (only shown when zoomed in on India, hidden when globe is rotating)
+      const pxPerDeg = (256 * Math.pow(2, zoom)) / 360;
+      const nonCollidingSites = this.sites.filter((s, i) => {
+        const [lon1, lat1] = s.coordinates;
+        return !this.sites.some((other, j) => {
+          if (i === j) return false;
+          const [lon2, lat2] = other.coordinates;
+          const dx = Math.abs(lon1 - lon2) * pxPerDeg;
+          const dy = Math.abs(lat1 - lat2) * pxPerDeg;
+          return dx < 140 && dy < 28;
+        });
+      });
+
+      // 4. Subtle pulsing ring, 3D Glowing Solar Pins & non-colliding labels (hidden when globe is rotating)
       if (!isRotating) {
         layers.push(
           new global.deck.ScatterplotLayer({
@@ -407,24 +419,47 @@
           updateTriggers: { getRadius: [pulse], getLineColor: [pulse] },
         }),
 
-        // 5. Site Pillars (3D mode) or Flat Markers (2D mode)
+        // 5. 3D Glowing Solar Pin (3D mode) or Flat Markers (2D mode)
         this.is3D
-          ? new global.deck.ColumnLayer({
+          ? new global.deck.IconLayer({
               id: 'ism-site-pillars',
               data: this.sites,
-              diskResolution: 18,
-              radius: 11000,
-              extruded: true,
               pickable: true,
-              elevationScale: 1,
+              sizeScale: 1,
               getPosition: (d) => d.coordinates,
-              getElevation: getSiteElevation,
-              getFillColor: [...tpl.onlineColor, 230],
+              getIcon: () => ({
+                url:
+                  'data:image/svg+xml;utf8,' +
+                  encodeURIComponent(
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">' +
+                      '<defs>' +
+                        '<radialGradient id="gPin" cx="40%" cy="32%" r="65%">' +
+                          '<stop offset="0%" stop-color="#6ee7b7"/>' +
+                          '<stop offset="55%" stop-color="#10b981"/>' +
+                          '<stop offset="100%" stop-color="#064e3b"/>' +
+                        '</radialGradient>' +
+                        '<radialGradient id="gSun" cx="50%" cy="50%" r="50%">' +
+                          '<stop offset="0%" stop-color="#fef08a"/>' +
+                          '<stop offset="60%" stop-color="#fbbf24"/>' +
+                          '<stop offset="100%" stop-color="#d97706"/>' +
+                        '</radialGradient>' +
+                      '</defs>' +
+                      '<path d="M32 4C19.8 4 10 13.8 10 26c0 15.2 22 34 22 34s22-18.8 22-34C54 13.8 44.2 4 32 4z" fill="url(#gPin)" stroke="#ffffff" stroke-width="2.5"/>' +
+                      '<circle cx="32" cy="25" r="10.5" fill="url(#gSun)" stroke="#fef9c3" stroke-width="1.5"/>' +
+                      '<text x="31" y="30.5" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="900" font-size="16" fill="#0f172a">T</text>' +
+                      '<circle cx="38.5" cy="19.5" r="1.6" fill="#0f172a"/>' +
+                    '</svg>'
+                  ),
+                width: 64,
+                height: 64,
+                anchorX: 32,
+                anchorY: 60,
+              }),
+              getSize: 38,
+              sizeMinPixels: 28,
+              sizeMaxPixels: 46,
               onClick: ({ object }) => {
                 if (object) this.focusSite(object);
-              },
-              updateTriggers: {
-                getElevation: [this.sites.length, maxGen],
               },
             })
           : new global.deck.ScatterplotLayer({
@@ -448,19 +483,19 @@
               },
             }),
 
-        // 6. Site Name & MWp Pointers
+        // 6. Site Name & MWp Pointers (hidden when nearby labels collide)
         new global.deck.TextLayer({
           id: 'ism-site-labels',
-          data: this.sites,
+          data: nonCollidingSites,
           visible: !isSpaceView,
           pickable: true,
-          getPosition: (d) => [d.coordinates[0], d.coordinates[1], (this.is3D ? getSiteElevation(d) : 0) + 22000],
+          getPosition: (d) => d.coordinates,
           getText: (d) =>
             typeof d.generation_mwh === 'number' ? `● ${d.name} • ${d.generation_mwh.toFixed(1)} MWp` : `● ${d.name}`,
           getSize: 11.5,
           getTextAnchor: 'start',
           getAlignmentBaseline: 'center',
-          getPixelOffset: [12, 0],
+          getPixelOffset: [18, -18],
           fontFamily: 'Inter, sans-serif',
           fontWeight: 600,
           background: true,
