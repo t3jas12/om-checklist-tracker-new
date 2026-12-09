@@ -671,7 +671,37 @@ def _build_admin_shift_calendar(
             else:
                 day_dgpr_info = {"filed": False}
 
-        incharges = by_site_incharges.get(selected_site.id, [])
+        def _append_sub_fillers(target_list, seen_keys, subs_iter):
+            for sub in subs_iter:
+                f_name = (
+                    sub.signer_name
+                    or sub.submitted_by.get_full_name()
+                    or sub.submitted_by.username
+                ).strip()
+                key = f_name.lower()
+                if f_name and key not in seen_keys:
+                    seen_keys.add(key)
+                    f_av, f_desc, f_init = resolve_incharge_avatar(
+                        sub.site_id, f_name, by_site_incharges, by_key_incharges
+                    )
+                    target_list.append({
+                        "name": f_name,
+                        "photo_data_uri": f_av,
+                        "initials": f_init,
+                        "site_description": f_desc or "",
+                    })
+
+        incharges = list(by_site_incharges.get(selected_site.id, []))
+        seen_names = {
+            (getattr(inc, "name", None) or (inc.get("name", "") if isinstance(inc, dict) else "")).strip().lower()
+            for inc in incharges
+        }
+        month_site_subs = (
+            Submission.objects.filter(site=selected_site, checklist_date__range=[cal_start, cal_end])
+            .select_related("submitted_by")
+            .order_by("submitted_at")
+        )
+        _append_sub_fillers(incharges, seen_names, month_site_subs)
         account_fallback = None
         if not incharges and hasattr(selected_site, "user_assignment"):
             u = selected_site.user_assignment.user
@@ -848,11 +878,44 @@ def _build_admin_shift_calendar(
     compliance_pct = int(round((completed_days_count / elapsed_days) * 100)) if elapsed_days else 0
     selected_tile = next((t for t in days_payload if t["date"] == cal_selected_date.strftime("%Y-%m-%d")), None)
 
+    fleet_incharges = []
+    seen_fleet_keys = set()
+    for s in all_sites:
+        for inc in by_site_incharges.get(s.id, []):
+            inc_name = (getattr(inc, "name", None) or (inc.get("name", "") if isinstance(inc, dict) else "")).strip()
+            key = inc_name.lower()
+            if inc_name and key not in seen_fleet_keys:
+                seen_fleet_keys.add(key)
+                fleet_incharges.append({
+                    "name": inc_name,
+                    "photo_data_uri": getattr(inc, "photo_data_uri", None) or (inc.get("photo_data_uri", "") if isinstance(inc, dict) else ""),
+                    "initials": getattr(inc, "initials", None) or (inc.get("initials", "") if isinstance(inc, dict) else ""),
+                    "site_description": (getattr(inc, "site_description", None) or (inc.get("site_description", "") if isinstance(inc, dict) else "")) or s.name,
+                })
+    for sub in subs_qs:
+        f_name = (
+            sub.signer_name
+            or sub.submitted_by.get_full_name()
+            or sub.submitted_by.username
+        ).strip()
+        key = f_name.lower()
+        if f_name and key not in seen_fleet_keys:
+            seen_fleet_keys.add(key)
+            f_av, f_desc, f_init = resolve_incharge_avatar(
+                sub.site_id, f_name, by_site_incharges, by_key_incharges
+            )
+            fleet_incharges.append({
+                "name": f_name,
+                "photo_data_uri": f_av,
+                "initials": f_init,
+                "site_description": f_desc or "",
+            })
+
     return {
         "mode": "fleet",
         "selected_site": None,
         "selected_site_id": "",
-        "incharges": [],
+        "incharges": fleet_incharges,
         "account_fallback": None,
         "shift_calendar": {
             "year": cal_anchor.year,

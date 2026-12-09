@@ -1,0 +1,163 @@
+<div class="cal-month-picker" data-cal-month-picker data-selected-ym="{{ cal_obj.month_str }}" data-max-ym="{{ today|date:'Y-m' }}">
+  <button type="button" class="cal-month-trigger" data-cal-month-trigger aria-expanded="false" title="Select month">
+    <span>{{ cal_obj.month_label }}</span>
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+  </button>
+  <form method="get" class="cal-month-popover" data-cal-month-popover hidden>
+    {% if is_admin_cal %}
+      <input type="hidden" name="tab" value="{{ active_tab }}">
+      <input type="hidden" name="cal_site" value="{{ admin_calendar.selected_site_id }}">
+    {% else %}
+      {% if reward_month_str %}<input type="hidden" name="reward_month" value="{{ reward_month_str }}">{% endif %}
+    {% endif %}
+    <input type="hidden" name="cal_month" value="{{ cal_obj.month_str }}" data-cal-month-input>
+    <div class="cal-mp-head">
+      <button type="button" class="cal-mp-yr-btn" data-cal-yr-prev aria-label="Previous year">‹</button>
+      <input
+        type="number"
+        class="cal-mp-yr-input"
+        data-cal-yr-input
+        value="{{ cal_obj.year }}"
+        min="2000"
+        max="{{ today|date:'Y' }}"
+        step="1"
+        inputmode="numeric"
+        aria-label="Calendar year"
+        title="Type year or use Up/Down arrow keys"
+      >
+      <button type="button" class="cal-mp-yr-btn" data-cal-yr-next aria-label="Next year">›</button>
+      <button type="button" class="cal-mp-now" data-cal-now>Now</button>
+    </div>
+    <div class="cal-mp-grid" data-cal-mp-grid></div>
+  </form>
+</div>
+<script>
+(function () {
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  document.querySelectorAll('[data-cal-month-picker]').forEach(function (picker) {
+    if (picker.dataset.bound) return;
+    picker.dataset.bound = '1';
+
+    var trigger = picker.querySelector('[data-cal-month-trigger]');
+    var popover = picker.querySelector('[data-cal-month-popover]');
+    var input = picker.querySelector('[data-cal-month-input]');
+    var yrInput = picker.querySelector('[data-cal-yr-input]');
+    var prevBtn = picker.querySelector('[data-cal-yr-prev]');
+    var nextBtn = picker.querySelector('[data-cal-yr-next]');
+    var nowBtn = picker.querySelector('[data-cal-now]');
+    var grid = picker.querySelector('[data-cal-mp-grid]');
+
+    var selYm = picker.dataset.selectedYm || '';
+    var maxYm = picker.dataset.maxYm || selYm;
+    var maxParts = maxYm.split('-');
+    var maxY = parseInt(maxParts[0], 10) || new Date().getFullYear();
+    var maxM = parseInt(maxParts[1], 10) || (new Date().getMonth() + 1);
+    var viewYear = parseInt((selYm.split('-')[0] || maxY), 10) || maxY;
+
+    var MIN_YEAR = 2000;
+
+    function clampYear(y) {
+      if (isNaN(y)) return viewYear;
+      if (y < MIN_YEAR) return MIN_YEAR;
+      if (y > maxY) return maxY;
+      return y;
+    }
+
+    function render(syncInput) {
+      if (syncInput !== false) yrInput.value = String(viewYear);
+      prevBtn.disabled = viewYear <= MIN_YEAR;
+      nextBtn.disabled = viewYear >= maxY;
+      grid.innerHTML = '';
+      MONTHS.forEach(function (label, idx) {
+        var m = idx + 1;
+        var ym = viewYear + '-' + (m < 10 ? '0' + m : String(m));
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cal-mp-cell';
+        if (ym === selYm) btn.classList.add('is-active');
+        if (ym === maxYm) btn.classList.add('is-current');
+        if (viewYear > maxY || (viewYear === maxY && m > maxM)) {
+          btn.disabled = true;
+        }
+        btn.textContent = label;
+        btn.addEventListener('click', function () {
+          input.value = ym;
+          popover.submit();
+        });
+        grid.appendChild(btn);
+      });
+    }
+
+    function setOpen(open) {
+      popover.hidden = !open;
+      trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) render();
+    }
+
+    trigger.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      setOpen(popover.hidden);
+    });
+    prevBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      viewYear = clampYear(viewYear - 1);
+      render(true);
+    });
+    nextBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      viewYear = clampYear(viewYear + 1);
+      render(true);
+    });
+    yrInput.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+    });
+    yrInput.addEventListener('input', function () {
+      var raw = String(yrInput.value || '').trim();
+      if (/^\d{4}$/.test(raw)) {
+        var parsed = parseInt(raw, 10);
+        if (parsed >= MIN_YEAR && parsed <= maxY) {
+          viewYear = parsed;
+          render(false);
+        }
+      }
+    });
+    yrInput.addEventListener('keydown', function (ev) {
+      if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        viewYear = clampYear(viewYear + 1);
+        render(true);
+      } else if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        viewYear = clampYear(viewYear - 1);
+        render(true);
+      } else if (ev.key === 'Enter') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        var parsed = parseInt(yrInput.value, 10);
+        viewYear = clampYear(parsed);
+        render(true);
+      }
+    });
+    yrInput.addEventListener('blur', function () {
+      var parsed = parseInt(yrInput.value, 10);
+      viewYear = clampYear(parsed);
+      render(true);
+    });
+    nowBtn.addEventListener('click', function () {
+      input.value = maxYm;
+      popover.submit();
+    });
+    popover.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+    });
+    document.addEventListener('click', function () {
+      if (!popover.hidden) setOpen(false);
+    });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && !popover.hidden) setOpen(false);
+    });
+  });
+})();
+</script>

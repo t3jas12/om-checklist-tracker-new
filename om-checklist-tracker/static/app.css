@@ -3870,3 +3870,30 @@ html[data-theme="dark"] .cal-drill-links a{border-color:rgba(52,211,153,.28);col
 html[data-theme="dark"] .cal-drill-links a:hover{background:rgba(16,185,129,.16)}
 html[data-theme="dark"] .cal-drill-pending{background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.32);color:#fcd34d}
 @media(max-width:960px){.admin-dash-layout{grid-template-columns:1fr}}
+
+/* Compact Custom Month-Picker Dropdown on Shift Calendar */
+.cal-month-picker{position:relative;display:inline-block;margin-top:3px}
+.cal-month-trigger{display:inline-flex;align-items:center;gap:6px;padding:4px 9px 4px 10px;border-radius:7px;border:1px solid #d5e0da;background:#f8faf9;color:var(--ink);font:800 13px/1.2 Manrope,sans-serif;cursor:pointer;transition:border-color .15s ease,background-color .15s ease}
+.cal-month-trigger:hover,.cal-month-trigger[aria-expanded="true"]{border-color:#64a88e;background:#eef7f3;color:var(--green)}
+.cal-month-trigger svg{opacity:.75;transition:transform .16s ease}
+.cal-month-trigger[aria-expanded="true"] svg{transform:rotate(180deg)}
+.cal-month-popover{position:absolute;top:calc(100% + 5px);left:0;z-index:45;width:218px;padding:9px;border-radius:10px;border:1px solid var(--line);background:#fff;box-shadow:0 14px 30px rgba(15,35,29,.16)}
+.cal-mp-head{display:flex;align-items:center;gap:4px;margin-bottom:7px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.cal-mp-yr,.cal-mp-yr-input{flex:1;min-width:0;text-align:center;font:800 12.5px Manrope,sans-serif;color:var(--ink)}
+.cal-mp-yr-input{width:58px;height:24px;padding:0 4px;border-radius:5px;border:1px solid #d5e0da;background:#f8faf9;outline:none;-moz-appearance:textfield;appearance:textfield}
+.cal-mp-yr-input::-webkit-inner-spin-button,.cal-mp-yr-input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.cal-mp-yr-input:focus{border-color:var(--green);background:#fff}
+.cal-mp-yr-btn,.cal-mp-now{border:1px solid #d5e0da;background:#f8faf9;color:var(--ink);border-radius:5px;height:24px;padding:0 7px;font-size:11px;font-weight:700;cursor:pointer}
+.cal-mp-yr-btn:hover:not(:disabled),.cal-mp-now:hover{background:#e3f3ed;color:var(--green)}
+.cal-mp-yr-btn:disabled{opacity:.38;cursor:not-allowed}
+.cal-mp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.cal-mp-cell{border:1px solid transparent;border-radius:6px;background:transparent;color:var(--ink);font:700 11px Manrope,sans-serif;padding:6px 4px;cursor:pointer;text-align:center}
+.cal-mp-cell:hover:not(:disabled){background:#edf6f2;color:var(--green)}
+.cal-mp-cell.is-current:not(.is-active){border-color:#9dd0be}
+.cal-mp-cell.is-active{background:var(--green);color:#fff}
+.cal-mp-cell:disabled{opacity:.32;cursor:not-allowed}
+html[data-theme="dark"] .cal-month-trigger,html[data-theme="dark"] .cal-mp-yr-btn,html[data-theme="dark"] .cal-mp-now,html[data-theme="dark"] .cal-mp-yr-input{background:#132338;border-color:rgba(255,255,255,.14);color:var(--ink)}
+html[data-theme="dark"] .cal-mp-yr-input:focus{border-color:rgba(52,211,153,.55);background:#0d1a2b}
+html[data-theme="dark"] .cal-month-trigger:hover,html[data-theme="dark"] .cal-month-trigger[aria-expanded="true"],html[data-theme="dark"] .cal-mp-yr-btn:hover:not(:disabled),html[data-theme="dark"] .cal-mp-now:hover{background:rgba(16,185,129,.16);border-color:rgba(52,211,153,.4);color:#6ee7b7}
+html[data-theme="dark"] .cal-month-popover{background:#111f33;border-color:rgba(255,255,255,.14);box-shadow:0 18px 38px rgba(0,0,0,.55)}
+html[data-theme="dark"] .cal-mp-cell:hover:not(:disabled){background:rgba(16,185,129,.16);color:#6ee7b7}

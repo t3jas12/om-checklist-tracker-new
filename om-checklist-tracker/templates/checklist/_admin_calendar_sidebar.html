@@ -16,45 +16,34 @@
       </select>
     </form>
 
-    {% if admin_calendar.mode == 'site' %}
-      <div class="admin-cal-incharges">
-        <span class="eyebrow" style="display:block;margin-bottom:4px;">ASSIGNED INCHARGE{{ admin_calendar.incharges|length|pluralize|upper }}</span>
-        {% if admin_calendar.incharges %}
-          <div class="admin-incharge-pills">
-            {% for inc in admin_calendar.incharges %}
-              <span class="admin-incharge-pill" title="{{ inc.name }}{% if inc.site_description %} — {{ inc.site_description }}{% endif %}">
-                {% if inc.photo_data_uri %}
-                  <img src="{{ inc.photo_data_uri }}" alt="{{ inc.name }}" class="incharge-avatar xs">
-                {% else %}
-                  <span class="incharge-avatar xs fallback">{{ inc.initials }}</span>
-                {% endif %}
-                <span>{{ inc.name }}</span>
-              </span>
-            {% endfor %}
-          </div>
-        {% elif admin_calendar.account_fallback %}
-          <div class="admin-incharge-pills">
-            <span class="admin-incharge-pill"><span>{{ admin_calendar.account_fallback }}</span></span>
-          </div>
-        {% else %}
-          <span class="muted" style="font-size:10.5px;">No user assigned to this site</span>
-        {% endif %}
-      </div>
-    {% endif %}
+    <div class="admin-cal-incharges">
+      <span class="eyebrow" style="display:block;margin-bottom:4px;">SITE INCHARGE{{ admin_calendar.incharges|length|pluralize|upper }}</span>
+      {% if admin_calendar.incharges %}
+        <div class="admin-incharge-pills">
+          {% for inc in admin_calendar.incharges %}
+            <span class="admin-incharge-pill" title="{{ inc.name }}{% if inc.site_description %} — {{ inc.site_description }}{% endif %}">
+              {% if inc.photo_data_uri %}
+                <img src="{{ inc.photo_data_uri }}" alt="{{ inc.name }}" class="incharge-avatar xs">
+              {% else %}
+                <span class="incharge-avatar xs fallback">{{ inc.initials }}</span>
+              {% endif %}
+              <span>{{ inc.name }}</span>
+            </span>
+          {% endfor %}
+        </div>
+      {% elif admin_calendar.account_fallback %}
+        <div class="admin-incharge-pills">
+          <span class="admin-incharge-pill"><span>{{ admin_calendar.account_fallback }}</span></span>
+        </div>
+      {% else %}
+        <span class="muted" style="font-size:10.5px;">No user assigned yet</span>
+      {% endif %}
+    </div>
 
     <div class="shift-cal-head" style="margin-top:8px;">
-      <div>
-        <div class="eyebrow">{% if admin_calendar.mode == 'site' %}{{ admin_calendar.selected_site.name|upper }}{% else %}FLEET HEATMAP{% endif %}</div>
-        <h3 class="shift-cal-title">{{ cal.month_label }}</h3>
-      </div>
-      <div class="shift-cal-nav">
-        <a class="cal-nav-btn" href="?tab={{ active_tab }}&cal_site={{ admin_calendar.selected_site_id }}&cal_month={{ cal.prev_month }}" title="Previous month">‹</a>
-        {% if not cal.is_current_month %}
-          <a class="cal-nav-btn" href="?tab={{ active_tab }}&cal_site={{ admin_calendar.selected_site_id }}&cal_month={{ today|date:'Y-m' }}" title="Current month">Now</a>
-        {% endif %}
-        {% if cal.next_month %}
-          <a class="cal-nav-btn" href="?tab={{ active_tab }}&cal_site={{ admin_calendar.selected_site_id }}&cal_month={{ cal.next_month }}" title="Next month">›</a>
-        {% endif %}
+      <div style="width:100%;">
+        <div class="eyebrow">{% if admin_calendar.mode == 'site' %}{{ admin_calendar.selected_site.name|upper }}{% else %}HEATMAP{% endif %}</div>
+        {% include 'checklist/_cal_month_dropdown.html' with cal_obj=cal is_admin_cal=True %}
       </div>
     </div>
 

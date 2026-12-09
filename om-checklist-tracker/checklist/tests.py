@@ -1986,7 +1986,8 @@ class PreviewBackAndDeleteUserTests(TestCase):
             self.assertIn("2/30 done", html)
             self.assertIn("2d streak", html)
             self.assertIn("★ 1 unlocked", html)
-            self.assertIn("?cal_month=2026-10", html)
+            self.assertIn("data-cal-month-picker", html)
+            self.assertIn('data-selected-ym="2026-11"', html)
             self.assertNotIn("shift-day-detail", html)
 
             # Admin-unlocked missed date redirects straight to open and fill that day's checklist
@@ -2466,7 +2467,7 @@ class NavAndFloatPrecisionTests(TestCase):
         # Theme toggle replaces role chip in account header and syncs om-site-theme
         self.assertIn('data-site-theme-toggle', html)
         self.assertIn('om-site-theme', html)
-        self.assertIn('app.css?v=26', html)
+        self.assertIn('app.css?v=28', html)
         self.assertIn('theme-transition', html)
 
         # Map settings uses DC Capacity (MWp) instead of Generation (MWh)
@@ -2821,7 +2822,11 @@ class AdminShiftCalendarTests(TestCase):
         self.assertEqual(fleet_resp.status_code, 200)
         fleet_html = fleet_resp.content.decode()
         self.assertIn('id="admin-shift-calendar"', fleet_html)
-        self.assertIn("FLEET HEATMAP", fleet_html)
+        self.assertIn("HEATMAP", fleet_html)
+        self.assertNotIn("FLEET HEATMAP", fleet_html)
+        self.assertIn("SITE INCHARGE", fleet_html)
+        self.assertIn("Ramesh Kumar", fleet_html)
+        self.assertIn("data-cal-yr-input", fleet_html)
         self.assertIn("All Sites Combined (2)", fleet_html)
         self.assertIn('id="cal-day-detail"', fleet_html)
 
@@ -2836,6 +2841,7 @@ class AdminShiftCalendarTests(TestCase):
         self.assertIn("Trafo 1", cal_section)
         self.assertIn("Pending: Trafo 1", cal_section)
         self.assertIn("Inv 1", cal_section)
+        self.assertIn("data-cal-month-picker", cal_section)
 
 
 

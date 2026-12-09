@@ -2,18 +2,9 @@
 <aside class="operator-side-col" aria-label="Shift Calendar and Monthly Reward">
   <section class="panel shift-cal-panel">
     <div class="shift-cal-head">
-      <div>
+      <div style="width:100%;">
         <div class="eyebrow">SHIFT CALENDAR</div>
-        <h3 class="shift-cal-title">{{ shift_calendar.month_label }}</h3>
-      </div>
-      <div class="shift-cal-nav">
-        <a class="cal-nav-btn" href="?cal_month={{ shift_calendar.prev_month }}{% if reward_month_str %}&reward_month={{ reward_month_str }}{% endif %}{% if is_backfill_date %}&date={{ selected_date|date:'Y-m-d' }}{% endif %}" title="Previous month">‹</a>
-        {% if not shift_calendar.is_current_month %}
-          <a class="cal-nav-btn" href="?cal_month={{ today|date:'Y-m' }}{% if reward_month_str %}&reward_month={{ reward_month_str }}{% endif %}" title="Current month">Now</a>
-        {% endif %}
-        {% if shift_calendar.next_month %}
-          <a class="cal-nav-btn" href="?cal_month={{ shift_calendar.next_month }}{% if reward_month_str %}&reward_month={{ reward_month_str }}{% endif %}" title="Next month">›</a>
-        {% endif %}
+        {% include 'checklist/_cal_month_dropdown.html' with cal_obj=shift_calendar is_admin_cal=False %}
       </div>
     </div>
 
