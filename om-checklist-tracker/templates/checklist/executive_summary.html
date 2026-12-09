@@ -7,8 +7,8 @@
     <h1>Non-operational assets &amp; checklist review</h1>
     <p>Daily site-by-site review of non-operational equipment, abnormal checks, exceeded readings, operator comments, and monthly workbook export.</p>
   </div>
-  <div class="deadline-chip" style="{% if total_non_op > 0 %}border-color:#fca5a5;background:#fef2f2;color:#991b1b;{% elif total_alerts > 0 %}border-color:#fcd34d;background:#fffbeb;color:#92400e;{% endif %}">
-    <span class="pulse" style="{% if total_non_op > 0 %}background:#dc2626;box-shadow:0 0 0 4px #fee2e2;{% elif total_alerts > 0 %}background:#d97706;box-shadow:0 0 0 4px #fef3c7;{% endif %}"></span>
+  <div class="deadline-chip" style="{% if total_non_op > 0 %}border-color:rgba(220, 38, 38, 0.35);background:rgba(220, 38, 38, 0.12);color:#ef4444;{% elif total_alerts > 0 %}border-color:rgba(245, 158, 11, 0.35);background:rgba(245, 158, 11, 0.12);color:#f59e0b;{% endif %}">
+    <span class="pulse" style="{% if total_non_op > 0 %}background:#dc2626;box-shadow:0 0 0 4px rgba(220, 38, 38, 0.22);{% elif total_alerts > 0 %}background:#d97706;box-shadow:0 0 0 4px rgba(245, 158, 11, 0.22);{% endif %}"></span>
     {% if start_date == end_date %}Today ({{ start_date|date:'d M' }}){% else %}Selected period{% endif %}:
     <strong style="{% if total_non_op > 0 %}color:#b91c1c;{% elif total_alerts > 0 %}color:#92400e;{% endif %}">{{ total_non_op }} Non-Op{% if total_alerts > total_non_op %} · {{ total_alerts }} Alerts{% endif %}</strong>
   </div>
@@ -137,7 +137,7 @@
                       <td>{{ r.standard }}</td>
                       {% for c in r.cells %}
                         <td
-                          style="text-align:center;font-weight:600;{% if c.kind == 'ok' %}background:#e8f5ef;color:#18835e;{% elif c.kind == 'fault' %}background:#fee2e2;color:#b91c1c;{% elif c.kind == 'warn' %}background:#fef3c7;color:#92400e;{% elif c.kind == 'spare' %}background:#fef3c7;color:#92400e;{% endif %}"
+                          style="text-align:center;font-weight:600;{% if c.kind == 'ok' %}background:rgba(16, 185, 129, 0.14);color:#10b981;{% elif c.kind == 'fault' %}background:rgba(220, 38, 38, 0.16);color:#ef4444;{% elif c.kind == 'warn' %}background:rgba(245, 158, 11, 0.16);color:#f59e0b;{% elif c.kind == 'spare' %}background:rgba(245, 158, 11, 0.16);color:#f59e0b;{% endif %}"
                           {% if c.comment %}title="Comment: {{ c.comment }}"{% endif %}
                         >
                           {{ c.val|default:'—' }}{% if c.comment %} <span title="{{ c.comment }}" style="color:#d97706;">★</span>{% endif %}
@@ -146,7 +146,7 @@
                     </tr>
                   {% endfor %}
                   {% for sr in sheet.choice_summary_rows %}
-                    <tr style="{% if sr.kind == 'fault' %}background:#fee2e2;{% elif sr.kind == 'spare' %}background:#fef3c7;{% elif sr.kind == 'ok' %}background:#e8f5ef;{% endif %}">
+                    <tr style="{% if sr.kind == 'fault' %}background:rgba(220, 38, 38, 0.10);{% elif sr.kind == 'spare' %}background:rgba(245, 158, 11, 0.10);{% elif sr.kind == 'ok' %}background:rgba(16, 185, 129, 0.08);{% endif %}">
                       <td colspan="4"><strong>{{ sr.label }}</strong></td>
                       {% for cv in sr.cells %}
                         <td style="text-align:center;font-weight:700;">{{ cv }}</td>
@@ -179,7 +179,7 @@
                 </thead>
                 <tbody>
                   {% for r in sheet.rows %}
-                    <tr style="{% if r.severity == 'fault' %}background:#fff5f5;{% elif r.severity == 'warn' %}background:#fffbeb;{% endif %}">
+                    <tr style="{% if r.severity == 'fault' %}background:rgba(220, 38, 38, 0.08);{% elif r.severity == 'warn' %}background:rgba(245, 158, 11, 0.08);{% endif %}">
                       <td><strong>{{ r.date|date:'d M Y' }}</strong></td>
                       <td>{{ r.site }}</td>
                       <td>{{ r.template }}</td>

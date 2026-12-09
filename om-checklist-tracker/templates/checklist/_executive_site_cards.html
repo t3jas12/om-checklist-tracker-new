@@ -1,13 +1,13 @@
 <div style="display: flex; flex-direction: column; gap: 1.25rem;">
   {% for es in executive_list %}
     <section class="panel" style="padding: 0; overflow: hidden; margin-bottom: 0; border: {% if es.total_non_operational > 0 %}1.5px solid #ef4444{% elif es.has_yellow_alert %}1.5px solid #f59e0b{% else %}1px solid #cbd5d1{% endif %}; border-radius: 10px;">
-      <div style="padding: 1rem 1.25rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; background: {% if es.total_non_operational > 0 %}#fef2f2{% elif es.has_yellow_alert %}#fffbeb{% else %}#f4f9f6{% endif %}; border-bottom: 1px solid {% if es.total_non_operational > 0 %}#fecaca{% elif es.has_yellow_alert %}#fde68a{% else %}#dce7e1{% endif %};">
+      <div style="padding: 1rem 1.25rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; background: {% if es.total_non_operational > 0 %}rgba(220, 38, 38, 0.10){% elif es.has_yellow_alert %}rgba(245, 158, 11, 0.10){% else %}rgba(16, 185, 129, 0.08){% endif %}; border-bottom: 1px solid {% if es.total_non_operational > 0 %}rgba(220, 38, 38, 0.28){% elif es.has_yellow_alert %}rgba(245, 158, 11, 0.28){% else %}rgba(16, 185, 129, 0.25){% endif %};">
         <div>
           <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
             {% if es.has_yellow_alert %}
               <span class="yellow-alert-icon" title="Checklist issue, exceeded reading, or operator comment reported">⚠</span>
             {% endif %}
-            <strong style="font-size: 1.05rem; color: {% if es.total_non_operational > 0 %}#991b1b{% elif es.has_yellow_alert %}#92400e{% else %}#123b32{% endif %};">{{ es.site.name }}</strong>
+            <strong style="font-size: 1.05rem; color: var(--ink);">{{ es.site.name }}</strong>
             {% if es.total_non_operational > 0 %}
               <span class="badge" style="background: #dc2626; color: #ffffff;">● {{ es.total_non_operational }} Non-Operational Asset{{ es.total_non_operational|pluralize }}</span>
             {% else %}
@@ -45,15 +45,15 @@
             </thead>
             <tbody>
               {% for day_row in es.daily_rows %}
-                <tr style="{% if day_row.non_operational_count > 0 %}background: #fff5f5;{% elif day_row.has_yellow_alert %}background: #fffdf2;{% endif %}">
+                <tr style="{% if day_row.non_operational_count > 0 %}background: rgba(220, 38, 38, 0.06);{% elif day_row.has_yellow_alert %}background: rgba(245, 158, 11, 0.06);{% endif %}">
                   <td style="{% if day_row.non_operational_count > 0 %}border-left: 4px solid #dc2626;{% elif day_row.has_yellow_alert %}border-left: 4px solid #f59e0b;{% endif %}">
-                    <strong style="color: {% if day_row.non_operational_count > 0 %}#991b1b{% elif day_row.has_yellow_alert %}#92400e{% else %}var(--ink){% endif %};">{{ day_row.date|date:'d M Y' }}</strong>
+                    <strong style="color: var(--ink);">{{ day_row.date|date:'d M Y' }}</strong>
                     <small>{{ day_row.submissions_count }} checklist{{ day_row.submissions_count|pluralize }}</small>
                   </td>
                   <td>
                     <div style="display:flex;flex-direction:column;gap:0.3rem;align-items:flex-start;">
                       {% if day_row.non_operational_count > 0 %}
-                        <span class="badge" style="background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; font-size: 11px;">
+                        <span class="badge" style="background: rgba(220, 38, 38, 0.16); color: #ef4444; border: 1px solid rgba(220, 38, 38, 0.35); font-size: 11px;">
                           {{ day_row.non_operational_count }} Non-Operational
                         </span>
                       {% endif %}
@@ -70,11 +70,11 @@
                     {% if day_row.review_checklists %}
                       <div style="display: flex; flex-direction: column; gap: 0.65rem;">
                         {% for grp in day_row.review_checklists %}
-                          <div style="padding: 0.6rem 0.75rem; background: {% if grp.fault_count > 0 %}#fee2e2{% else %}#fffbeb{% endif %}; border: 1px solid {% if grp.fault_count > 0 %}#fca5a5{% else %}#fcd34d{% endif %}; border-radius: 8px;">
+                          <div style="padding: 0.6rem 0.75rem; background: {% if grp.fault_count > 0 %}rgba(220, 38, 38, 0.10){% else %}rgba(245, 158, 11, 0.10){% endif %}; border: 1px solid {% if grp.fault_count > 0 %}rgba(220, 38, 38, 0.30){% else %}rgba(245, 158, 11, 0.30){% endif %}; border-radius: 8px;">
                             <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.45rem;">
                               <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
                                 <span class="yellow-alert-icon" title="Checklist flagged for review">⚠</span>
-                                <strong style="color: {% if grp.fault_count > 0 %}#7f1d1d{% else %}#92400e{% endif %}; font-size: 12.5px;">{{ grp.template_name }}</strong>
+                                <strong style="color: var(--ink); font-size: 12.5px;">{{ grp.template_name }}</strong>
                                 {% if grp.fault_count > 0 %}
                                   <span class="badge fault">{{ grp.fault_count }} Non-Op / Abnormal</span>
                                 {% endif %}
@@ -85,7 +85,7 @@
                                   <span class="badge warn">{{ grp.comment_count }} Comment{{ grp.comment_count|pluralize }}</span>
                                 {% endif %}
                               </div>
-                              <a href="{% url 'submission-review' grp.submission.id %}" style="font-size: 11px; font-weight: 700; color: {% if grp.fault_count > 0 %}#991b1b{% else %}#92400e{% endif %};">Review Checklist →</a>
+                              <a href="{% url 'submission-review' grp.submission.id %}" style="font-size: 11px; font-weight: 700; color: {% if grp.fault_count > 0 %}#ef4444{% else %}#f59e0b{% endif %};">Review Checklist →</a>
                             </div>
 
                             <div style="display: flex; flex-direction: column; gap: 0.35rem;">
