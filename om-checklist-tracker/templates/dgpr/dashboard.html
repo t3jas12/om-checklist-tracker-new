@@ -368,6 +368,10 @@
         <label for="{{ daily_form.filled_by.id_for_label }}" style="margin-top:6px;">Filled by (Operator / Incharge Name)</label>
         {{ daily_form.filled_by }}
         <small class="help-text" style="display:block;margin-bottom:8px;">Identify the site in-charge or colleague who entered today's readings.</small>
+        <label for="id_best_inverter_reason" style="margin-top:6px;">Reason for Best Performance</label>
+        <textarea id="id_best_inverter_reason" name="best_inverter_reason" rows="2" placeholder="Why did the best inverter perform best today?">{{ existing_record.best_inverter_reason|default:"" }}</textarea>
+        <label for="id_worst_inverter_reason" style="margin-top:6px;">Reason for Worst Performance</label>
+        <textarea id="id_worst_inverter_reason" name="worst_inverter_reason" rows="2" placeholder="Why did the worst inverter underperform today?">{{ existing_record.worst_inverter_reason|default:"" }}</textarea>
         <button class="button primary full" type="submit">{% if existing_record %}Update{% else %}Save{% endif %} Day</button>
       </form>
     {% endif %}

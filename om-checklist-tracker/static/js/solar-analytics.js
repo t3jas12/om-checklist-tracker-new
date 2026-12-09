@@ -84,6 +84,12 @@
             const tab = btn.getAttribute('data-tab');
             if (!tab || tab === this.activeTab) return;
             this.activeTab = tab;
+            if (tab === 'inverters' && !this.invDefaulted && !this.invMonth) {
+              this.invDefaulted = true;
+              this.selectedRange = 1;
+              this._fetchData();
+              return;
+            }
             this.tabsWrap.querySelectorAll('button[data-tab]').forEach((b) => {
               b.setAttribute('aria-current', b === btn ? 'page' : 'false');
             });
@@ -306,7 +312,7 @@
     }
 
     _rangeToolbarHtml(title, subtitle) {
-      const ranges = [7, 14, 30, 90];
+      const ranges = [1, 7, 14, 30, 90];
       return `
         <header class="ixd-toolbar">
           <div>
@@ -653,7 +659,7 @@
                 const hPct = Math.max(4, Math.round((val / cmpMaxVal) * 100));
                 return `<div class="ixd-b-col ${this.selectedSiteIdx === idx ? 'on' : ''}" data-site-idx="${idx}" title="${site.name}: ${fmtNum(val, 2)} ${metricLabels[this.barMetric].unit}${deltaTitle}" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;">
                             <span style="font:600 11px Manrope,sans-serif;color:var(--text);margin-bottom:4px;white-space:nowrap;">${fmtNum(val, 1)}${deltaHtml}</span>
-                            <div class="ixd-b-bar" style="height:${hPct}%; background: linear-gradient(180deg, ${CAT_COLORS[idx % CAT_COLORS.length]}, color-mix(in srgb, ${CAT_COLORS[idx % CAT_COLORS.length]} 40%, transparent));"></div>
+                            <div class="ixd-b-bar" style="height:${hPct}%; background: linear-gradient(180deg, var(--cat-1), color-mix(in srgb, var(--cat-1) 40%, transparent));"></div>
                           </div>`;
               })
               .join('')
@@ -1299,7 +1305,7 @@
       };
 
       const renderRemarksColumnCard = () => {
-        if (!this.invMonth || !siteGroups.length) return '';
+        if (!siteGroups.length) return '';
         return `
           <article class="ixd-card ixd-glass">
             <div class="ixd-card-head">
@@ -1312,6 +1318,22 @@
               ${siteGroups
             .map((group) => {
               const remarkText = (group.lowest_remark || '').trim();
+              const dailyList = group.daily_remarks || [];
+              const dailyHtml = dailyList.length
+                ? `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--grid);display:grid;gap:6px;max-height:140px;overflow-y:auto;">
+                    <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;">Daily Best / Worst Inverter Remarks</div>
+                    ${dailyList
+                      .map(
+                        (d) => `
+                      <div style="font-size:12px;line-height:1.45;padding:6px 8px;border-radius:8px;background:var(--chip);">
+                        <div style="font-weight:700;color:var(--text);margin-bottom:2px;">${d.date}</div>
+                        ${d.best_reason ? `<div style="margin-top:4px;padding:5px 8px;border-radius:6px;background:color-mix(in srgb, var(--good-ink) 12%, transparent);border-left:3px solid var(--good-ink);color:var(--good-ink);"><b>Best:</b> <span style="color:var(--text);">${d.best_reason}</span></div>` : ''}
+                        ${d.worst_reason ? `<div style="margin-top:4px;padding:5px 8px;border-radius:6px;background:color-mix(in srgb, var(--bad-ink) 12%, transparent);border-left:3px solid var(--bad-ink);color:var(--bad-ink);"><b>Worst:</b> <span style="color:var(--text);">${d.worst_reason}</span></div>` : ''}
+                      </div>`
+                      )
+                      .join('')}
+                  </div>`
+                : `<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--grid);font-size:11.5px;color:var(--muted);">No daily best/worst inverter remarks submitted yet.</div>`;
               return `
                     <div class="ixd-inv-remark-box">
                       <div class="ixd-inv-remark-head">
@@ -1319,8 +1341,9 @@
                         ${group.lowest_inverter_name ? `<span class="ixd-inv-lowest-tag">Lowest: ${group.lowest_inverter_name}</span>` : ''}
                       </div>
                       <div style="font-size:12.5px; line-height:1.55; color:${remarkText ? 'var(--text)' : 'var(--muted)'};">
-                        ${remarkText || 'No remark submitted by site user for this month.'}
+                        ${remarkText || 'No monthly remark submitted by site user.'}
                       </div>
+                      ${dailyHtml}
                     </div>
                   `;
             })
@@ -1353,7 +1376,7 @@
               ${monthOptionsHtml}
             </select>
             <div class="ixd-seg ixd-glass" role="group" aria-label="Date range" data-ixd-range-seg>
-              ${[7, 14, 30, 90]
+              ${[1, 7, 14, 30, 90]
           .map(
             (r) =>
               `<button type="button" data-range="${r}" aria-pressed="${!this.invMonth && this.selectedRange === r}">${r}d</button>`

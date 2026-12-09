@@ -112,6 +112,8 @@ class DgprDailyRecord(models.Model):
     irradiation = models.FloatField(default=0.0, help_text="Daily Irradiation (kWh/m²)")
     net_billed = models.FloatField(default=0.0, help_text="Daily Net Billed (kWh)")
     filled_by = models.CharField(max_length=160, blank=True, default="")
+    best_inverter_reason = models.TextField(blank=True, default="", help_text="Daily reason for best performing inverter")
+    worst_inverter_reason = models.TextField(blank=True, default="", help_text="Daily reason for worst performing inverter")
     is_on_time = models.BooleanField(default=False)
     filed_at = models.DateTimeField(null=True, blank=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)

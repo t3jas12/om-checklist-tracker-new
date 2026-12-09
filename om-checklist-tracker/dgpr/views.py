@@ -460,6 +460,8 @@ def save_daily(request):
                 "irradiation": cleaned["irradiation"],
                 "net_billed": cleaned["net_billed"],
                 "filled_by": filled_by_val,
+                "best_inverter_reason": request.POST.get("best_inverter_reason", "").strip(),
+                "worst_inverter_reason": request.POST.get("worst_inverter_reason", "").strip(),
                 "is_on_time": final_on_time,
                 "filed_at": final_filed_at,
                 "updated_by": request.user,

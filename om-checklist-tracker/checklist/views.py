@@ -3124,7 +3124,7 @@ def analytics_data_json(request):
         except (TypeError, ValueError):
             return default
 
-    range_days = _int_param("range", 30)
+    range_days = _int_param("range", 1)
     site_id = request.GET.get("site")
     try:
         site_id_int = int(site_id) if site_id else None

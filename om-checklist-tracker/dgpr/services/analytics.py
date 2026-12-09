@@ -165,7 +165,7 @@ def build_monthly_comparison(
 
 def build_solar_analytics_payload(
     user,
-    range_days=30,
+    range_days=1,
     site_id=None,
     start_date_str=None,
     end_date_str=None,
@@ -186,7 +186,7 @@ def build_solar_analytics_payload(
     """Aggregate live DGPR & Checklist data into a JSON-ready analytics payload."""
     from datetime import date as _date
 
-    range_days = range_days if range_days in (7, 14, 30, 90) else 30
+    range_days = range_days if range_days in (1, 7, 14, 30, 90) else 1
 
     sites_qs = Site.objects.filter(active=True).order_by("name")
     if not user.is_staff:
@@ -519,6 +519,20 @@ def build_solar_analytics_payload(
             )
         }
 
+    daily_remarks_by_site = defaultdict(list)
+    for dr in (
+        DgprDailyRecord.objects.filter(site_id__in=site_ids, date__range=(inv_start, inv_end))
+        .exclude(best_inverter_reason="", worst_inverter_reason="")
+        .order_by("-date")
+    ):
+        daily_remarks_by_site[dr.site_id].append(
+            {
+                "date": dr.date.isoformat(),
+                "best_reason": dr.best_inverter_reason,
+                "worst_reason": dr.worst_inverter_reason,
+            }
+        )
+
     inverters_by_site = []
     for s in sites:
         s_invs = by_site_inv.get(s.id, [])
@@ -536,6 +550,7 @@ def build_solar_analytics_payload(
                 "total_dc_kwp": round(sum(x["dc_kwp"] for x in s_invs), 1),
                 "lowest_inverter_name": lowest_inv["name"],
                 "lowest_remark": remarks_by_site.get(s.id, ""),
+                "daily_remarks": daily_remarks_by_site.get(s.id, []),
                 "inverters": s_invs,
             }
         )
