@@ -2466,7 +2466,7 @@ class NavAndFloatPrecisionTests(TestCase):
         # Theme toggle replaces role chip in account header and syncs om-site-theme
         self.assertIn('data-site-theme-toggle', html)
         self.assertIn('om-site-theme', html)
-        self.assertIn('app.css?v=24', html)
+        self.assertIn('app.css?v=25', html)
         self.assertIn('theme-transition', html)
 
         # Map settings uses DC Capacity (MWp) instead of Generation (MWh)
@@ -2664,6 +2664,7 @@ class SiteInchargeAndRankingTests(TestCase):
         self.assertNotContains(review_tab, 'id="points-ranking"')
 
         # User Dashboard and User Rewards both show all-sites ranking with Gold Star for leader
+        # User Dashboard and User Rewards both show all-sites ranking with Gold Star for leader
         self.client.force_login(self.op_b)
         for url in ("/", "/rewards/"):
             resp = self.client.get(url)
@@ -2678,6 +2679,35 @@ class SiteInchargeAndRankingTests(TestCase):
             self.assertIn("data:image/png;base64,", rank_html)
             self.assertLess(rank_html.index("Ramesh Kumar"), rank_html.index("Anil Sharma"))
             self.assertLess(rank_html.index("Anil Sharma"), rank_html.index("Suresh Yadav"))
+
+        # User header strips leading TALF prefix and shows uploaded avatar across all user pages
+        talf_user = User.objects.create_user(
+            username="talf_spm",
+            password="secret",
+            first_name="TALF",
+            last_name="Narmadapuram SPM",
+        )
+        site_spm = Site.objects.create(name="Narmadapuram SPM")
+        UserSite.objects.create(user=talf_user, site=site_spm)
+        img_spm = SimpleUploadedFile("spm.png", self.PNG_1X1, content_type="image/png")
+        self.client.force_login(self.admin)
+        self.client.post("/admin-settings/", {
+            "add_incharge": "1",
+            "site": str(site_spm.pk),
+            "name": "Vikram Lead",
+            "photo": img_spm,
+        })
+        self.client.force_login(talf_user)
+        for u_url in ("/", "/rewards/", "/history/"):
+            u_resp = self.client.get(u_url)
+            self.assertEqual(u_resp.status_code, 200)
+            u_html = u_resp.content.decode()
+            acct_section = u_html[u_html.index('class="account"'):u_html.index("</header>")]
+            self.assertNotIn("TALF Narmadapuram SPM", acct_section)
+            self.assertIn("Narmadapuram SPM", acct_section)
+            self.assertIn("header-user-avatar", acct_section)
+            self.assertIn("data:image/png;base64,", acct_section)
+
 
 
 

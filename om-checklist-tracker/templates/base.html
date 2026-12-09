@@ -1,4 +1,4 @@
-{% load static dgpr_tags %}<!doctype html>
+{% load static dgpr_tags checklist_tags %}<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -13,7 +13,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="{% static 'app.css' %}?v=24">
+  <link rel="stylesheet" href="{% static 'app.css' %}?v=25">
   {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -159,7 +159,17 @@
       </nav>
       <div class="account">
         <button type="button" class="theme-switch-btn" data-site-theme-toggle data-role-label="{% if request.user.is_staff %}Fleet Admin{% else %}Site Operator{% endif %}" aria-label="Switch to dark mode" aria-pressed="false" title="Toggle Light / Dark Mode">☾</button>
-        <span>{{ request.user.get_full_name|default:request.user.username }}</span>
+        {% if not request.user.is_staff %}
+          {% operator_header_profile request as hdr_avatar %}
+          {% if hdr_avatar.photo_data_uri %}
+            <img src="{{ hdr_avatar.photo_data_uri }}" alt="{{ hdr_avatar.title }}" title="{{ hdr_avatar.title }}" class="incharge-avatar sm header-user-avatar">
+          {% else %}
+            <span class="incharge-avatar sm fallback header-user-avatar" title="{{ hdr_avatar.title }}">{{ hdr_avatar.initials }}</span>
+          {% endif %}
+          <span>{{ request.user.get_full_name|default:request.user.username|strip_talf_prefix }}</span>
+        {% else %}
+          <span>{{ request.user.get_full_name|default:request.user.username }}</span>
+        {% endif %}
         <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link-button">Sign out</button></form>
       </div>
     {% endif %}

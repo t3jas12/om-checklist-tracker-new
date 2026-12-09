@@ -3792,7 +3792,9 @@ html[data-theme="dark"] main [style*="color: #18835e"] {
 .reward-config-panel select:focus{border-color:#64a88e;box-shadow:0 0 0 3px #e9f5ef}
 .incharge-cell{display:flex;align-items:center;gap:9px;min-width:0}
 .incharge-cell>div{min-width:0}
-.incharge-avatar{border-radius:50%;object-fit:cover;flex:0 0 auto;border:1.5px solid #cfe0d8;background:#e8f5ef;color:#0b6b53;font-weight:800;display:inline-grid;place-items:center;user-select:none}
+.incharge-avatar{border-radius:50%;object-fit:cover;flex:0 0 auto;border:1.5px solid #cfe0d8;background:#e8f5ef;color:#0b6b53;font-weight:800;display:inline-grid;place-items:center;user-select:none;transition:transform .24s cubic-bezier(.22,1,.36,1),box-shadow .24s ease}
+.incharge-avatar:hover{transform:scale(1.24);box-shadow:0 4px 12px rgba(15,35,29,.22);position:relative;z-index:4}
+.account>.header-user-avatar{display:inline-grid!important}
 .incharge-avatar.sm{width:28px;height:28px;font-size:10px}
 .incharge-avatar.md{width:34px;height:34px;font-size:12px}
 .incharge-avatar.lg{width:40px;height:40px;font-size:13px}
