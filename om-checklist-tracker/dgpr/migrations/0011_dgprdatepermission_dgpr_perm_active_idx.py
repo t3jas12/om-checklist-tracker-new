@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('checklist', '0015_alter_submission_checklist_date_and_more'),
+        ('checklist', '0016_alter_submission_checklist_date_and_more'),
         ('dgpr', '0010_dgpruploadlog'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]

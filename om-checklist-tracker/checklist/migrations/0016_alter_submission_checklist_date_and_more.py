@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('checklist', '0014_teammember_parent'),
+        ('checklist', '0015_merge_0013_stakeholderaccount_0014_teammember_parent'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
