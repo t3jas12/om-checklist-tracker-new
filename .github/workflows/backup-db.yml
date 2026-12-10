@@ -1,0 +1,34 @@
+name: Daily Mumbai to Tokyo DB Backup
+
+on:
+  schedule:
+    # Runs daily at 20:00 UTC (01:30 AM IST)
+    - cron: "0 20 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: db-backup-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies
+        run: pip install -r om-checklist-tracker/requirements.txt
+
+      - name: Sync Mumbai primary DB to Tokyo backup DB
+        working-directory: om-checklist-tracker
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          DJANGO_DEBUG: "0"
+        run: python manage.py sync_backup_db

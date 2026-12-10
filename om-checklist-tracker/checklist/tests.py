@@ -3180,6 +3180,16 @@ class PerformanceOptimizationTests(TestCase):
         self.assertEqual(p2.status_code, 200)
         self.assertContains(p2, "Page 2 / 2")
 
+    def test_sync_backup_db_safety_guards(self):
+        from django.core.management import CommandError, call_command
+
+        with self.assertRaises(CommandError):
+            call_command("sync_backup_db", source_url="", target_url="")
+
+        same = "postgresql://user:pass@aws-0-ap-south-1.pooler.supabase.com:5432/postgres"
+        with self.assertRaises(CommandError):
+            call_command("sync_backup_db", source_url=same, target_url=same)
+
 
 
 
