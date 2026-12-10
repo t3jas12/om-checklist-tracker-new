@@ -13,7 +13,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="{% static 'app.css' %}?v=30">
+  <link rel="stylesheet" href="{% static 'app.css' %}?v=33">
   {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -153,6 +153,9 @@
             </li>
           </ul>
           {% endwith %}
+        {% elif request.user|user_is_stakeholder %}
+          <a href="{% url 'dashboard' %}" {% if request.resolver_match.url_name == 'dashboard' %}style="color:var(--green)"{% endif %}>Overview</a>
+          <a href="{% url 'analytics' %}" {% if request.resolver_match.url_name == 'analytics' %}style="color:var(--green)"{% endif %}>Analytics</a>
         {% else %}
           <a href="{% url 'dashboard' %}" {% if request.resolver_match.url_name == 'dashboard' or request.resolver_match.url_name == 'checklist-form' or request.resolver_match.url_name == 'finalize-checklist' %}style="color:var(--green)"{% endif %}>Checklist</a>
           {% if request.user|has_dgpr_access %}<a href="{% url 'dgpr:dashboard' %}" class="dgpr-nav-btn {% if request.resolver_match.app_name == 'dgpr' %}active{% endif %}">DPGR</a>{% endif %}

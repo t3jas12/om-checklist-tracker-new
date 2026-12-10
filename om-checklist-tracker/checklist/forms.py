@@ -8,7 +8,7 @@ from django.contrib.auth.forms import UserCreationForm
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import CATEGORY_CHOICES, ChecklistItem, ChecklistTemplate, GlobalSettings, MapSite, Site, SiteChecklist, SiteEquipment, SiteIncharge
+from .models import CATEGORY_CHOICES, ChecklistItem, ChecklistTemplate, GlobalSettings, MapSite, Site, SiteChecklist, SiteEquipment, SiteIncharge, StakeholderAccount
 
 User = get_user_model()
 
@@ -565,3 +565,97 @@ class SiteInchargeForm(forms.ModelForm):
         if commit:
             obj.save()
         return obj
+
+
+class StakeholderAccountForm(forms.Form):
+    """Create or update a read-only multi-site overview account in Admin Settings."""
+
+    username = forms.CharField(
+        max_length=150,
+        label="UserID",
+        widget=forms.TextInput(attrs={"placeholder": "e.g. portfolio_partner"}),
+    )
+    display_name = forms.CharField(
+        max_length=120,
+        required=False,
+        label="Display name",
+        widget=forms.TextInput(attrs={"placeholder": "e.g. GreenGrid Holdings"}),
+    )
+    password = forms.CharField(
+        required=False,
+        label="Password",
+        widget=forms.PasswordInput(attrs={"placeholder": "Set password (leave blank when editing to keep current)"}),
+    )
+    sites = forms.ModelMultipleChoiceField(
+        queryset=Site.objects.filter(active=True).order_by("name"),
+        required=False,
+        label="Assigned solar sites",
+        widget=forms.CheckboxSelectMultiple,
+    )
+    active = forms.BooleanField(required=False, initial=True, label="Active access")
+
+    def __init__(self, *args, instance=None, **kwargs):
+        self.instance = instance
+        if instance is not None and "initial" not in kwargs:
+            kwargs["initial"] = {
+                "username": instance.user.username,
+                "display_name": instance.display_name or instance.user.first_name,
+                "sites": list(instance.sites.values_list("id", flat=True)),
+                "active": instance.active,
+            }
+        super().__init__(*args, **kwargs)
+        self.fields["sites"].queryset = Site.objects.filter(active=True).order_by("name")
+
+    def clean_username(self):
+        uname = (self.cleaned_data.get("username") or "").strip()
+        if not uname:
+            raise forms.ValidationError("Enter a UserID.")
+        if not re.match(r"^[\w.@+-]+$", uname):
+            raise forms.ValidationError("Use letters, digits, or @/./+/-/_ only.")
+        qs = User.objects.filter(username__iexact=uname)
+        if self.instance and self.instance.pk:
+            qs = qs.exclude(pk=self.instance.user_id)
+        if qs.exists():
+            raise forms.ValidationError(f"UserID '{uname}' is already in use.")
+        return uname
+
+    def clean_password(self):
+        pwd = self.cleaned_data.get("password") or ""
+        if not (self.instance and self.instance.pk) and not pwd:
+            raise forms.ValidationError("Password is required when creating a new account.")
+        if pwd and len(pwd) < 6:
+            raise forms.ValidationError("Password must be at least 6 characters.")
+        return pwd
+
+    def save(self):
+        uname = self.cleaned_data["username"]
+        disp = (self.cleaned_data.get("display_name") or "").strip()
+        pwd = self.cleaned_data.get("password") or ""
+        selected_sites = list(self.cleaned_data.get("sites") or [])
+        is_act = bool(self.cleaned_data.get("active"))
+
+        if self.instance and self.instance.pk:
+            acc = self.instance
+            u = acc.user
+            u.username = uname
+            u.first_name = disp[:150]
+            u.is_active = is_act
+            if pwd:
+                u.set_password(pwd)
+            u.save()
+            acc.display_name = disp
+            acc.active = is_act
+            acc.save()
+            acc.sites.set(selected_sites)
+            return acc
+
+        u = User.objects.create_user(
+            username=uname,
+            password=pwd,
+            first_name=disp[:150],
+            is_staff=False,
+            is_active=is_act,
+        )
+        acc = StakeholderAccount.objects.create(user=u, display_name=disp, active=is_act)
+        acc.sites.set(selected_sites)
+        return acc

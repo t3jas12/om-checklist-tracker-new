@@ -515,3 +515,33 @@ class MapSite(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.generation_mwh:.1f} MWp)"
+
+
+class StakeholderAccount(models.Model):
+    """Read-only multi-site overview account managed in Admin Settings."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="stakeholder_account",
+    )
+    display_name = models.CharField(max_length=120, blank=True, default="")
+    sites = models.ManyToManyField(Site, blank=True, related_name="stakeholder_accounts")
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["user__username"]
+
+    @property
+    def effective_name(self):
+        return (self.display_name or self.user.get_full_name() or self.user.username or "").strip()
+
+    @property
+    def initials(self):
+        parts = [p[0].upper() for p in self.effective_name.split() if p]
+        return "".join(parts[:2]) or "?"
+
+    def __str__(self):
+        return f"{self.effective_name} ({self.user.username})"

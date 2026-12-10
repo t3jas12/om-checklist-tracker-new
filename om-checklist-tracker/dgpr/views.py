@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from checklist.models import GlobalSettings, Site, SiteIncharge
+from checklist.services.portfolio import is_stakeholder, stakeholder_sites_qs
 
 from .forms import (
     DgprDailyRecordForm,
@@ -694,8 +695,26 @@ def import_excel(request):
     return _dgpr_redirect(site.id, imported_month, tab="generation")
 
 
-@_dgpr_required
+@login_required
 def export_xlsx(request):
+    if is_stakeholder(request.user):
+        raw_site = (request.GET.get("site") or "").strip()
+        allowed = stakeholder_sites_qs(request.user)
+        site = allowed.filter(pk=raw_site).first() if raw_site.isdigit() else allowed.first()
+        if not site:
+            raise PermissionDenied
+        raw_month = (request.GET.get("month") or "").strip()
+        today = timezone.localdate()
+        year, month = today.year, today.month
+        if raw_month:
+            try:
+                dt = datetime.strptime(raw_month, "%Y-%m")
+                year, month = dt.year, dt.month
+            except ValueError:
+                pass
+        return dgpr_excel_response(site, year, month)
+    if not can_access_dgpr(request.user):
+        raise PermissionDenied
     _, site, year, month, _, _ = _resolve_site_and_month(request)
     if not site:
         raise PermissionDenied

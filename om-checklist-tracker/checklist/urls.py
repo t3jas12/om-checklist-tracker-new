@@ -17,6 +17,7 @@ urlpatterns = [
     path("executive-summary/", views.executive_summary, name="executive-summary"),
     path("analytics/", views.analytics_dashboard, name="analytics"),
     path("api/analytics/", views.analytics_data_json, name="api-analytics"),
+    path("api/overview-live/", views.portfolio_live_json, name="api-overview-live"),
     path("api/analytics/inverter-remark/", views.save_inverter_remark, name="api-inverter-remark"),
     path("history/export/monthly/<str:file_type>/", views.operator_monthly_export, name="operator-monthly-export"),
     path("admin-settings/", views.admin_settings, name="admin-settings"),

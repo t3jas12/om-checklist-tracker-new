@@ -403,4 +403,115 @@
     </table>
   </div>
 </section>
+
+<!-- Client / Stakeholder Overview Accounts Panel -->
+<section class="panel" id="stakeholder-settings" style="margin-top: 20px;">
+  <div class="panel-head">
+    <div>
+      <h2>Portfolio Access Accounts</h2>
+      <p>Create read-only login accounts and assign specific active solar sites for each stakeholder/partner to monitor performance, generation, and CEA/MNRE environmental impact.</p>
+    </div>
+    <span class="badge success">{{ stakeholder_accounts|length }} Account{{ stakeholder_accounts|length|pluralize }}</span>
+  </div>
+
+  <form method="post" style="display: grid; gap: 14px; margin-bottom: 20px; padding: 14px; border-radius: 10px; background: var(--surface-2, #f8faf9); border: 1px solid var(--line);">
+    {% csrf_token %}
+    {% if editing_stakeholder %}
+      <input type="hidden" name="stakeholder_id" value="{{ editing_stakeholder.id }}">
+    {% endif %}
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; align-items: end;">
+      <div>
+        <label for="{{ stakeholder_form.username.id_for_label }}" style="display:block; font-weight:700; font-size:11px; color:var(--ink-2); margin-bottom:5px;">{{ stakeholder_form.username.label }}</label>
+        {{ stakeholder_form.username }}
+        {% for error in stakeholder_form.username.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+      </div>
+      <div>
+        <label for="{{ stakeholder_form.display_name.id_for_label }}" style="display:block; font-weight:700; font-size:11px; color:var(--ink-2); margin-bottom:5px;">{{ stakeholder_form.display_name.label }}</label>
+        {{ stakeholder_form.display_name }}
+      </div>
+      <div>
+        <label for="{{ stakeholder_form.password.id_for_label }}" style="display:block; font-weight:700; font-size:11px; color:var(--ink-2); margin-bottom:5px;">{{ stakeholder_form.password.label }}</label>
+        {{ stakeholder_form.password }}
+        {% for error in stakeholder_form.password.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; padding-bottom:6px;">
+        {{ stakeholder_form.active }}
+        <label for="{{ stakeholder_form.active.id_for_label }}" style="margin:0; font-weight:700; font-size:12px;">{{ stakeholder_form.active.label }}</label>
+      </div>
+    </div>
+
+    <div>
+      <label style="display:block; font-weight:700; font-size:11px; color:var(--ink-2); margin-bottom:6px;">{{ stakeholder_form.sites.label }}</label>
+      <div style="display:flex; flex-wrap:wrap; gap:10px 18px;">
+        {% for checkbox in stakeholder_form.sites %}
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:600; margin:0; cursor:pointer;">
+            {{ checkbox.tag }}
+            <span>{{ checkbox.choice_label }}</span>
+          </label>
+        {% empty %}
+          <span class="muted small">No active sites available.</span>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div style="display:flex; gap:10px; align-items:center;">
+      {% if editing_stakeholder %}
+        <button class="button primary" type="submit" name="save_stakeholder">Save Account Changes</button>
+        <a class="button secondary" href="{% url 'admin-settings' %}#stakeholder-settings">Cancel</a>
+      {% else %}
+        <button class="button primary" type="submit" name="add_stakeholder">+ Create Portfolio Account</button>
+      {% endif %}
+    </div>
+  </form>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>UserID</th>
+          <th>Display Name</th>
+          <th>Assigned Solar Sites</th>
+          <th>Status</th>
+          <th style="text-align:right;">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for acc in stakeholder_accounts %}
+        <tr>
+          <td><strong>{{ acc.user.username }}</strong></td>
+          <td>{{ acc.effective_name }}</td>
+          <td>
+            <div style="display:flex; flex-wrap:wrap; gap:5px;">
+              {% for s in acc.sites.all %}
+                <span class="badge neutral">{{ s.name }}</span>
+              {% empty %}
+                <span class="muted small">No sites assigned</span>
+              {% endfor %}
+            </div>
+          </td>
+          <td>
+            {% if acc.active %}
+              <span class="badge success">Active</span>
+            {% else %}
+              <span class="badge neutral">Inactive</span>
+            {% endif %}
+          </td>
+          <td style="text-align:right; white-space:nowrap;">
+            <a href="{% url 'admin-settings' %}?edit_stakeholder={{ acc.id }}#stakeholder-settings" class="table-action" style="margin-right:12px;">Edit</a>
+            <form method="post" style="display:inline; margin:0;">
+              {% csrf_token %}
+              <input type="hidden" name="stakeholder_id" value="{{ acc.id }}">
+              <button type="submit" name="delete_stakeholder" class="link-button danger-link" style="font-size:11px;">Remove</button>
+            </form>
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="5" class="empty">No portfolio access accounts created yet.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endblock %}

@@ -27,6 +27,7 @@ from .forms import (
     SiteChecklistAssignForm,
     SiteForm,
     SiteInchargeForm,
+    StakeholderAccountForm,
     UserEditForm,
     UserProvisionForm,
 )
@@ -44,6 +45,7 @@ from .models import (
     SiteChecklist,
     SiteEquipment,
     SiteIncharge,
+    StakeholderAccount,
     Submission,
     UserSite,
     active_checklist_permissions_for_site,
@@ -58,6 +60,12 @@ from .services.exports import (
     pdf_response,
     range_excel_response,
     range_pdf_response,
+)
+from .services.portfolio import (
+    build_portfolio_overview_payload,
+    get_stakeholder_account,
+    is_stakeholder,
+    stakeholder_sites_qs,
 )
 from .services.rewards import (
     build_incharge_lookup,
@@ -76,6 +84,15 @@ User = get_user_model()
 
 def is_admin(user):
     return user.is_authenticated and user.is_staff
+
+
+def can_view_analytics(user):
+    return is_admin(user) or is_stakeholder(user)
+
+
+def _require_operator_role(user):
+    if is_stakeholder(user):
+        raise PermissionDenied
 
 
 class CustomLoginView(auth_views.LoginView):
@@ -1138,6 +1155,18 @@ def dashboard(request):
             "total_non_operational": total_non_operational,
         })
 
+    elif is_stakeholder(request.user):
+        params = _parse_portfolio_filter_params(request)
+        acc = get_stakeholder_account(request.user)
+        overview = build_portfolio_overview_payload(request.user, **params)
+        return render(request, "checklist/stakeholder_dashboard.html", {
+            "account": acc,
+            "overview": overview,
+            "today": today,
+            "selected_site_id": str(overview["selected_site"].id) if overview["selected_site"] else "",
+            "live_query_qs": request.GET.urlencode(),
+        })
+
     # Operator dashboard
     site = assigned_site(request.user)
     if site is None:
@@ -1298,6 +1327,7 @@ def dashboard(request):
 
 @login_required
 def operator_rewards(request):
+    _require_operator_role(request.user)
     if is_admin(request.user):
         return redirect(f"{reverse('manage-users')}#manage-rewards")
     site = assigned_site(request.user)
@@ -1487,6 +1517,7 @@ def _selected_eligible_template(request, site, target_date, *, allow_refill=Fals
 
 @login_required
 def checklist_form(request):
+    _require_operator_role(request.user)
     if is_admin(request.user):
         raise PermissionDenied
     site = assigned_site(request.user)
@@ -1599,6 +1630,7 @@ def checklist_form(request):
 
 @login_required
 def finalize_checklist(request):
+    _require_operator_role(request.user)
     if is_admin(request.user):
         raise PermissionDenied
     site = assigned_site(request.user)
@@ -1776,6 +1808,7 @@ def finalize_checklist(request):
 
 @login_required
 def submission_review(request, submission_id):
+    _require_operator_role(request.user)
     submission = get_object_or_404(Submission.objects.select_related("site", "template", "submitted_by").prefetch_related("answers__item"), pk=submission_id)
     if not (request.user.is_staff or (submission.submitted_by_id == request.user.id and not request.user.is_staff)):
         raise PermissionDenied
@@ -1791,6 +1824,7 @@ def submission_review(request, submission_id):
 
 @login_required
 def operator_excel_review(request, submission_id):
+    _require_operator_role(request.user)
     submission = get_object_or_404(Submission.objects.select_related("site", "template", "submitted_by"), pk=submission_id)
     if not (request.user.is_staff or submission.submitted_by_id == request.user.id):
         raise PermissionDenied
@@ -1864,6 +1898,7 @@ def _run_monthly_export(request, file_type, *, site=None, fallback_redirect="his
 
 @login_required
 def history(request):
+    _require_operator_role(request.user)
     today = timezone.localdate()
     selected_month = request.GET.get("month", "").strip()
     selected_template = request.GET.get("template", "").strip()
@@ -2063,6 +2098,7 @@ def export_monthly(request, file_type):
 
 @login_required
 def operator_monthly_export(request, file_type):
+    _require_operator_role(request.user)
     if is_admin(request.user):
         return export_monthly(request, file_type)
     site = assigned_site(request.user)
@@ -2091,6 +2127,11 @@ def admin_settings(request):
     if edit_incharge_id:
         editing_incharge = SiteIncharge.objects.filter(pk=edit_incharge_id).first()
     incharge_form = SiteInchargeForm(instance=editing_incharge)
+    editing_stakeholder = None
+    edit_stakeholder_id = request.GET.get("edit_stakeholder")
+    if edit_stakeholder_id:
+        editing_stakeholder = StakeholderAccount.objects.select_related("user").filter(pk=edit_stakeholder_id).first()
+    stakeholder_form = StakeholderAccountForm(instance=editing_stakeholder)
     target_admin = request.user
     credential_form = AdminCredentialChangeForm(user=target_admin)
 
@@ -2154,6 +2195,35 @@ def admin_settings(request):
             site_obj.delete()
             messages.success(request, f"Removed '{site_name}' from the 3D India Map.")
             return redirect("admin-settings")
+        elif "add_stakeholder" in request.POST or "save_stakeholder" in request.POST:
+            stakeholder_id = request.POST.get("stakeholder_id")
+            st_instance = (
+                get_object_or_404(StakeholderAccount.objects.select_related("user"), pk=stakeholder_id)
+                if stakeholder_id
+                else None
+            )
+            stakeholder_form = StakeholderAccountForm(request.POST, instance=st_instance)
+            if stakeholder_form.is_valid():
+                with transaction.atomic():
+                    acc_obj = stakeholder_form.save()
+                action_word = "Updated" if st_instance else "Created"
+                messages.success(request, f"{action_word} portfolio account '{acc_obj.user.username}'.")
+                return redirect(f"{reverse('admin-settings')}#stakeholder-settings")
+            editing_stakeholder = st_instance
+            for field_errors in stakeholder_form.errors.values():
+                for err in field_errors:
+                    messages.error(request, err)
+        elif "delete_stakeholder" in request.POST:
+            stakeholder_id = request.POST.get("stakeholder_id")
+            acc_obj = get_object_or_404(StakeholderAccount.objects.select_related("user"), pk=stakeholder_id)
+            acc_uname = acc_obj.user.username
+            linked_user = acc_obj.user
+            with transaction.atomic():
+                acc_obj.delete()
+                if not linked_user.is_staff and not hasattr(linked_user, "site_assignment"):
+                    linked_user.delete()
+            messages.success(request, f"Removed portfolio account '{acc_uname}'.")
+            return redirect(f"{reverse('admin-settings')}#stakeholder-settings")
         elif "change_credentials" in request.POST:
             credential_form = AdminCredentialChangeForm(request.POST, user=target_admin)
             if credential_form.is_valid():
@@ -2169,6 +2239,9 @@ def admin_settings(request):
 
     daily_max_with_dgpr = settings_obj.points_per_checklist + settings_obj.points_per_dgpr
     map_sites = MapSite.objects.order_by("name")
+    stakeholder_accounts = list(
+        StakeholderAccount.objects.select_related("user").prefetch_related("sites").order_by("user__username")
+    )
     site_incharges = list(
         SiteIncharge.objects.filter(active=True).select_related("site").order_by("site__name", "name")
     )
@@ -2187,6 +2260,9 @@ def admin_settings(request):
         "map_form": map_form,
         "editing_map_site": editing_map_site,
         "map_sites": map_sites,
+        "stakeholder_form": stakeholder_form,
+        "editing_stakeholder": editing_stakeholder,
+        "stakeholder_accounts": stakeholder_accounts,
         "credential_form": credential_form,
         "target_admin": target_admin,
         "settings_obj": settings_obj,
@@ -2389,7 +2465,7 @@ def manage_users(request):
     else:
         form = UserProvisionForm()
     users = (
-        User.objects.filter(is_staff=False)
+        User.objects.filter(is_staff=False, stakeholder_account__isnull=True)
         .select_related("site_assignment__site")
         .annotate(submission_count=Count("checklist_submissions"))
         .order_by("username")
@@ -3623,7 +3699,7 @@ def preview_checklist_template(request, template_id):
 
 
 @login_required
-@user_passes_test(is_admin)
+@user_passes_test(can_view_analytics)
 def analytics_dashboard(request):
     from dgpr.services.analytics import build_solar_analytics_payload
 
@@ -3640,10 +3716,13 @@ def analytics_dashboard(request):
     initial_payload = build_solar_analytics_payload(
         request.user, range_days=range_days, site_id=site_id_int
     )
-    sites_qs = Site.objects.filter(active=True).order_by("name")
-    if not request.user.is_staff:
-        op_site = assigned_site(request.user)
-        sites_qs = sites_qs.filter(pk=op_site.pk) if op_site else sites_qs.none()
+    if is_stakeholder(request.user):
+        sites_qs = stakeholder_sites_qs(request.user)
+    else:
+        sites_qs = Site.objects.filter(active=True).order_by("name")
+        if not request.user.is_staff:
+            op_site = assigned_site(request.user)
+            sites_qs = sites_qs.filter(pk=op_site.pk) if op_site else sites_qs.none()
 
     return render(request, "checklist/analytics.html", {
         "initial_payload": initial_payload,
@@ -3654,7 +3733,7 @@ def analytics_dashboard(request):
 
 
 @login_required
-@user_passes_test(is_admin)
+@user_passes_test(can_view_analytics)
 def analytics_data_json(request):
     from dgpr.services.analytics import build_solar_analytics_payload
 
@@ -3848,3 +3927,78 @@ def save_inverter_remark(request):
         },
     )
     return JsonResponse({"ok": True, "remark": obj.remark})
+
+
+def _parse_portfolio_filter_params(request):
+    raw_site = (request.GET.get("site") or "").strip()
+    try:
+        site_id_int = int(raw_site) if raw_site else None
+    except ValueError:
+        site_id_int = None
+    site_ids_filter = []
+    for val in request.GET.getlist("sites"):
+        val_s = (val or "").strip()
+        if val_s.isdigit():
+            site_ids_filter.append(int(val_s))
+    return {
+        "site_id": site_id_int,
+        "site_ids_filter": site_ids_filter or None,
+        "compare_all": (request.GET.get("compare") or "").strip().lower() == "all",
+        "period": (request.GET.get("period") or "month").strip().lower(),
+        "custom_month": (request.GET.get("custom_month") or "").strip() or None,
+        "start_date_str": (request.GET.get("start_date") or "").strip() or None,
+        "end_date_str": (request.GET.get("end_date") or "").strip() or None,
+    }
+
+
+@login_required
+def portfolio_live_json(request):
+    """Live JSON endpoint powering real-time CO2, Trees Planted, and KPI updates."""
+    if not (is_stakeholder(request.user) or is_admin(request.user)):
+        raise PermissionDenied
+    params = _parse_portfolio_filter_params(request)
+
+    if is_admin(request.user):
+        from .services.portfolio import CEA_CO2_KG_PER_KWH, compute_cea_environmental_impact
+        from dgpr.models import DgprInverterGeneration
+
+        sites_qs = Site.objects.filter(active=True)
+        if params["site_ids_filter"]:
+            sites_qs = sites_qs.filter(pk__in=params["site_ids_filter"])
+        elif params["site_id"]:
+            sites_qs = sites_qs.filter(pk=params["site_id"])
+        sids = list(sites_qs.values_list("id", flat=True))
+        life_kwh = float(
+            DgprInverterGeneration.objects.filter(daily_record__site_id__in=sids).aggregate(
+                t=models.Sum("generation_kwh")
+            )["t"]
+            or 0.0
+        )
+        life = compute_cea_environmental_impact(life_kwh)
+        return JsonResponse({
+            "ok": True,
+            "lifetime_impact": life,
+            "period_impact": life,
+            "period_gen_kwh": round(life_kwh, 1),
+            "period_net_kwh": 0.0,
+            "pr_pct": 0.0,
+            "cuf_pct": 0.0,
+            "availability_pct": 100.0,
+            "revenue_display": "",
+            "cea_co2_factor": CEA_CO2_KG_PER_KWH,
+        })
+
+    ov = build_portfolio_overview_payload(request.user, **params)
+    return JsonResponse({
+        "ok": True,
+        "lifetime_impact": ov["lifetime_impact"],
+        "period_impact": ov["period_impact"],
+        "period_gen_kwh": ov["period_gen_kwh"],
+        "period_net_kwh": ov["period_net_kwh"],
+        "pr_pct": ov["pr_pct"],
+        "cuf_pct": ov["cuf_pct"],
+        "availability_pct": ov["availability_pct"],
+        "revenue_display": ov["revenue_display"] if ov["has_tariff"] else "",
+        "tree_rings": ov["tree_rings"],
+        "tree_rings_total": ov["tree_rings_total"],
+    })

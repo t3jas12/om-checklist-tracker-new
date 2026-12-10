@@ -1678,7 +1678,7 @@ class PreviewBackAndDeleteUserTests(TestCase):
         admin_dash_ok = self.client.get("/")
         self.assertEqual(admin_dash_ok.status_code, 200)
         self.assertContains(admin_dash_ok, 'data-site-theme-toggle')
-        self.assertContains(admin_dash_ok, 'data-role-label="Fleet Admin"')
+        self.assertContains(admin_dash_ok, 'data-theme-palette-btn')
         self.assertNotContains(admin_dash_ok, 'class="role-chip role-admin"')
         self.assertContains(admin_dash_ok, "All Clear")
         self.assertNotContains(admin_dash_ok, "0 Non-Op /")
@@ -1702,7 +1702,7 @@ class PreviewBackAndDeleteUserTests(TestCase):
         op_dash = self.client.get("/")
         self.assertEqual(op_dash.status_code, 200)
         self.assertContains(op_dash, 'data-site-theme-toggle')
-        self.assertContains(op_dash, 'data-role-label="Site Operator"')
+        self.assertContains(op_dash, 'data-theme-palette-btn')
         self.assertNotContains(op_dash, 'class="role-chip role-operator"')
         self.assertContains(op_dash, "My solar plant today")
         self.assertNotContains(op_dash, "Solar sites portfolio")
@@ -2468,7 +2468,7 @@ class NavAndFloatPrecisionTests(TestCase):
         # Theme toggle replaces role chip in account header and syncs om-site-theme
         self.assertIn('data-site-theme-toggle', html)
         self.assertIn('om-site-theme', html)
-        self.assertIn('app.css?v=30', html)
+        self.assertIn('app.css?v=33', html)
         self.assertIn('theme-transition', html)
 
         # Map settings uses DC Capacity (MWp) instead of Generation (MWh)
@@ -2973,6 +2973,135 @@ class AdminShiftCalendarTests(TestCase):
         self.assertIn('id="dpgr-upload-history"', up_html)
         self.assertIn("dec_dpgr.xlsx", up_html)
         self.assertIn("2026-12", up_html)
+
+    def test_stakeholder_role_settings_site_scoping_cea_impact_and_access_isolation(self):
+        from dgpr.models import DgprDailyRecord, DgprInverter, DgprInverterGeneration, DgprSiteSetting
+        from .models import StakeholderAccount
+
+        # Create investor/stakeholder account via Admin Settings assigned strictly to self.site_a (not self.site_b)
+        self.client.force_login(self.admin)
+        settings_resp = self.client.post(
+            reverse("admin-settings"),
+            {
+                "add_stakeholder": "1",
+                "username": "partner_alpha",
+                "display_name": "Alpha Solar Holdings",
+                "password": "partner-pass-123",
+                "sites": [str(self.site_a.pk)],
+                "active": "on",
+            },
+            follow=True,
+        )
+        self.assertEqual(settings_resp.status_code, 200)
+        acc = StakeholderAccount.objects.get(user__username="partner_alpha")
+        self.assertEqual(list(acc.sites.values_list("id", flat=True)), [self.site_a.pk])
+        self.assertEqual(acc.effective_name, "Alpha Solar Holdings")
+
+        # Seed DGPR data on Site A (1000 kWh gen, 950 kWh net billed, tariff 4.0 -> INR 3800) and Site B (5000 kWh - unassigned!)
+        today = timezone.localdate()
+        inv_a = DgprInverter.objects.create(
+            site=self.site_a, name="INV-A1", inverter_capacity_kw=500, total_modules=1000, module_wp_kw=0.55, is_active=True
+        )
+        rec_a = DgprDailyRecord.objects.create(site=self.site_a, date=today, irradiation=5.0, net_billed=950.0, is_on_time=True)
+        DgprInverterGeneration.objects.create(daily_record=rec_a, inverter=inv_a, generation_kwh=1000.0, modules_cleaned=200)
+        DgprSiteSetting.objects.create(site=self.site_a, tariff_inr=4.0)
+
+        inv_b = DgprInverter.objects.create(
+            site=self.site_b, name="INV-B1", inverter_capacity_kw=500, total_modules=1000, module_wp_kw=0.55, is_active=True
+        )
+        rec_b = DgprDailyRecord.objects.create(site=self.site_b, date=today, irradiation=5.0, net_billed=4900.0, is_on_time=True)
+        DgprInverterGeneration.objects.create(daily_record=rec_b, inverter=inv_b, generation_kwh=5000.0, modules_cleaned=500)
+
+        # Stakeholder logs in -> sees Site A + updated CEA/EPA impact (1000 kWh * 0.708 = 708.0 kg CO2, 708/21 = 34 Trees, 1000*0.5 = 500.0 kg Coal)
+        self.client.force_login(acc.user)
+        dash_resp = self.client.get("/")
+        self.assertEqual(dash_resp.status_code, 200)
+        html = dash_resp.content.decode()
+        self.assertIn("Cal Dhansa", html)
+        self.assertNotIn("Cal Auchandi", html)
+        self.assertIn("Co2 Reduction Updated CEA Baseline (Tonnes)", html)
+        self.assertIn("708.0 kg", html)
+        self.assertIn("34 Trees", html)
+        self.assertIn("500.0 kg", html)
+        self.assertIn("5.00 kWh/m", html)
+        self.assertIn("₹3,800", html)
+        # Zero investor jargon or internal staff/leaderboard noise on the page
+        self.assertNotIn("investor", html.lower())
+        self.assertNotIn("points-ranking", html.lower())
+
+        # Live JSON endpoint returns exact updated CEA/EPA counts
+        live_resp = self.client.get(reverse("api-overview-live"))
+        self.assertEqual(live_resp.status_code, 200)
+        live_data = live_resp.json()
+        self.assertEqual(live_data["period_impact"]["trees_count"], 34)
+        self.assertEqual(live_data["period_impact"]["co2_kg"], 708.0)
+
+        # Analytics & DPGR read-only Excel export allowed for assigned site, blocked for unassigned/write routes
+        an_resp = self.client.get(reverse("analytics"))
+        self.assertEqual(an_resp.status_code, 200)
+        self.assertContains(an_resp, "Cal Dhansa")
+        self.assertNotContains(an_resp, "Cal Auchandi")
+
+        exp_ok = self.client.get(f"{reverse('dgpr:export-xlsx')}?site={self.site_a.pk}&month={today:%Y-%m}")
+        self.assertEqual(exp_ok.status_code, 200)
+        exp_blocked = self.client.get(f"{reverse('dgpr:export-xlsx')}?site={self.site_b.pk}&month={today:%Y-%m}")
+        self.assertEqual(exp_blocked.status_code, 403)
+
+        for url_name in ("checklist-form", "history", "rewards", "admin-settings", "dgpr:dashboard"):
+            self.assertIn(self.client.get(reverse(url_name)).status_code, (302, 403))
+
+        # 2. Multi-site assignment -> Radial Last-Month Tree Ring widget replaces standalone Trees box + custom period filters
+        self.client.force_login(self.admin)
+        self.client.post(
+            reverse("admin-settings"),
+            {
+                "save_stakeholder": "1",
+                "stakeholder_id": str(acc.pk),
+                "username": "partner_alpha",
+                "display_name": "Alpha Solar Holdings",
+                "sites": [str(self.site_a.pk), str(self.site_b.pk)],
+                "active": "on",
+            },
+            follow=True,
+        )
+        last_m_end = today.replace(day=1) - timedelta(days=1)
+        last_m_rec_a = DgprDailyRecord.objects.create(site=self.site_a, date=last_m_end, irradiation=4.8, net_billed=900.0)
+        DgprInverterGeneration.objects.create(daily_record=last_m_rec_a, inverter=inv_a, generation_kwh=1000.0, modules_cleaned=100)
+        last_m_rec_b = DgprDailyRecord.objects.create(site=self.site_b, date=last_m_end, irradiation=5.1, net_billed=1900.0)
+        DgprInverterGeneration.objects.create(daily_record=last_m_rec_b, inverter=inv_b, generation_kwh=2000.0, modules_cleaned=200)
+
+        self.client.force_login(acc.user)
+        # Default landing displays ONLY the best performing site (Cal Auchandi = 5000 kWh vs Cal Dhansa = 1000 kWh), NO comparing rings
+        default_resp = self.client.get("/")
+        self.assertEqual(default_resp.status_code, 200)
+        default_html = default_resp.content.decode()
+        self.assertNotIn('class="panel impact-ring-card"', default_html)
+        self.assertIn("TOP PERFORMING SOLAR PLANT", default_html)
+        self.assertIn("Cal Auchandi", default_html)
+
+        # Explicit multi-site comparison shows the radial comparing rings card with percentile scaling over selected period
+        multi_resp = self.client.get(f"/?sites={self.site_a.pk}&sites={self.site_b.pk}")
+        self.assertEqual(multi_resp.status_code, 200)
+        multi_html = multi_resp.content.decode()
+        self.assertIn('class="panel impact-ring-card"', multi_html)
+        self.assertIn("Co2 Reduction Updated CEA Baseline (Tonnes)", multi_html)
+        self.assertIn("Standard Coal Savings (Tonnes)", multi_html)
+        # Current month trees: Site A = round(708/21)=34, Site B = round(3540/21)=169 -> total 203
+        self.assertIn('data-default-total="203"', multi_html)
+        # Site B (max) fills 100% of ring, Site A fills 20%
+        self.assertIn("100%", multi_html)
+        self.assertIn("20%", multi_html)
+
+        # Custom month & single-site toggle shows 3-box view without comparing rings
+        cm_resp = self.client.get(f"/?sites={self.site_a.pk}&period=custom_month&custom_month={last_m_end:%Y-%m}")
+        self.assertEqual(cm_resp.status_code, 200)
+        cm_html = cm_resp.content.decode()
+        self.assertNotIn('class="panel impact-ring-card"', cm_html)
+        self.assertIn(last_m_end.strftime("%B %Y"), cm_html)
+
+        cd_resp = self.client.get(f"/?compare=all&period=custom_days&start_date={last_m_end.isoformat()}&end_date={today.isoformat()}")
+        self.assertEqual(cd_resp.status_code, 200)
+        self.assertIn('class="panel impact-ring-card"', cd_resp.content.decode())
 
 
 

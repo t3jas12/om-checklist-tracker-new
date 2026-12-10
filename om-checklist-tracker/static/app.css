@@ -3938,3 +3938,58 @@ html[data-theme="dark"] .cal-filler-row-badge{background:rgba(255,255,255,.08);c
 html[data-theme="dark"] .upload-popup-card{background:#111f33;border-color:rgba(255,255,255,.14);box-shadow:0 24px 56px rgba(0,0,0,.62)}
 html[data-theme="dark"] .upload-popup-card.is-success .upload-popup-icon{background:rgba(16,185,129,.18);color:#34d399;border-color:rgba(52,211,153,.4)}
 html[data-theme="dark"] .upload-popup-card.is-error .upload-popup-icon{background:rgba(248,113,113,.16);color:#f87171;border-color:rgba(248,113,113,.38)}
+
+/* Portfolio Overview Live Environmental Counter & Monthly Trend Bars */
+.stakeholder-filter-bar{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.stakeholder-live-dot{display:inline-block;width:8px;height:8px;border-radius:999px;background:#10b981;margin-right:5px;box-shadow:0 0 0 3px rgba(16,185,129,.22);animation:stakeholderPulse 2s ease-in-out infinite}
+@keyframes stakeholderPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(1.18)}}
+.stakeholder-bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;align-items:end;height:132px;margin-top:14px;padding-top:14px}
+.stakeholder-bar-col{display:flex;flex-direction:column;align-items:center;height:100%;justify-content:flex-end;gap:4px}
+.stakeholder-bar-val{font-size:9.5px;font-weight:700;color:var(--muted);line-height:1;min-height:10px}
+.stakeholder-bar-track{width:100%;flex:1;display:flex;align-items:flex-end;justify-content:center;border-radius:5px;background:rgba(13,122,95,.07);overflow:hidden;min-height:48px}
+.stakeholder-bar-fill{width:100%;border-radius:5px 5px 0 0;background:linear-gradient(180deg,#10b981 0%,#0d7a5f 100%);transition:height .4s ease}
+.stakeholder-bar-col.is-current .stakeholder-bar-fill{background:linear-gradient(180deg,#34d399 0%,#10b981 100%)}
+.stakeholder-bar-col.is-current .stakeholder-bar-lbl{color:var(--green);font-weight:800}
+.stakeholder-bar-lbl{font-size:10px;font-weight:700;color:var(--muted)}
+html[data-theme="dark"] .stakeholder-bar-track{background:rgba(255,255,255,.06)}
+
+/* Custom Period & Multi-Site Radial Tree Ring Card (matches website Light/Dark UI) */
+.pf-custom-days-wrap{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
+.pf-site-option:hover{background:#eef7f3}
+html[data-theme="dark"] .pf-site-option:hover{background:rgba(255,255,255,.06)}
+.impact-ring-card{display:grid;grid-template-columns:1.15fr 1fr;gap:20px;align-items:center;padding:20px 24px;margin-bottom:16px}
+.impact-ring-left{display:grid;gap:14px}
+.impact-ring-date{font:800 17px/1.2 Manrope,sans-serif;color:var(--ink)}
+.impact-stat-row{display:flex;align-items:flex-start;gap:12px}
+.impact-stat-icon{width:34px;height:34px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font:800 11px/1 Manrope,sans-serif;flex-shrink:0}
+.impact-stat-icon.co2{background:rgba(99,102,241,.14);color:#6366f1;border:1px solid rgba(99,102,241,.28)}
+.impact-stat-icon.coal{background:rgba(244,63,94,.14);color:#e11d48;border:1px solid rgba(244,63,94,.28)}
+.impact-stat-value{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.impact-stat-value strong{font:800 22px/1.15 Manrope,sans-serif;color:var(--ink)}
+.impact-stat-label{font-size:12px;font-weight:600;color:var(--ink-2);margin-top:2px}
+.impact-delta{font-size:12px;font-weight:800}
+.impact-delta.up{color:#10b981}
+.impact-delta.down{color:#ef4444}
+.impact-ring-legend{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.impact-legend-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2,#f8faf9);color:var(--ink);font:600 11px Manrope,sans-serif;cursor:pointer;transition:transform .14s ease,border-color .14s ease,background-color .14s ease}
+.impact-legend-chip:hover,.impact-legend-chip.is-active{border-color:var(--green);transform:translateY(-1px);background:#eef7f3}
+.impact-legend-dot{width:8px;height:8px;border-radius:999px;flex-shrink:0}
+.impact-ring-viz{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.impact-ring-caption{font-size:11px;font-weight:700;color:var(--muted);text-align:center}
+.impact-svg-wrap{position:relative;width:220px;height:220px;display:flex;align-items:center;justify-content:center}
+.impact-rings-svg{width:220px;height:220px;overflow:visible}
+.impact-ring-track{color:rgba(15,35,29,.08)}
+.impact-ring-group{cursor:pointer;transition:opacity .2s ease}
+.impact-ring-arc{transition:stroke-width .18s ease,filter .18s ease}
+.impact-ring-group.is-dimmed{opacity:.26}
+.impact-ring-group.is-active .impact-ring-arc{stroke-width:12;filter:drop-shadow(0 0 6px currentColor)}
+.impact-ring-center{position:absolute;width:96px;height:96px;border-radius:999px;background:radial-gradient(circle at center,#ffffff 55%,#dcfce7 88%,#bbf7d0 100%);border:1.5px solid rgba(34,197,94,.42);box-shadow:inset 0 0 14px rgba(22,163,74,.24),0 8px 24px rgba(15,35,29,.14);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8px;pointer-events:none}
+.impact-ring-center strong{font:800 22px/1.1 Manrope,sans-serif;color:#0f231d}
+.impact-ring-center span{font:800 9.5px/1.15 Manrope,sans-serif;color:#536b63;letter-spacing:.04em;margin-top:3px;max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-theme="dark"] .impact-stat-icon.co2{background:rgba(129,140,248,.18);color:#a5b4fc;border-color:rgba(129,140,248,.35)}
+html[data-theme="dark"] .impact-stat-icon.coal{background:rgba(251,113,133,.18);color:#fda4af;border-color:rgba(251,113,133,.35)}
+html[data-theme="dark"] .impact-legend-chip{background:#132338;border-color:rgba(255,255,255,.14);color:var(--ink)}
+html[data-theme="dark"] .impact-legend-chip:hover,html[data-theme="dark"] .impact-legend-chip.is-active{background:rgba(16,185,129,.16);border-color:rgba(52,211,153,.45)}
+html[data-theme="dark"] .impact-ring-track{color:rgba(255,255,255,.08)}
+html[data-theme="dark"] .impact-ring-center{background:radial-gradient(circle at center,#ffffff 55%,#dcfce7 88%,#bbf7d0 100%);border-color:rgba(74,222,128,.5);box-shadow:inset 0 0 15px rgba(22,163,74,.28),0 10px 26px rgba(0,0,0,.48)}
+@media(max-width:780px){.impact-ring-card{grid-template-columns:1fr}}

@@ -1,0 +1,552 @@
+{% extends 'base.html' %}
+{% load checklist_tags %}
+{% block title %}Solar Assets Overview · O&amp;M{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">SOLAR ASSET PERFORMANCE · {{ today|date:'l, d F Y' }}</div>
+    <h1>Good day, {{ account.effective_name }}</h1>
+    <p>Live generation performance, plant health, efficiency metrics, and CEA/MNRE environmental impact across your assigned solar assets.</p>
+  </div>
+  <form method="get" class="stakeholder-filter-bar" id="pf-filter-form">
+    <input type="hidden" name="compare" value="" data-pf-compare-input>
+    {% if overview.all_sites|length > 1 %}
+      <div>
+        <span class="eyebrow" style="display:block;margin-bottom:3px;">Solar Plants (Max 5)</span>
+        <details class="cal-filler-dropdown pf-site-picker" data-pf-site-picker>
+          <summary class="cal-filler-summary" style="min-width:190px;padding:7px 10px;">
+            <span class="cal-filler-summary-text">
+              {% if overview.selected_site %}
+                {{ overview.selected_site.name }}{% if overview.is_default_best %} (Top){% endif %}
+              {% elif overview.is_multi_site %}
+                {{ overview.scoped_sites|length }} Plants Compared
+              {% else %}
+                Best Performing Plant
+              {% endif %}
+            </span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="cal-filler-popover pf-site-popover" style="min-width:240px;padding:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid var(--line);">
+              <small class="muted" data-pf-max-hint style="font-size:10.5px;">Select 1 site, or 2–5 to compare</small>
+              <div style="display:flex;gap:8px;flex-shrink:0;">
+                <button type="button" class="link-button" data-pf-best-site style="font-size:11px;padding:0;">Best</button>
+                <button type="button" class="link-button" data-pf-compare-all style="font-size:11px;padding:0;">Compare</button>
+              </div>
+            </div>
+            <div style="display:grid;gap:4px;max-height:180px;overflow-y:auto;">
+              {% for s in overview.all_sites %}
+                <label class="pf-site-option" style="display:flex;align-items:center;gap:7px;padding:4px 6px;border-radius:6px;margin:0;cursor:pointer;font-size:12px;">
+                  <input type="checkbox" name="sites" value="{{ s.id }}" data-pf-site-cb {% if s.id in overview.selected_site_ids %}checked{% endif %}>
+                  <span>{{ s.name }}</span>
+                </label>
+              {% endfor %}
+            </div>
+            <div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;">
+              <button type="submit" class="button primary" style="padding:5px 12px;font-size:11.5px;width:100%;">Apply Plants</button>
+            </div>
+          </div>
+        </details>
+      </div>
+    {% endif %}
+    <div>
+      <label for="id_pf_period" class="eyebrow" style="display:block;margin-bottom:3px;">Period</label>
+      <select id="id_pf_period" name="period" class="admin-cal-select" data-pf-period-select>
+        <option value="today" {% if overview.period == 'today' %}selected{% endif %}>Today</option>
+        <option value="7d" {% if overview.period == '7d' %}selected{% endif %}>Last 7 Days</option>
+        <option value="30d" {% if overview.period == '30d' %}selected{% endif %}>Last 30 Days</option>
+        <option value="month" {% if overview.period == 'month' %}selected{% endif %}>This Month</option>
+        <option value="ytd" {% if overview.period == 'ytd' %}selected{% endif %}>This Year (YTD)</option>
+        <option value="all" {% if overview.period == 'all' %}selected{% endif %}>All Time</option>
+        <option value="custom_month" {% if overview.period == 'custom_month' %}selected{% endif %}>Custom Month…</option>
+        <option value="custom_days" {% if overview.period == 'custom_days' %}selected{% endif %}>Custom Day / Range…</option>
+      </select>
+    </div>
+    <div data-pf-custom-month {% if overview.period != 'custom_month' %}hidden{% endif %}>
+      <label for="id_pf_custom_month" class="eyebrow" style="display:block;margin-bottom:3px;">Select Month</label>
+      <input id="id_pf_custom_month" type="month" name="custom_month" class="admin-cal-select" value="{{ overview.custom_month }}" max="{{ today|date:'Y-m' }}" onchange="this.form.submit()">
+    </div>
+    <div data-pf-custom-days class="pf-custom-days-wrap" {% if overview.period != 'custom_days' %}hidden{% endif %}>
+      <div>
+        <label for="id_pf_start" class="eyebrow" style="display:block;margin-bottom:3px;">From</label>
+        <input id="id_pf_start" type="date" name="start_date" class="admin-cal-select" value="{{ overview.custom_start }}" max="{{ today|date:'Y-m-d' }}">
+      </div>
+      <div>
+        <label for="id_pf_end" class="eyebrow" style="display:block;margin-bottom:3px;">To</label>
+        <input id="id_pf_end" type="date" name="end_date" class="admin-cal-select" value="{{ overview.custom_end }}" max="{{ today|date:'Y-m-d' }}">
+      </div>
+      <button type="submit" class="button primary" style="padding:7px 12px;font-size:12px;">Apply</button>
+    </div>
+  </form>
+</div>
+
+{% if not overview.all_sites %}
+  <section class="panel" style="padding: 28px; text-align: center;">
+    <h2>No Solar Plants Assigned</h2>
+    <p class="muted">No active solar sites are currently linked to your account. Please ask your system administrator to assign your sites in Settings.</p>
+  </section>
+{% else %}
+
+<section class="site-banner plant-hero">
+  <div>
+    <div class="eyebrow light">{% if overview.is_default_best %}TOP PERFORMING SOLAR PLANT · {% else %}ASSIGNED SOLAR ASSETS · {% endif %}{{ overview.period_label|upper }}</div>
+    <h2>{{ overview.portfolio_title }}</h2>
+    <p>
+      {% if overview.selected_site %}
+        {% for equipment in overview.selected_site.equipment.all %}
+          {{ equipment.name }}{% if not forloop.last %}, {% endif %}
+        {% empty %}
+          Solar Power Generation Plant
+        {% endfor %}
+        {% if overview.selected_site.location %} <span>·</span> {{ overview.selected_site.location }}{% endif %}
+      {% else %}
+        {% for s in overview.scoped_sites %}
+          {{ s.name }}{% if not forloop.last %} · {% endif %}
+        {% endfor %}
+      {% endif %}
+    </p>
+    <div class="plant-hero-meta">
+      <span class="hero-stat-pill">⚡ {{ overview.total_dc_kwp|fmt_power_kpi:"kWp,1" }} DC Capacity</span>
+      <span class="hero-stat-pill">{{ overview.total_inverters }} Active Inverter{{ overview.total_inverters|pluralize }}</span>
+      <span class="hero-stat-pill">{{ overview.total_modules }} Solar Modules</span>
+      <span class="hero-stat-pill">✓ {{ overview.availability_pct }}% Availability</span>
+    </div>
+  </div>
+  <div class="sun-icon">☼</div>
+</section>
+
+<!-- Live Environmental Impact (Updated CEA Baseline / Standard Coal / U.S. EPA Formulas) -->
+<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+  <span class="eyebrow"><span class="stakeholder-live-dot" aria-hidden="true"></span> LIVE ENVIRONMENTAL IMPACT · UPDATED CEA &amp; U.S. EPA</span>
+  <span class="muted" style="font-size:11px;">1 kWh PV Yield = 0.708 kg CO₂ · 0.5 kg Coal · 1 Tree / 21 kg CO₂</span>
+</div>
+{% if overview.is_multi_site and overview.tree_rings %}
+<section class="panel impact-ring-card" data-live-impact-grid data-live-url="{% url 'api-overview-live' %}?{{ live_query_qs }}" data-tree-ring-widget>
+  <div class="impact-ring-left">
+    <div class="impact-ring-date">{{ overview.period_label }} · {{ overview.scoped_sites|length }} Plants</div>
+
+    <div class="impact-stat-row">
+      <span class="impact-stat-icon co2" aria-hidden="true">CO₂</span>
+      <div>
+        <div class="impact-stat-value">
+          <strong data-live-co2>
+            {% if overview.period_impact.co2_kg >= 1000 %}
+              {{ overview.period_impact.co2_tonnes|floatformat:2 }} t
+            {% else %}
+              {{ overview.period_impact.co2_kg|floatformat:1 }} kg
+            {% endif %}
+          </strong>
+          {% if overview.co2_delta_pct is not None %}
+            <span class="impact-delta {% if overview.co2_delta_pct >= 0 %}up{% else %}down{% endif %}">
+              {{ overview.co2_delta_pct|floatformat:1 }}% {% if overview.co2_delta_pct >= 0 %}↑{% else %}↓{% endif %}
+            </span>
+          {% endif %}
+        </div>
+        <div class="impact-stat-label">Co2 Reduction Updated CEA Baseline (Tonnes)</div>
+        <small class="muted" data-live-co2-life style="font-size:10.5px;">Lifetime: {{ overview.lifetime_impact.co2_tonnes|floatformat:2 }} t</small>
+      </div>
+    </div>
+
+    <div class="impact-stat-row">
+      <span class="impact-stat-icon coal" aria-hidden="true">⚒</span>
+      <div>
+        <div class="impact-stat-value">
+          <strong data-live-coal>
+            {% if overview.period_impact.coal_kg >= 1000 %}
+              {{ overview.period_impact.coal_tonnes|floatformat:2 }} t
+            {% else %}
+              {{ overview.period_impact.coal_kg|floatformat:1 }} kg
+            {% endif %}
+          </strong>
+        </div>
+        <div class="impact-stat-label">Standard Coal Savings (Tonnes)</div>
+        <small class="muted" data-live-coal-life style="font-size:10.5px;">Lifetime: {{ overview.lifetime_impact.coal_tonnes|floatformat:2 }} t</small>
+      </div>
+    </div>
+
+      <div class="impact-ring-legend">
+      {% for ring in overview.tree_rings %}
+        <button type="button" class="impact-legend-chip" data-ring-hover="{{ ring.index }}" data-ring-trees="{{ ring.trees_count }}" data-ring-name="{{ ring.short_name }}" title="{{ ring.site_name }}: {{ ring.trees_count }} trees ({{ ring.pct_of_max }}% of top site)">
+          <span class="impact-legend-dot" style="background:{{ ring.color }};"></span>
+          <span>{{ ring.short_name }}</span>
+          <strong>{{ ring.trees_count }}</strong>
+          <small class="muted" style="font-size:9.5px;">{{ ring.pct_of_max|floatformat:0 }}%</small>
+        </button>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="impact-ring-viz">
+    <div class="impact-ring-caption">Equivalent Tree Planting (U.S. EPA)</div>
+    <div class="impact-svg-wrap">
+      <svg class="impact-rings-svg" viewBox="0 0 220 220" role="img" aria-label="Last month trees planted across compared solar sites">
+        {% for ring in overview.tree_rings %}
+          <g class="impact-ring-group" data-ring-group="{{ ring.index }}" data-ring-trees="{{ ring.trees_count }}" data-ring-name="{{ ring.short_name }}" transform="rotate(140 110 110)">
+            <circle
+              cx="110"
+              cy="110"
+              r="{{ ring.radius }}"
+              fill="none"
+              stroke="currentColor"
+              class="impact-ring-track"
+              stroke-width="10"
+              stroke-dasharray="{{ ring.track_len }} {{ ring.circumference }}"
+              stroke-linecap="round"
+            />
+            <circle
+              cx="110"
+              cy="110"
+              r="{{ ring.radius }}"
+              fill="none"
+              stroke="{{ ring.color }}"
+              class="impact-ring-arc"
+              stroke-width="10"
+              stroke-dasharray="{{ ring.arc_len }} {{ ring.circumference }}"
+              stroke-linecap="round"
+            />
+          </g>
+        {% endfor %}
+      </svg>
+      <div class="impact-ring-center" data-ring-center data-default-total="{{ overview.tree_rings_total }}" data-default-label="TREES">
+        <strong data-ring-center-val>{{ overview.tree_rings_total }}</strong>
+        <span data-ring-center-lbl>TREES</span>
+      </div>
+    </div>
+  </div>
+</section>
+{% else %}
+<div class="solar-pulse-grid" data-live-impact-grid data-live-url="{% url 'api-overview-live' %}?{{ live_query_qs }}">
+  <article class="pulse-card">
+    <span>Co2 Reduction Updated CEA Baseline (Tonnes)</span>
+    <strong data-live-co2>
+      {% if overview.period_impact.co2_kg >= 1000 %}
+        {{ overview.period_impact.co2_tonnes|floatformat:2 }} t
+      {% else %}
+        {{ overview.period_impact.co2_kg|floatformat:1 }} kg
+      {% endif %}
+    </strong>
+    <small data-live-co2-life>Lifetime: {{ overview.lifetime_impact.co2_tonnes|floatformat:2 }} t (0.708 kg / kWh)</small>
+  </article>
+  <article class="pulse-card">
+    <span>Standard Coal Savings (Tonnes)</span>
+    <strong data-live-coal>
+      {% if overview.period_impact.coal_kg >= 1000 %}
+        {{ overview.period_impact.coal_tonnes|floatformat:2 }} t
+      {% else %}
+        {{ overview.period_impact.coal_kg|floatformat:1 }} kg
+      {% endif %}
+    </strong>
+    <small data-live-coal-life>Lifetime: {{ overview.lifetime_impact.coal_tonnes|floatformat:2 }} t (0.5 kg / kWh)</small>
+  </article>
+  <article class="pulse-card amber">
+    <span>Equivalent Tree Planting (U.S. EPA Greenhouse Gas Equivalencies Calculator)</span>
+    <strong data-live-trees data-target-trees="{{ overview.period_impact.trees_count }}">{{ overview.period_impact.trees_count }} Trees</strong>
+    <small data-live-trees-life>Lifetime: {{ overview.lifetime_impact.trees_count }} trees (21 kg CO₂ / tree)</small>
+  </article>
+</div>
+{% endif %}
+
+<!-- Advantageous Core Generation & Irradiation KPIs -->
+<div class="solar-pulse-grid" style="margin-top:-2px;">
+  <article class="pulse-card amber">
+    <span>Inverter Generation ({{ overview.period_label }})</span>
+    <strong data-live-gen>{{ overview.period_gen_kwh|fmt_power_kpi:"kWh,1" }}</strong>
+    <small>Yield: {{ overview.specific_yield }} kWh/kWDC/day{% if overview.target_kwh > 0 %} · {{ overview.target_pct }}% of Target{% endif %}</small>
+  </article>
+  <article class="pulse-card">
+    <span>Avg Daily Irradiation</span>
+    <strong>{{ overview.avg_irr|floatformat:2 }} kWh/m²</strong>
+    <small>
+      {% if overview.irr_delta_pct is not None %}
+        <span class="badge {% if overview.irr_delta_pct >= 0 %}success{% else %}danger{% endif %}" style="padding:1px 6px;font-size:10px;">{% if overview.irr_delta_pct >= 0 %}+{% endif %}{{ overview.irr_delta_pct }}%</span>
+        vs prior avg ({{ overview.prev_avg_irr|floatformat:2 }}) ·
+      {% endif %}
+      Modules Cleaned: {{ overview.modules_cleaned }}
+    </small>
+  </article>
+  <article class="pulse-card">
+    <span>{% if overview.has_tariff %}Estimated Revenue &amp; PR{% else %}Plant Efficiency (PR &amp; AC CUF){% endif %}</span>
+    <strong>{% if overview.has_tariff %}{{ overview.revenue_display }} · {{ overview.pr_pct }}% PR{% else %}{{ overview.pr_pct }}% PR · {{ overview.cuf_pct }}% AC CUF{% endif %}</strong>
+    <small>{% if overview.has_tariff %}AC CUF: {{ overview.cuf_pct }}% · Asset Availability: {{ overview.availability_pct }}%{% else %}AC Capacity: {{ overview.total_ac_kw|fmt_power_kpi:"kW,1" }} · Availability: {{ overview.availability_pct }}%{% endif %}</small>
+  </article>
+</div>
+
+<div class="operator-hub-grid">
+  <section class="hub-card">
+    <div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <span class="eyebrow">TARGET ACHIEVEMENT &amp; EFFICIENCY</span>
+        {% if overview.target_kwh > 0 %}
+          <strong style="font-size:12px;color:var(--green);">{{ overview.target_pct }}% of target</strong>
+        {% else %}
+          <strong style="font-size:12px;color:var(--green);">{{ overview.availability_pct }}% available</strong>
+        {% endif %}
+      </div>
+      <h2 style="margin:6px 0 4px;">
+        {% if overview.target_kwh > 0 %}
+          {{ overview.period_gen_kwh|fmt_power_kpi:"kWh,1" }} vs {{ overview.target_kwh|fmt_power_kpi:"kWh,1" }} Target
+        {% else %}
+          {{ overview.period_gen_kwh|fmt_power_kpi:"kWh,1" }} Generated
+        {% endif %}
+      </h2>
+      {% if overview.target_kwh > 0 %}
+        <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:{% if overview.target_pct > 100 %}100{% else %}{{ overview.target_pct }}{% endif %}%;"></div></div>
+      {% else %}
+        <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:{{ overview.availability_pct }}%;"></div></div>
+      {% endif %}
+      <p class="muted small" style="margin:6px 0 0;">
+        Avg Performance Ratio: <strong>{{ overview.pr_pct }}%</strong> · Capacity Utilization Factor (CUF): <strong>{{ overview.cuf_pct }}%</strong>{% if overview.has_tariff %} · Revenue: <strong>{{ overview.revenue_display }}</strong>{% endif %}
+      </p>
+    </div>
+    <div>
+      <a class="button secondary" href="{% url 'analytics' %}{% if selected_site_id %}?site={{ selected_site_id }}{% endif %}">Open Interactive Analytics <span>→</span></a>
+    </div>
+  </section>
+
+  <section class="hub-card">
+    <div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <span class="eyebrow">ANNUAL GENERATION TREND ({{ today.year }})</span>
+        <span class="badge neutral">Jan – Dec</span>
+      </div>
+      <div class="stakeholder-bars" aria-label="Monthly solar generation trend">
+        {% for bar in overview.monthly_bars %}
+          <div class="stakeholder-bar-col {% if bar.is_current %}is-current{% endif %}" title="{{ bar.label }}: {{ bar.gen_mwh }} MWh">
+            <span class="stakeholder-bar-val">{% if bar.gen_mwh > 0 %}{{ bar.gen_mwh|floatformat:0 }}{% endif %}</span>
+            <div class="stakeholder-bar-track">
+              <div class="stakeholder-bar-fill" style="height:{{ bar.height_pct }}%;"></div>
+            </div>
+            <span class="stakeholder-bar-lbl">{{ bar.label }}</span>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+</div>
+
+<section class="panel" style="margin-top:16px;">
+  <div class="panel-head" style="border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 14px;">
+    <div>
+      <h2>Plant Performance Summary ({{ overview.period_label }})</h2>
+      <p>Side-by-side generation, efficiency, environmental offset, and monthly report exports across your assigned plants</p>
+    </div>
+    <span class="badge success">{{ overview.site_rows|length }} Active Plant{{ overview.site_rows|length|pluralize }}</span>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Solar Plant</th>
+          <th>DC Capacity</th>
+          <th>Generation</th>
+          <th>Irradiation</th>
+          <th>PR %</th>
+          <th>AC CUF %</th>
+          <th>Yield (kWh/kWDC/day)</th>
+          <th>CO₂ (t)</th>
+          <th>Trees</th>
+          {% if overview.has_tariff %}<th>Est. Revenue</th>{% endif %}
+          <th>Asset Health</th>
+          <th style="text-align:right;">Monthly Report</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in overview.site_rows %}
+          <tr>
+            <td>
+              <strong>{{ r.site.name }}</strong>
+              {% if r.site.location %}<div class="muted" style="font-size:11px;">{{ r.site.location }}</div>{% endif %}
+            </td>
+            <td>
+              <strong>{{ r.dc_kwp|fmt_power_kpi:"kWp,1" }}</strong>
+              <div class="muted" style="font-size:11px;">{{ r.inverters_count }} inv · {{ r.modules_count }} mod</div>
+            </td>
+            <td><strong>{{ r.gen_kwh|fmt_power_kpi:"kWh,1" }}</strong></td>
+            <td>{{ r.avg_irr|floatformat:2 }} <span class="muted" style="font-size:10.5px;">kWh/m²</span></td>
+            <td><strong>{{ r.pr_pct }}%</strong></td>
+            <td>{{ r.cuf_pct }}%</td>
+            <td>{{ r.specific_yield }}</td>
+            <td>{{ r.co2_tonnes|floatformat:2 }} t</td>
+            <td><strong>{{ r.trees_count }}</strong></td>
+            {% if overview.has_tariff %}
+              <td><strong>{{ r.revenue_display|default:"—" }}</strong></td>
+            {% endif %}
+            <td>
+              {% if r.is_healthy %}
+                <span class="badge success">{{ r.availability_pct }}% Operational</span>
+              {% else %}
+                <span class="badge warn">{{ r.availability_pct }}% Operational</span>
+              {% endif %}
+            </td>
+            <td style="text-align:right;white-space:nowrap;">
+              <a class="button secondary" style="padding:5px 10px;font-size:11.5px;" href="{% url 'dgpr:export-xlsx' %}?site={{ r.site.id }}&month={{ overview.current_month_str }}">DPGR Excel ↓</a>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<script>
+(function () {
+  var grid = document.querySelector('[data-live-impact-grid]');
+  if (!grid) return;
+
+  var treesEl = grid.querySelector('[data-live-trees]');
+  var co2El = grid.querySelector('[data-live-co2]');
+  var coalEl = grid.querySelector('[data-live-coal]');
+  var treesLifeEl = grid.querySelector('[data-live-trees-life]');
+  var co2LifeEl = grid.querySelector('[data-live-co2-life]');
+  var coalLifeEl = grid.querySelector('[data-live-coal-life]');
+
+  function animateInt(el, target, suffix) {
+    if (!el || isNaN(target)) return;
+    var start = 0;
+    var duration = 650;
+    var startTs = null;
+    function step(ts) {
+      if (!startTs) startTs = ts;
+      var p = Math.min(1, (ts - startTs) / duration);
+      var eased = 1 - Math.pow(1 - p, 3);
+      var cur = Math.round(start + (target - start) * eased);
+      el.textContent = cur.toLocaleString() + (suffix || '');
+      if (p < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  var initialTrees = parseInt(treesEl && treesEl.dataset.targetTrees || '0', 10);
+  if (initialTrees > 0) {
+    animateInt(treesEl, initialTrees, ' Trees');
+  }
+
+  function formatWeight(kg, tLabel, kgLabel) {
+    if (kg >= 1000) return (kg / 1000).toFixed(2) + ' ' + tLabel;
+    return kg.toFixed(1) + ' ' + kgLabel;
+  }
+
+  // Interactive Multi-Site Filter (max 5) + Custom Period Toggle
+  var filterForm = document.getElementById('pf-filter-form');
+  var periodSelect = document.querySelector('[data-pf-period-select]');
+  var customMonthBox = document.querySelector('[data-pf-custom-month]');
+  var customDaysBox = document.querySelector('[data-pf-custom-days]');
+  if (periodSelect && filterForm) {
+    periodSelect.addEventListener('change', function () {
+      var val = periodSelect.value;
+      if (customMonthBox) customMonthBox.hidden = val !== 'custom_month';
+      if (customDaysBox) customDaysBox.hidden = val !== 'custom_days';
+      if (val !== 'custom_month' && val !== 'custom_days') {
+        filterForm.submit();
+      }
+    });
+  }
+
+  var sitePicker = document.querySelector('[data-pf-site-picker]');
+  if (sitePicker && filterForm) {
+    var checkboxes = Array.prototype.slice.call(sitePicker.querySelectorAll('[data-pf-site-cb]'));
+    var maxHint = sitePicker.querySelector('[data-pf-max-hint]');
+    var bestBtn = sitePicker.querySelector('[data-pf-best-site]');
+    var compareAllBtn = sitePicker.querySelector('[data-pf-compare-all]');
+    var compareInput = filterForm.querySelector('[data-pf-compare-input]');
+    function syncSiteLimit() {
+      var checkedCount = checkboxes.filter(function (c) { return c.checked; }).length;
+      checkboxes.forEach(function (c) {
+        c.disabled = (!c.checked && checkedCount >= 5);
+      });
+      if (maxHint) {
+        maxHint.textContent = checkedCount >= 5 ? 'Maximum 5 sites selected' : 'Select 1 site, or 2–5 to compare';
+      }
+    }
+    checkboxes.forEach(function (c) { c.addEventListener('change', syncSiteLimit); });
+    syncSiteLimit();
+    if (bestBtn) {
+      bestBtn.addEventListener('click', function () {
+        checkboxes.forEach(function (c) { c.checked = false; c.disabled = false; });
+        if (compareInput) compareInput.value = '';
+        filterForm.submit();
+      });
+    }
+    if (compareAllBtn) {
+      compareAllBtn.addEventListener('click', function () {
+        checkboxes.forEach(function (c) { c.checked = false; c.disabled = false; });
+        if (compareInput) compareInput.value = 'all';
+        filterForm.submit();
+      });
+    }
+    document.addEventListener('click', function (ev) {
+      if (sitePicker.open && !sitePicker.contains(ev.target)) sitePicker.open = false;
+    });
+  }
+
+  // Interactive Radial Tree Rings Hover (Video Style)
+  var ringWidget = document.querySelector('[data-tree-ring-widget]');
+  if (ringWidget) {
+    var groups = Array.prototype.slice.call(ringWidget.querySelectorAll('[data-ring-group]'));
+    var chips = Array.prototype.slice.call(ringWidget.querySelectorAll('[data-ring-hover]'));
+    var centerBox = ringWidget.querySelector('[data-ring-center]');
+    var centerVal = ringWidget.querySelector('[data-ring-center-val]');
+    var centerLbl = ringWidget.querySelector('[data-ring-center-lbl]');
+    var defTotal = centerBox ? Number(centerBox.dataset.defaultTotal || 0).toLocaleString() : '0';
+    var defLbl = centerBox ? (centerBox.dataset.defaultLabel || 'TOTAL') : 'TOTAL';
+
+    function activateRing(idx, trees, name) {
+      groups.forEach(function (g) {
+        var active = g.getAttribute('data-ring-group') === String(idx);
+        g.classList.toggle('is-active', active);
+        g.classList.toggle('is-dimmed', !active);
+      });
+      chips.forEach(function (ch) {
+        ch.classList.toggle('is-active', ch.getAttribute('data-ring-hover') === String(idx));
+      });
+      if (centerVal) centerVal.textContent = Number(trees || 0).toLocaleString();
+      if (centerLbl) centerLbl.textContent = (name || '').toUpperCase();
+    }
+
+    function resetRings() {
+      groups.forEach(function (g) { g.classList.remove('is-active', 'is-dimmed'); });
+      chips.forEach(function (ch) { ch.classList.remove('is-active'); });
+      if (centerVal) centerVal.textContent = defTotal;
+      if (centerLbl) centerLbl.textContent = defLbl;
+    }
+
+    groups.forEach(function (g) {
+      g.addEventListener('mouseenter', function () {
+        activateRing(g.getAttribute('data-ring-group'), g.getAttribute('data-ring-trees'), g.getAttribute('data-ring-name'));
+      });
+    });
+    chips.forEach(function (ch) {
+      ch.addEventListener('mouseenter', function () {
+        activateRing(ch.getAttribute('data-ring-hover'), ch.getAttribute('data-ring-trees'), ch.getAttribute('data-ring-name'));
+      });
+      ch.addEventListener('click', function () {
+        activateRing(ch.getAttribute('data-ring-hover'), ch.getAttribute('data-ring-trees'), ch.getAttribute('data-ring-name'));
+      });
+    });
+    ringWidget.addEventListener('mouseleave', resetRings);
+  }
+
+  var liveUrl = grid.dataset.liveUrl;
+  if (!liveUrl) return;
+  setInterval(function () {
+    if (document.visibilityState !== 'visible') return;
+    fetch(liveUrl, { credentials: 'same-origin' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (!data || !data.ok) return;
+        var pi = data.period_impact || {};
+        var li = data.lifetime_impact || {};
+        if (co2El && pi.co2_kg !== undefined) co2El.textContent = formatWeight(pi.co2_kg, 't CO₂', 'kg CO₂');
+        if (coalEl && pi.coal_kg !== undefined) coalEl.textContent = formatWeight(pi.coal_kg, 't Coal', 'kg Coal');
+        if (treesEl && pi.trees_count !== undefined) treesEl.textContent = Number(pi.trees_count).toLocaleString() + ' Trees';
+        if (co2LifeEl && li.co2_tonnes !== undefined) co2LifeEl.textContent = 'Lifetime: ' + Number(li.co2_tonnes).toFixed(2) + ' t CO₂ (0.9 kg / kWh)';
+        if (treesLifeEl && li.trees_count !== undefined) treesLifeEl.textContent = 'Lifetime: ' + Number(li.trees_count).toLocaleString() + ' equivalent trees (0.05 / kWh)';
+        if (coalLifeEl && li.coal_tonnes !== undefined) coalLifeEl.textContent = 'Lifetime: ' + Number(li.coal_tonnes).toFixed(2) + ' t Coal (0.39 kg / kWh)';
+      })
+      .catch(function () {});
+  }, 30000);
+})();
+</script>
+{% endif %}
+{% endblock %}

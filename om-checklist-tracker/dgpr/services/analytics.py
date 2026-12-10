@@ -5,6 +5,7 @@ from django.db.models import Avg, Count, Q, Sum
 from django.utils import timezone
 
 from checklist.models import Site, Submission
+from checklist.services.portfolio import is_stakeholder, stakeholder_sites_qs
 from dgpr.models import (
     DgprDailyRecord,
     DgprInverter,
@@ -196,8 +197,13 @@ def build_solar_analytics_payload(
 
     sites_qs = Site.objects.filter(active=True).order_by("name")
     if not user.is_staff:
-        assigned = operator_assigned_site(user)
-        sites_qs = sites_qs.filter(pk=assigned.pk) if assigned else sites_qs.none()
+        if is_stakeholder(user):
+            sites_qs = stakeholder_sites_qs(user)
+            if site_id:
+                sites_qs = sites_qs.filter(pk=site_id)
+        else:
+            assigned = operator_assigned_site(user)
+            sites_qs = sites_qs.filter(pk=assigned.pk) if assigned else sites_qs.none()
     elif site_id:
         sites_qs = sites_qs.filter(pk=site_id)
 

@@ -3,6 +3,7 @@ import re
 from django import template
 
 from checklist.models import SiteIncharge
+from checklist.services.portfolio import get_stakeholder_account, is_stakeholder
 
 register = template.Library()
 
@@ -16,11 +17,19 @@ def strip_talf_prefix(value):
     return cleaned or raw
 
 
+@register.filter
+def user_is_stakeholder(user):
+    return is_stakeholder(user)
+
+
 @register.simple_tag
 def operator_header_profile(request):
     user = getattr(request, "user", None)
     if not user or not user.is_authenticated or user.is_staff:
         return {"photo_data_uri": "", "initials": "", "title": ""}
+    acc = get_stakeholder_account(user)
+    if acc is not None:
+        return {"photo_data_uri": "", "initials": acc.initials, "title": acc.effective_name}
     display_name = strip_talf_prefix(user.get_full_name() or user.username)
     fallback_initials = "".join(p[0].upper() for p in display_name.split() if p)[:2] or "?"
     try:
