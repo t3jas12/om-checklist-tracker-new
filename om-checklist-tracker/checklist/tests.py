@@ -3104,6 +3104,83 @@ class AdminShiftCalendarTests(TestCase):
         self.assertIn('class="panel impact-ring-card"', cd_resp.content.decode())
 
 
+class PerformanceOptimizationTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser("perfadmin", "perf@example.com", "secret")
+        self.site = Site.objects.create(name="Perf Solar Plant", active=True)
+        self.op = User.objects.create_user("perfop", password="secret")
+        UserSite.objects.create(user=self.op, site=self.site)
+        SiteIncharge.objects.create(site=self.site, name="Perf Incharge", active=True)
+        self.tmpl = ChecklistTemplate.objects.create(name="Perf Checklist", version=1, category="General")
+        ChecklistItem.objects.create(template=self.tmpl, checkpoint_no=1, description="Check 1", answer_type="boolean")
+        SiteChecklist.objects.create(site=self.site, template=self.tmpl, position=1, active=True)
+
+    def test_session_activity_writes_are_throttled_for_rapid_clicks(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        self.client.force_login(self.admin)
+        # First request initializes _last_activity_ts
+        self.assertEqual(self.client.get("/executive-summary/").status_code, 200)
+        # Immediate second request within 60s should perform 0 write queries
+        with CaptureQueriesContext(connection) as ctx:
+            resp = self.client.get("/executive-summary/")
+        self.assertEqual(resp.status_code, 200)
+        writes = [q["sql"] for q in ctx if not q["sql"].lstrip().startswith("SELECT")]
+        self.assertEqual(writes, [])
+
+    def test_analytics_cache_and_signal_invalidation(self):
+        from django.core.cache import cache
+        from django.db import connection
+        from django.test import override_settings
+        from django.test.utils import CaptureQueriesContext
+        from dgpr.models import DgprDailyRecord, DgprInverter, DgprInverterGeneration
+        from dgpr.services.analytics import build_solar_analytics_payload
+
+        inv = DgprInverter.objects.create(
+            site=self.site, sr_no=1, name="INV-1", inverter_capacity_kw=320, total_modules=800, is_active=True
+        )
+        today = timezone.localdate()
+        rec = DgprDailyRecord.objects.create(site=self.site, date=today, irradiation=5.5, net_billed=1000.0, is_on_time=True)
+        DgprInverterGeneration.objects.create(daily_record=rec, inverter=inv, generation_kwh=1050.0, modules_cleaned=50)
+
+        cache.clear()
+        with override_settings(ANALYTICS_CACHE_SECONDS=30):
+            first = build_solar_analytics_payload(self.admin, range_days=30)
+            self.assertEqual(first["summary"]["gen_mwh"], 1.05)
+
+            with CaptureQueriesContext(connection) as ctx:
+                second = build_solar_analytics_payload(self.admin, range_days=30)
+            # Only Site list lookup runs before cache hit
+            self.assertLessEqual(len(ctx), 1)
+            self.assertEqual(second["summary"]["gen_mwh"], 1.05)
+
+            # Updating generation invalidates analytics cache automatically via post_save signal
+            ig = rec.inverter_generations.first()
+            ig.generation_kwh = 2050.0
+            ig.save()
+            refreshed = build_solar_analytics_payload(self.admin, range_days=30)
+            self.assertEqual(refreshed["summary"]["gen_mwh"], 2.05)
+
+    def test_history_pagination_renders_second_page(self):
+        base_day = date(2026, 10, 1)
+        for offset in range(55):
+            Submission.objects.create(
+                site=self.site,
+                template=self.tmpl,
+                submitted_by=self.op,
+                checklist_date=base_day + timedelta(days=offset),
+                is_on_time=True,
+            )
+        self.client.force_login(self.admin)
+        p1 = self.client.get("/history/")
+        self.assertEqual(p1.status_code, 200)
+        self.assertContains(p1, "Page 1 / 2")
+        p2 = self.client.get("/history/?page=2")
+        self.assertEqual(p2.status_code, 200)
+        self.assertContains(p2, "Page 2 / 2")
+
+
 
 
 
