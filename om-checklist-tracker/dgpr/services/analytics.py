@@ -182,6 +182,12 @@ def build_solar_analytics_payload(
     health_end=None,
     cmp_start=None,
     cmp_end=None,
+    max_gen_period=None,
+    max_gen_site=None,
+    max_gen_granularity="daily",
+    max_irr_period=None,
+    max_irr_site=None,
+    max_irr_granularity="daily",
 ):
     """Aggregate live DGPR & Checklist data into a JSON-ready analytics payload."""
     from datetime import date as _date
@@ -660,6 +666,133 @@ def build_solar_analytics_payload(
     health_sites = _custom_site_breakdown(health_start, health_end)
     cmp_sites = _custom_site_breakdown(cmp_start, cmp_end, include_prev_month=True)
 
+    mg_site_ids = site_ids
+    if max_gen_site and str(max_gen_site).isdigit() and int(max_gen_site) in site_ids:
+        mg_site_ids = [int(max_gen_site)]
+    mg_qs = DgprInverterGeneration.objects.filter(daily_record__site_id__in=mg_site_ids)
+    has_gran_filter = bool(
+        max_gen_granularity
+        and (
+            max_gen_granularity.startswith("month:")
+            or max_gen_granularity.startswith("quarter:")
+            or max_gen_granularity.startswith("year:")
+        )
+    )
+    if max_gen_period == "all" or has_gran_filter:
+        pass
+    elif max_gen_period and max_gen_period.startswith("year:"):
+        try:
+            mg_qs = mg_qs.filter(daily_record__date__year=int(max_gen_period.split(":", 1)[1]))
+        except ValueError:
+            mg_qs = mg_qs.filter(daily_record__date__range=(start_date, end_date))
+    elif max_gen_period and max_gen_period.startswith("month:"):
+        try:
+            y_s, m_s = max_gen_period.split(":", 1)[1].split("-", 1)
+            mg_qs = mg_qs.filter(daily_record__date__year=int(y_s), daily_record__date__month=int(m_s))
+        except ValueError:
+            mg_qs = mg_qs.filter(daily_record__date__range=(start_date, end_date))
+    else:
+        mg_qs = mg_qs.filter(daily_record__date__range=(start_date, end_date))
+
+    if max_gen_granularity and max_gen_granularity.startswith("month:"):
+        try:
+            m_num = int(max_gen_granularity.split(":", 1)[1])
+            if 1 <= m_num <= 12:
+                mg_qs = mg_qs.filter(daily_record__date__month=m_num)
+        except ValueError:
+            pass
+    elif max_gen_granularity and max_gen_granularity.startswith("quarter:"):
+        try:
+            q_num = int(max_gen_granularity.split(":", 1)[1])
+            if 1 <= q_num <= 4:
+                q_months = [1, 2, 3] if q_num == 1 else [4, 5, 6] if q_num == 2 else [7, 8, 9] if q_num == 3 else [10, 11, 12]
+                mg_qs = mg_qs.filter(daily_record__date__month__in=q_months)
+        except ValueError:
+            pass
+    elif max_gen_granularity and max_gen_granularity.startswith("year:"):
+        try:
+            y_num = int(max_gen_granularity.split(":", 1)[1])
+            mg_qs = mg_qs.filter(daily_record__date__year=y_num)
+        except ValueError:
+            pass
+
+    mg_rows = list(
+        mg_qs.values("daily_record__date", "daily_record__site__name")
+        .annotate(val_kwh=Sum("generation_kwh"))
+        .order_by("-val_kwh")
+    )
+    best_row = mg_rows[0] if mg_rows else None
+    best_label = best_row["daily_record__date"].strftime("%d %b %Y") if best_row else ""
+    best_site = best_row["daily_record__site__name"] if best_row else ""
+
+    max_kwh = float(best_row["val_kwh"] or 0.0) if best_row else 0.0
+    avg_kwh = (sum(float(d["val_kwh"] or 0.0) for d in mg_rows) / len(mg_rows)) if mg_rows else 0.0
+    diff_pct = round(((max_kwh - avg_kwh) / avg_kwh) * 100.0, 1) if avg_kwh > 0 else None
+    diff_mwh = round((max_kwh - avg_kwh) / 1000.0, 2) if avg_kwh > 0 else None
+    max_gen = {
+        "mwh": round(max_kwh / 1000.0, 2),
+        "kwh": round(max_kwh, 1),
+        "avg_mwh": round(avg_kwh / 1000.0, 2),
+        "diff_pct": diff_pct,
+        "diff_mwh": diff_mwh,
+        "date": best_label,
+        "site_name": best_site,
+    }
+
+    mi_site_ids = site_ids
+    if max_irr_site and str(max_irr_site).isdigit() and int(max_irr_site) in site_ids:
+        mi_site_ids = [int(max_irr_site)]
+    mi_qs = DgprDailyRecord.objects.filter(site_id__in=mi_site_ids, irradiation__gt=0)
+    has_mi_gran = bool(
+        max_irr_granularity
+        and (
+            max_irr_granularity.startswith("month:")
+            or max_irr_granularity.startswith("quarter:")
+            or max_irr_granularity.startswith("year:")
+        )
+    )
+    if max_irr_period == "all" or has_mi_gran:
+        pass
+    else:
+        mi_qs = mi_qs.filter(date__range=(start_date, end_date))
+
+    if max_irr_granularity and max_irr_granularity.startswith("month:"):
+        try:
+            m_num = int(max_irr_granularity.split(":", 1)[1])
+            if 1 <= m_num <= 12:
+                mi_qs = mi_qs.filter(date__month=m_num)
+        except ValueError:
+            pass
+    elif max_irr_granularity and max_irr_granularity.startswith("quarter:"):
+        try:
+            q_num = int(max_irr_granularity.split(":", 1)[1])
+            if 1 <= q_num <= 4:
+                q_months = [1, 2, 3] if q_num == 1 else [4, 5, 6] if q_num == 2 else [7, 8, 9] if q_num == 3 else [10, 11, 12]
+                mi_qs = mi_qs.filter(date__month__in=q_months)
+        except ValueError:
+            pass
+    elif max_irr_granularity and max_irr_granularity.startswith("year:"):
+        try:
+            y_num = int(max_irr_granularity.split(":", 1)[1])
+            mi_qs = mi_qs.filter(date__year=y_num)
+        except ValueError:
+            pass
+
+    mi_rows = list(mi_qs.values("date", "site__name", "irradiation").order_by("-irradiation"))
+    best_irr = mi_rows[0] if mi_rows else None
+    max_irr_val = float(best_irr["irradiation"] or 0.0) if best_irr else 0.0
+    avg_irr_val = (sum(float(r["irradiation"] or 0.0) for r in mi_rows) / len(mi_rows)) if mi_rows else 0.0
+    irr_diff_pct = round(((max_irr_val - avg_irr_val) / avg_irr_val) * 100.0, 1) if avg_irr_val > 0 else None
+    irr_diff_val = round(max_irr_val - avg_irr_val, 2) if avg_irr_val > 0 else None
+    max_irr = {
+        "val": round(max_irr_val, 2),
+        "avg_val": round(avg_irr_val, 2),
+        "diff_pct": irr_diff_pct,
+        "diff_val": irr_diff_val,
+        "date": best_irr["date"].strftime("%d %b %Y") if best_irr else "",
+        "site_name": best_irr["site__name"] if best_irr else "",
+    }
+
     return {
         "range_days": effective_days,
         "custom_range": custom_range_active,
@@ -686,6 +819,8 @@ def build_solar_analytics_payload(
         "sites": site_breakdown,
         "health_sites": health_sites,
         "cmp_sites": cmp_sites,
+        "max_gen": max_gen,
+        "max_irr": max_irr,
         "monthly": monthly,
         "inverters": inverter_list,
         "inverters_by_site": inverters_by_site,

@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Our Team — O&amp;M Tracker{% endblock %}
+
+{% block extra_head %}
+<style>
+  .org-wrap {
+    max-width: 100%;
+    margin: 0 auto;
+    padding: 1rem 0.75rem 2rem;
+    overflow-x: visible;
+  }
+  .org-header {
+    text-align: center;
+    margin-bottom: 1.75rem;
+  }
+  .org-header h1 {
+    margin: 0;
+    font-size: 1.65rem;
+    font-weight: 800;
+    color: var(--ink);
+  }
+
+  /* Classic CSS Hierarchical Org Tree */
+  .org-tree {
+    display: flex;
+    justify-content: center;
+  }
+  .org-tree ul {
+    padding-top: 38px;
+    position: relative;
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin: 0;
+    padding-left: 0;
+    list-style: none;
+  }
+  .org-tree > ul {
+    padding-top: 0;
+  }
+  .org-tree li {
+    float: left;
+    text-align: center;
+    list-style-type: none;
+    position: relative;
+    padding: 38px 8px 0 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .org-tree > ul > li {
+    padding-top: 0;
+  }
+  /* Horizontal & vertical connectors between parent and children */
+  .org-tree li::before,
+  .org-tree li::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 50%;
+    border-top: 2px solid var(--line);
+    width: 50%;
+    height: 38px;
+  }
+  .org-tree li::after {
+    right: auto;
+    left: 50%;
+    border-left: 2px solid var(--line);
+  }
+  .org-tree li:only-child::after,
+  .org-tree li:only-child::before {
+    display: none;
+  }
+  .org-tree li:only-child {
+    padding-top: 0;
+  }
+  .org-tree li:first-child::before,
+  .org-tree li:last-child::after {
+    border: 0 none;
+  }
+  .org-tree li:last-child::before {
+    border-right: 2px solid var(--line);
+    border-radius: 0 6px 0 0;
+  }
+  .org-tree li:first-child::after {
+    border-radius: 6px 0 0 0;
+  }
+  .org-tree > ul > li::before,
+  .org-tree > ul > li::after {
+    display: none;
+  }
+  /* Downward vertical stem from parent node to children bar */
+  .org-tree ul ul::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    border-left: 2px solid var(--line);
+    width: 0;
+    height: 38px;
+  }
+
+  .org-node {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 1rem 1rem 1.05rem;
+    width: 200px;
+    text-align: center;
+    box-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.3);
+    transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+    display: inline-block;
+  }
+  .org-node:hover {
+    transform: translateY(-4px);
+    border-color: var(--green);
+    box-shadow: 0 16px 34px -14px rgba(16, 185, 129, 0.28);
+  }
+  .org-node.tier-1 { border-top: 3px solid #f59e0b; width: 190px; padding: 0.85rem 0.75rem; }
+  .org-node.tier-2 { border-top: 3px solid #10b981; width: 142px; padding: 0.65rem 0.5rem; }
+  .org-node.tier-3 { border-top: 3px solid #38bdf8; width: 112px; padding: 0.5rem 0.4rem; }
+
+  .org-avatar-ring {
+    width: 104px;
+    height: 104px;
+    border-radius: 50%;
+    padding: 3px;
+    margin: 0 auto 0.5rem;
+    background: linear-gradient(135deg, #10b981, #fbbf24, #38bdf8);
+    box-shadow: 0 6px 18px -6px rgba(16, 185, 129, 0.45);
+    transition: transform 0.25s ease;
+  }
+  .org-node.tier-2 .org-avatar-ring {
+    width: 76px;
+    height: 76px;
+    margin-bottom: 0.4rem;
+  }
+  .org-node.tier-3 .org-avatar-ring {
+    width: 56px;
+    height: 56px;
+    margin-bottom: 0.35rem;
+  }
+  .org-node.tier-2 .org-name { font-size: 0.8rem; }
+  .org-node.tier-2 .org-site { font-size: 0.66rem; }
+  .org-node.tier-3 .org-name { font-size: 0.72rem; }
+  .org-node.tier-3 .org-site { font-size: 0.62rem; }
+  .org-node:hover .org-avatar-ring {
+    transform: scale(1.06);
+  }
+  .org-avatar {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--surface);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 1.4rem;
+    color: var(--ink);
+  }
+  .org-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .org-name {
+    font-weight: 700;
+    font-size: 0.95rem;
+    color: var(--ink);
+    text-align: center;
+    margin: 0;
+  }
+  .org-site {
+    font-size: 0.76rem;
+    color: #94a3b8;
+    text-align: center;
+    margin: 0.25rem 0 0;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="org-wrap">
+  <div class="org-header">
+    <h1>Our O&amp;M Team</h1>
+  </div>
+
+  <div class="org-tree">
+    <ul>
+      {% for root in roots %}
+        {% include "checklist/_org_node.html" with node=root %}
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endblock %}

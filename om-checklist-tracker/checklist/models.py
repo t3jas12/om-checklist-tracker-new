@@ -62,6 +62,29 @@ class SiteIncharge(models.Model):
         return f"{self.name} ({self.site.name})"
 
 
+class TeamMember(models.Model):
+    """Organogram team member node with photo, name, role, and location."""
+
+    role_key = models.CharField(max_length=40, unique=True)
+    role_title = models.CharField(max_length=120)
+    tier = models.PositiveSmallIntegerField(default=4)
+    parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="subordinates")
+    name = models.CharField(max_length=120, blank=True, default="")
+    location = models.CharField(max_length=120, blank=True, default="")
+    photo_data = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["tier", "id"]
+
+    @property
+    def initials(self):
+        parts = [p[0].upper() for p in (self.name or self.role_title or "").split() if p]
+        return "".join(parts[:2]) or "TM"
+
+    def __str__(self):
+        return f"{self.name or self.role_title} (Tier {self.tier})"
+
+
 CATEGORY_CHOICES = [
     ("Inverters", "Inverters"),
     ("Transformers", "Transformers"),

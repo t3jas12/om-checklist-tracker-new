@@ -3690,8 +3690,122 @@ def analytics_data_json(request):
         health_end=request.GET.get("health_end", "").strip() or None,
         cmp_start=request.GET.get("cmp_start", "").strip() or None,
         cmp_end=request.GET.get("cmp_end", "").strip() or None,
+        max_gen_period=request.GET.get("max_gen_period", "").strip() or None,
+        max_gen_site=request.GET.get("max_gen_site", "").strip() or None,
+        max_gen_granularity=request.GET.get("max_gen_granularity", "daily").strip() or "daily",
+        max_irr_period=request.GET.get("max_irr_period", "").strip() or None,
+        max_irr_site=request.GET.get("max_irr_site", "").strip() or None,
+        max_irr_granularity=request.GET.get("max_irr_granularity", "daily").strip() or "daily",
     )
     return JsonResponse(payload)
+
+
+def _ensure_team_members():
+    from checklist.models import TeamMember
+
+    defaults = [
+        ("director", "Managing Director", 1, "Managing Director", "Corporate HQ"),
+        ("head-om", "Head of O&M", 2, "Head of O&M", "All Solar Assets"),
+        ("head-eng", "Head of Engineering", 2, "Head of Engineering", "Central Engineering"),
+        ("head-scada", "Head of SCADA & Analytics", 2, "Head of SCADA & Analytics", "Central Monitoring"),
+        ("head-hse", "Head of HSE & Compliance", 2, "Head of HSE & Compliance", "Corporate HQ"),
+        ("central-lead", "Central Region Lead", 3, "Central Region Lead", "Madhya Pradesh Sites"),
+        ("hse-lead", "HSE & Quality Lead", 3, "HSE & Quality Lead", "Fleet-wide Audits"),
+        ("dl4-dhansa", "Site In-Charge", 4, "Site In-Charge", "DL4 Dhansa"),
+        ("dl5-auchandi", "Site In-Charge", 4, "Site In-Charge", "DL5 Auchandi"),
+        ("dl9-jhatikara", "Site In-Charge", 4, "Site In-Charge", "DL9 Jhatikara"),
+        ("spm-narmadapuram", "Site In-Charge", 4, "Site In-Charge", "SPM Narmadapuram"),
+    ]
+    existing_keys = set(TeamMember.objects.values_list("role_key", flat=True))
+    missing = [
+        TeamMember(role_key=k, role_title=rt, tier=t, name=n, location=loc)
+        for k, rt, t, n, loc in defaults
+        if k not in existing_keys
+    ]
+    if missing:
+        TeamMember.objects.bulk_create(missing)
+    return list(TeamMember.objects.all())
+
+
+@login_required
+def our_team(request):
+    """3-layer hierarchical O&M Operations Organogram with parent-child connectors."""
+    members = _ensure_team_members()
+    by_id = {m.id: {"member": m, "children": []} for m in members}
+    roots = []
+    for m in members:
+        node = by_id[m.id]
+        if m.parent_id and m.parent_id in by_id and m.parent_id != m.id:
+            by_id[m.parent_id]["children"].append(node)
+        else:
+            roots.append(node)
+    return render(request, "checklist/our_team.html", {"roots": roots})
+
+
+@login_required
+def our_team_settings(request):
+    """Edit team member names, locations, custom layering (1-3), reporting leads, and photos."""
+    import base64
+    import uuid
+    from django.contrib import messages
+    from django.shortcuts import redirect
+    from checklist.models import TeamMember
+
+    members = _ensure_team_members()
+    if request.method == "POST":
+        action = request.POST.get("action", "save")
+        if action == "add":
+            new_name = request.POST.get("new_name", "").strip()
+            new_loc = request.POST.get("new_location", "").strip()
+            try:
+                new_tier = max(1, min(3, int(request.POST.get("new_tier", 3))))
+            except (TypeError, ValueError):
+                new_tier = 3
+            new_parent_id = request.POST.get("new_parent", "").strip()
+            parent_obj = TeamMember.objects.filter(id=new_parent_id).first() if new_parent_id.isdigit() else None
+            photo_data = ""
+            photo_file = request.FILES.get("new_photo")
+            if photo_file:
+                raw = photo_file.read()
+                mime = photo_file.content_type or "image/jpeg"
+                photo_data = f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+            TeamMember.objects.create(
+                role_key=f"member-{uuid.uuid4().hex[:8]}",
+                role_title=new_name or "Team Member",
+                tier=new_tier,
+                parent=parent_obj,
+                name=new_name,
+                location=new_loc,
+                photo_data=photo_data,
+            )
+            messages.success(request, "New team member added.")
+            return redirect("our-team-settings")
+
+        if action.startswith("delete_"):
+            del_id = action.split("_", 1)[1]
+            if del_id.isdigit():
+                TeamMember.objects.filter(id=int(del_id)).delete()
+                messages.success(request, "Team member removed.")
+            return redirect("our-team-settings")
+
+        for m in members:
+            m.name = request.POST.get(f"name_{m.id}", "").strip()
+            m.location = request.POST.get(f"location_{m.id}", "").strip()
+            try:
+                m.tier = max(1, min(3, int(request.POST.get(f"tier_{m.id}", min(3, m.tier)))))
+            except (TypeError, ValueError):
+                pass
+            p_id = request.POST.get(f"parent_{m.id}", "").strip()
+            m.parent = TeamMember.objects.filter(id=int(p_id)).first() if (p_id.isdigit() and int(p_id) != m.id) else None
+            photo_file = request.FILES.get(f"photo_{m.id}")
+            if photo_file:
+                raw = photo_file.read()
+                mime = photo_file.content_type or "image/jpeg"
+                m.photo_data = f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+            m.save()
+        messages.success(request, "Team member details updated.")
+        return redirect("our-team-settings")
+    return render(request, "checklist/our_team_settings.html", {"members": members})
 
 
 @login_required

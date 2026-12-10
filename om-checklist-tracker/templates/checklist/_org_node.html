@@ -1,0 +1,22 @@
+<li>
+  <div class="org-node tier-{{ node.member.tier }}">
+    <div class="org-avatar-ring">
+      <div class="org-avatar">
+        {% if node.member.photo_data %}
+          <img src="{{ node.member.photo_data }}" alt="{{ node.member.name|default:node.member.role_title }}" />
+        {% else %}
+          <span>{{ node.member.initials }}</span>
+        {% endif %}
+      </div>
+    </div>
+    <p class="org-name">{{ node.member.name|default:node.member.role_title }}</p>
+    <p class="org-site">{{ node.member.location|default:"—" }}</p>
+  </div>
+  {% if node.children %}
+    <ul>
+      {% for child in node.children %}
+        {% include "checklist/_org_node.html" with node=child %}
+      {% endfor %}
+    </ul>
+  {% endif %}
+</li>

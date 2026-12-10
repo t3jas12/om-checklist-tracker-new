@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Team Settings — O&amp;M Tracker{% endblock %}
+
+{% block extra_head %}
+<style>
+  .ts-wrap { max-width: 1120px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+  .ts-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem; }
+  .ts-head h1 { margin: 0; font-size: 1.5rem; font-weight: 800; color: var(--ink); }
+  .ts-head p { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.88rem; }
+  .ts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 1rem; }
+  .ts-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 1rem 1.1rem; display: grid; gap: 0.65rem; }
+  .ts-card-top { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+  .ts-card-id { display: flex; align-items: center; gap: 0.75rem; }
+  .ts-thumb { width: 52px; height: 52px; border-radius: 50%; overflow: hidden; border: 2px solid var(--green); flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; color: var(--ink); background: rgba(16, 185, 129, 0.12); }
+  .ts-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .ts-label { font-size: 0.78rem; font-weight: 600; color: var(--muted); display: block; margin-bottom: 0.2rem; }
+  .ts-input { width: 100%; padding: 0.5rem 0.65rem; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 0.88rem; }
+  .ts-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="ts-wrap">
+  <div class="ts-head">
+    <div>
+      <h1>Our Team — Custom Layering &amp; Members</h1>
+      <p>Assign each member's Layer (1–3), Team Lead they report to, Location, and Profile Picture.</p>
+    </div>
+    <div style="display:flex;gap:0.6rem;">
+      <a class="button" href="{% url 'admin-settings' %}">← Admin Settings</a>
+      <a class="button primary" href="{% url 'our-team' %}">View Organogram</a>
+    </div>
+  </div>
+
+  <!-- Add New Member -->
+  <form method="post" enctype="multipart/form-data" class="ts-card" style="margin-bottom:1.5rem;">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="add" />
+    <strong style="color:var(--ink);font-size:1rem;">+ Add New Team Member</strong>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0.75rem;align-items:end;">
+      <div>
+        <label class="ts-label" for="id_new_name">Name</label>
+        <input class="ts-input" id="id_new_name" type="text" name="new_name" placeholder="Member name" required />
+      </div>
+      <div>
+        <label class="ts-label" for="id_new_loc">Location</label>
+        <input class="ts-input" id="id_new_loc" type="text" name="new_location" placeholder="e.g. DL4 Dhansa" />
+      </div>
+      <div>
+        <label class="ts-label" for="id_new_tier">Layer</label>
+        <select class="ts-input" id="id_new_tier" name="new_tier">
+          <option value="1">Layer 1 (Top)</option>
+          <option value="2">Layer 2</option>
+          <option value="3" selected>Layer 3</option>
+        </select>
+      </div>
+      <div>
+        <label class="ts-label" for="id_new_parent">Reports To (Team Lead)</label>
+        <select class="ts-input" id="id_new_parent" name="new_parent">
+          <option value="">— None —</option>
+          {% for p in members %}
+            <option value="{{ p.id }}">L{{ p.tier }}: {{ p.name|default:p.role_title }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="ts-label" for="id_new_photo">Photo</label>
+        <input class="ts-input" id="id_new_photo" type="file" name="new_photo" accept="image/*" style="padding:0.35rem;" />
+      </div>
+      <div>
+        <button class="button primary" type="submit" style="width:100%;">Add Member</button>
+      </div>
+    </div>
+  </form>
+
+  <!-- Edit Existing Members -->
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="save" />
+    <div class="ts-grid">
+      {% for m in members %}
+        <div class="ts-card">
+          <div class="ts-card-top">
+            <div class="ts-card-id">
+              <div class="ts-thumb">
+                {% if m.photo_data %}
+                  <img src="{{ m.photo_data }}" alt="{{ m.name|default:m.role_title }}" />
+                {% else %}
+                  <span>{{ m.initials }}</span>
+                {% endif %}
+              </div>
+              <div>
+                <strong style="color:var(--ink);font-size:0.95rem;">{{ m.name|default:m.role_title }}</strong>
+                <div style="font-size:0.75rem;color:var(--green);font-weight:600;">Layer {{ m.tier }}</div>
+              </div>
+            </div>
+            <button type="submit" name="action" value="delete_{{ m.id }}" class="button" style="padding:0.3rem 0.6rem;font-size:0.75rem;color:#ef4444;" onclick="return confirm('Remove this team member?');">Remove</button>
+          </div>
+
+          <div>
+            <label class="ts-label" for="id_name_{{ m.id }}">Name</label>
+            <input class="ts-input" id="id_name_{{ m.id }}" type="text" name="name_{{ m.id }}" value="{{ m.name }}" placeholder="Enter member name" />
+          </div>
+
+          <div>
+            <label class="ts-label" for="id_loc_{{ m.id }}">Location (Centred at)</label>
+            <input class="ts-input" id="id_loc_{{ m.id }}" type="text" name="location_{{ m.id }}" value="{{ m.location }}" placeholder="e.g. DL4 Dhansa / Corporate HQ" />
+          </div>
+
+          <div class="ts-row-2">
+            <div>
+              <label class="ts-label" for="id_tier_{{ m.id }}">Layer</label>
+              <select class="ts-input" id="id_tier_{{ m.id }}" name="tier_{{ m.id }}">
+                <option value="1" {% if m.tier == 1 %}selected{% endif %}>Layer 1</option>
+                <option value="2" {% if m.tier == 2 %}selected{% endif %}>Layer 2</option>
+                <option value="3" {% if m.tier >= 3 %}selected{% endif %}>Layer 3</option>
+              </select>
+            </div>
+            <div>
+              <label class="ts-label" for="id_parent_{{ m.id }}">Reports To</label>
+              <select class="ts-input" id="id_parent_{{ m.id }}" name="parent_{{ m.id }}">
+                <option value="">— None —</option>
+                {% for p in members %}
+                  {% if p.id != m.id %}
+                    <option value="{{ p.id }}" {% if m.parent_id == p.id %}selected{% endif %}>L{{ p.tier }}: {{ p.name|default:p.role_title }}</option>
+                  {% endif %}
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="ts-label" for="id_photo_{{ m.id }}">Profile Picture</label>
+            <input class="ts-input" id="id_photo_{{ m.id }}" type="file" name="photo_{{ m.id }}" accept="image/*" style="padding:0.35rem;" />
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+
+    <div style="margin-top: 1.5rem; display: flex; justify-content: flex-end;">
+      <button class="button primary" type="submit">Save All Changes</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

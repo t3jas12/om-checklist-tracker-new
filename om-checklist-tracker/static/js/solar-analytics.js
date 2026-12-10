@@ -185,6 +185,12 @@
       if (this.healthEnd) params.set('health_end', this.healthEnd);
       if (this.cmpStart) params.set('cmp_start', this.cmpStart);
       if (this.cmpEnd) params.set('cmp_end', this.cmpEnd);
+      if (this.maxGenPeriod) params.set('max_gen_period', this.maxGenPeriod);
+      if (this.maxGenSite) params.set('max_gen_site', this.maxGenSite);
+      if (this.maxGenGranularity) params.set('max_gen_granularity', this.maxGenGranularity);
+      if (this.maxIrrPeriod) params.set('max_irr_period', this.maxIrrPeriod);
+      if (this.maxIrrSite) params.set('max_irr_site', this.maxIrrSite);
+      if (this.maxIrrGranularity) params.set('max_irr_granularity', this.maxIrrGranularity);
       try {
         const res = await fetch(`/api/analytics/?${params.toString()}`);
         if (!res.ok) return;
@@ -704,14 +710,48 @@
         <div class="ixd-stack">
           <section class="ixd-grid-4">
             <article class="ixd-card ixd-glass ixd-tile">
-              <div class="label">Inverter Generation</div>
-              <div class="value">${fmtNum(s.gen_mwh, 2)} MWh</div>
-              ${deltaBadge(s.gen_mwh, s.prev_gen_mwh, 'MWh')}
-            </article>
-            <article class="ixd-card ixd-glass ixd-tile">
               <div class="label">Net Billed Energy</div>
               <div class="value">${fmtNum(s.net_billed_mwh, 2)} MWh</div>
               ${deltaBadge(s.net_billed_mwh, s.prev_net_billed_mwh, 'MWh')}
+            </article>
+            <article class="ixd-card ixd-glass ixd-tile">
+              <div class="label" style="margin:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Maximum Generation in a Single Day</div>
+              <div style="display:flex;align-items:center;gap:4px;flex-wrap:nowrap;margin-top:5px;">
+                <button type="button" class="ixd-select" data-ixd-mg-till-date aria-pressed="${this.maxGenPeriod === 'all' ? 'true' : 'false'}" style="padding:1px 6px;font-size:10px;line-height:1.4;white-space:nowrap;cursor:pointer;flex-shrink:0;${this.maxGenPeriod === 'all' ? 'border-color:var(--mint);color:var(--mint);font-weight:700;' : ''}">Max Till Date</button>
+                <select class="ixd-select" data-ixd-mg-gran aria-label="Filter maximum single day generation by month, quarter, or year" style="padding:1px 4px;font-size:10px;line-height:1.4;min-width:0;flex:1;">
+                  <option value="daily" ${!this.maxGenGranularity || this.maxGenGranularity === 'daily' ? 'selected' : ''}>All Periods</option>
+                  <optgroup label="By Month (All Years)">
+                    ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+                      .map((mName, idx) => `<option value="month:${idx + 1}" ${this.maxGenGranularity === `month:${idx + 1}` ? 'selected' : ''}>${mName}</option>`)
+                      .join('')}
+                  </optgroup>
+                  <optgroup label="By Quarter (All Years)">
+                    <option value="quarter:1" ${this.maxGenGranularity === 'quarter:1' ? 'selected' : ''}>Q1 (Jan–Mar)</option>
+                    <option value="quarter:2" ${this.maxGenGranularity === 'quarter:2' ? 'selected' : ''}>Q2 (Apr–Jun)</option>
+                    <option value="quarter:3" ${this.maxGenGranularity === 'quarter:3' ? 'selected' : ''}>Q3 (Jul–Sep)</option>
+                    <option value="quarter:4" ${this.maxGenGranularity === 'quarter:4' ? 'selected' : ''}>Q4 (Oct–Dec)</option>
+                  </optgroup>
+                  <optgroup label="By Year">
+                    ${(this.data.available_years || [])
+                      .map((y) => `<option value="year:${y}" ${this.maxGenGranularity === `year:${y}` ? 'selected' : ''}>Year ${y}</option>`)
+                      .join('')}
+                  </optgroup>
+                </select>
+                <select class="ixd-select" data-ixd-mg-site aria-label="Maximum generation plant" style="padding:1px 4px;font-size:10px;line-height:1.4;min-width:0;flex:1;">
+                  <option value="" ${!this.maxGenSite ? 'selected' : ''}>All Plants</option>
+                  ${sites.map((st) => `<option value="${st.id}" ${String(this.maxGenSite) === String(st.id) ? 'selected' : ''}>${st.name}</option>`).join('')}
+                </select>
+              </div>
+              <div class="value" style="margin-top:4px;">${fmtNum((this.data.max_gen && this.data.max_gen.mwh) || 0, 2)} MWh</div>
+              ${this.data.max_gen && this.data.max_gen.diff_pct !== null && this.data.max_gen.diff_pct !== undefined
+                ? `<div class="ixd-delta ${this.data.max_gen.diff_pct >= 0 ? 'good' : 'bad'}">
+                    <span>${this.data.max_gen.diff_pct >= 0 ? '+' : ''}${fmtNum(this.data.max_gen.diff_pct, 1)}% (${this.data.max_gen.diff_mwh >= 0 ? '+' : ''}${fmtNum(this.data.max_gen.diff_mwh, 2)} MWh)</span>
+                    <span class="vs">vs avg</span>
+                  </div>`
+                : ''}
+              <div style="font-size:11.5px;color:var(--muted);margin-top:6px;">
+                ${this.data.max_gen && this.data.max_gen.date ? `${this.data.max_gen.site_name} · ${this.data.max_gen.date}` : 'No generation data'}
+              </div>
             </article>
             <article class="ixd-card ixd-glass ixd-tile">
               <div class="label">Avg Daily Irradiation</div>
@@ -719,9 +759,43 @@
               ${deltaBadge(s.avg_irr, s.prev_avg_irr, 'kWh/m²')}
             </article>
             <article class="ixd-card ixd-glass ixd-tile">
-              <div class="label">Modules Cleaned</div>
-              <div class="value">${fmtInt(s.modules_cleaned)}</div>
-              ${deltaBadge(s.modules_cleaned, s.prev_modules_cleaned, '')}
+              <div class="label" style="margin:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Maximum Irradiation in a Single Day</div>
+              <div style="display:flex;align-items:center;gap:4px;flex-wrap:nowrap;margin-top:5px;">
+                <button type="button" class="ixd-select" data-ixd-mi-till-date aria-pressed="${this.maxIrrPeriod === 'all' ? 'true' : 'false'}" style="padding:1px 6px;font-size:10px;line-height:1.4;white-space:nowrap;cursor:pointer;flex-shrink:0;${this.maxIrrPeriod === 'all' ? 'border-color:var(--mint);color:var(--mint);font-weight:700;' : ''}">Max Till Date</button>
+                <select class="ixd-select" data-ixd-mi-gran aria-label="Filter maximum single day irradiation by month, quarter, or year" style="padding:1px 4px;font-size:10px;line-height:1.4;min-width:0;flex:1;">
+                  <option value="daily" ${!this.maxIrrGranularity || this.maxIrrGranularity === 'daily' ? 'selected' : ''}>All Periods</option>
+                  <optgroup label="By Month (All Years)">
+                    ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+                      .map((mName, idx) => `<option value="month:${idx + 1}" ${this.maxIrrGranularity === `month:${idx + 1}` ? 'selected' : ''}>${mName}</option>`)
+                      .join('')}
+                  </optgroup>
+                  <optgroup label="By Quarter (All Years)">
+                    <option value="quarter:1" ${this.maxIrrGranularity === 'quarter:1' ? 'selected' : ''}>Q1 (Jan–Mar)</option>
+                    <option value="quarter:2" ${this.maxIrrGranularity === 'quarter:2' ? 'selected' : ''}>Q2 (Apr–Jun)</option>
+                    <option value="quarter:3" ${this.maxIrrGranularity === 'quarter:3' ? 'selected' : ''}>Q3 (Jul–Sep)</option>
+                    <option value="quarter:4" ${this.maxIrrGranularity === 'quarter:4' ? 'selected' : ''}>Q4 (Oct–Dec)</option>
+                  </optgroup>
+                  <optgroup label="By Year">
+                    ${(this.data.available_years || [])
+                      .map((y) => `<option value="year:${y}" ${this.maxIrrGranularity === `year:${y}` ? 'selected' : ''}>Year ${y}</option>`)
+                      .join('')}
+                  </optgroup>
+                </select>
+                <select class="ixd-select" data-ixd-mi-site aria-label="Maximum irradiation plant" style="padding:1px 4px;font-size:10px;line-height:1.4;min-width:0;flex:1;">
+                  <option value="" ${!this.maxIrrSite ? 'selected' : ''}>All Plants</option>
+                  ${sites.map((st) => `<option value="${st.id}" ${String(this.maxIrrSite) === String(st.id) ? 'selected' : ''}>${st.name}</option>`).join('')}
+                </select>
+              </div>
+              <div class="value" style="margin-top:4px;">${fmtNum((this.data.max_irr && this.data.max_irr.val) || 0, 2)} kWh/m²</div>
+              ${this.data.max_irr && this.data.max_irr.diff_pct !== null && this.data.max_irr.diff_pct !== undefined
+                ? `<div class="ixd-delta ${this.data.max_irr.diff_pct >= 0 ? 'good' : 'bad'}">
+                    <span>${this.data.max_irr.diff_pct >= 0 ? '+' : ''}${fmtNum(this.data.max_irr.diff_pct, 1)}% (${this.data.max_irr.diff_val >= 0 ? '+' : ''}${fmtNum(this.data.max_irr.diff_val, 2)} kWh/m²)</span>
+                    <span class="vs">vs avg</span>
+                  </div>`
+                : ''}
+              <div style="font-size:11.5px;color:var(--muted);margin-top:6px;">
+                ${this.data.max_irr && this.data.max_irr.date ? `${this.data.max_irr.site_name} · ${this.data.max_irr.date}` : 'No irradiation data'}
+              </div>
             </article>
           </section>
 
@@ -1031,6 +1105,55 @@
         cmpClearBtn.addEventListener('click', () => {
           this.cmpStart = '';
           this.cmpEnd = '';
+          this._fetchData();
+        });
+      }
+      const mgTillDateBtn = this.viewEl.querySelector('[data-ixd-mg-till-date]');
+      const mgGranSel = this.viewEl.querySelector('[data-ixd-mg-gran]');
+      const mgPeriodSel = this.viewEl.querySelector('[data-ixd-mg-period]');
+      const mgSiteSel = this.viewEl.querySelector('[data-ixd-mg-site]');
+      if (mgGranSel) {
+        mgGranSel.addEventListener('change', () => {
+          this.maxGenGranularity = mgGranSel.value;
+          this._fetchData();
+        });
+      }
+      if (mgTillDateBtn) {
+        mgTillDateBtn.addEventListener('click', () => {
+          this.maxGenPeriod = this.maxGenPeriod === 'all' ? '' : 'all';
+          this._fetchData();
+        });
+      }
+      if (mgPeriodSel) {
+        mgPeriodSel.addEventListener('change', () => {
+          this.maxGenPeriod = mgPeriodSel.value;
+          this._fetchData();
+        });
+      }
+      if (mgSiteSel) {
+        mgSiteSel.addEventListener('change', () => {
+          this.maxGenSite = mgSiteSel.value;
+          this._fetchData();
+        });
+      }
+      const miTillDateBtn = this.viewEl.querySelector('[data-ixd-mi-till-date]');
+      const miGranSel = this.viewEl.querySelector('[data-ixd-mi-gran]');
+      const miSiteSel = this.viewEl.querySelector('[data-ixd-mi-site]');
+      if (miTillDateBtn) {
+        miTillDateBtn.addEventListener('click', () => {
+          this.maxIrrPeriod = this.maxIrrPeriod === 'all' ? '' : 'all';
+          this._fetchData();
+        });
+      }
+      if (miGranSel) {
+        miGranSel.addEventListener('change', () => {
+          this.maxIrrGranularity = miGranSel.value;
+          this._fetchData();
+        });
+      }
+      if (miSiteSel) {
+        miSiteSel.addEventListener('change', () => {
+          this.maxIrrSite = miSiteSel.value;
           this._fetchData();
         });
       }

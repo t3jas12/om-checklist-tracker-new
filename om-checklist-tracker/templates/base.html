@@ -148,17 +148,58 @@
               </div>
             </li>
             {% endif %}
+            <li class="reui-nav-item">
+              <a class="reui-nav-link" href="{% url 'our-team' %}" data-active="{% if uname == 'our-team' or uname == 'our-team-settings' %}true{% else %}false{% endif %}">Our Team</a>
+            </li>
           </ul>
           {% endwith %}
         {% else %}
           <a href="{% url 'dashboard' %}" {% if request.resolver_match.url_name == 'dashboard' or request.resolver_match.url_name == 'checklist-form' or request.resolver_match.url_name == 'finalize-checklist' %}style="color:var(--green)"{% endif %}>Checklist</a>
           {% if request.user|has_dgpr_access %}<a href="{% url 'dgpr:dashboard' %}" class="dgpr-nav-btn {% if request.resolver_match.app_name == 'dgpr' %}active{% endif %}">DPGR</a>{% endif %}
+          <a href="{% url 'our-team' %}" {% if request.resolver_match.url_name == 'our-team' %}style="color:var(--green)"{% endif %}>Our Team</a>
           <a href="{% url 'rewards' %}" {% if request.resolver_match.url_name == 'rewards' %}style="color:var(--green)"{% endif %}>Rewards</a>
           <a href="{% url 'history' %}" {% if request.resolver_match.url_name == 'history' %}style="color:var(--green)"{% endif %}>History</a>
         {% endif %}
       </nav>
-      <div class="account">
-        <button type="button" class="theme-switch-btn" data-site-theme-toggle data-role-label="{% if request.user.is_staff %}Fleet Admin{% else %}Site Operator{% endif %}" aria-label="Switch to dark mode" aria-pressed="false" title="Toggle Light / Dark Mode">☾</button>
+      <div class="account" style="position:relative;">
+        <div data-theme-palette-wrap style="position:relative;display:inline-flex;align-items:center;">
+          <button type="button" class="theme-switch-btn" data-theme-palette-btn aria-expanded="false" title="Theme Color Picker" style="display:inline-flex;align-items:center;justify-content:center;padding:5px;border-radius:999px;">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <defs>
+                <linearGradient id="om-cw-1" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#ef4444"/><stop offset="25%" stop-color="#f59e0b"/><stop offset="50%" stop-color="#10b981"/><stop offset="75%" stop-color="#3b82f6"/><stop offset="100%" stop-color="#a855f7"/>
+                </linearGradient>
+              </defs>
+              <circle cx="12" cy="12" r="9.5" fill="url(#om-cw-1)" stroke="rgba(255,255,255,0.45)" stroke-width="1.2"/>
+              <circle cx="12" cy="12" r="3.2" fill="var(--surface)"/>
+            </svg>
+          </button>
+          <div data-theme-palette-menu style="display:none;position:absolute;right:0;top:calc(100% + 6px);width:196px;padding:8px;border-radius:12px;background:var(--surface);border:1px solid var(--line);box-shadow:0 16px 36px -12px rgba(0,0,0,0.5);backdrop-filter:blur(16px);z-index:200;color:var(--ink);">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;">
+              <strong style="font-size:11px;">Theme <code data-theme-hex style="font-size:10px;font-weight:500;color:var(--muted);margin-left:4px;">#0b1622</code></strong>
+              <button type="button" data-theme-reset style="border:0;background:none;color:var(--muted);font-size:10px;cursor:pointer;text-decoration:underline;">Reset</button>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:5px;">
+              <button type="button" data-theme-base="light" style="padding:3px 4px;border-radius:7px;border:1px solid var(--line);background:#f8fafc;color:#0f172a;font-size:10.5px;font-weight:700;cursor:pointer;">☀ Light</button>
+              <button type="button" data-theme-base="dark" style="padding:3px 4px;border-radius:7px;border:1px solid var(--line);background:#0f172a;color:#f8fafc;font-size:10.5px;font-weight:700;cursor:pointer;">☾ Dark</button>
+            </div>
+            <div style="position:relative;width:100%;height:56px;border-radius:7px;overflow:hidden;border:1px solid var(--line);margin-bottom:5px;cursor:crosshair;">
+              <canvas data-theme-spectrum width="180" height="56" style="width:100%;height:100%;display:block;"></canvas>
+              <span data-theme-cursor style="position:absolute;width:8px;height:8px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 2px #000;transform:translate(-50%,-50%);pointer-events:none;left:50%;top:50%;"></span>
+            </div>
+            <input type="range" data-theme-val min="5" max="100" value="18" style="width:100%;height:5px;margin-bottom:5px;accent-color:var(--green);cursor:pointer;" title="Brightness" />
+            <div style="display:grid;grid-template-columns:repeat(8,1fr);gap:4px;">
+              <button type="button" data-theme-dot="#0b1622" style="width:15px;height:15px;border-radius:50%;border:1px solid var(--line);background:#0b1622;cursor:pointer;"></button>
+              <button type="button" data-theme-dot="#1e1b4b" style="width:15px;height:15px;border-radius:50%;border:1px solid var(--line);background:#1e1b4b;cursor:pointer;"></button>
+              <button type="button" data-theme-dot="#064e3b" style="width:15px;height:15px;border-radius:50%;border:1px solid var(--line);background:#064e3b;cursor:pointer;"></button>
+              <button type="button" data-theme-dot="#4c0519" style="width:15px;height:15px;border-radius:50%;border:1px solid var(--line);background:#4c0519;cursor:pointer;"></button>
+              <button type="button" data-theme-dot="#172554" style="width:15px;height:15px;border-radius:50%;border:1px solid var(--line);background:#172554;cursor:pointer;"></button>
+              <button type="button" data-theme-dot="#ecfdf5" style="width:15px;height:15px;border-radius:50%;border:1px solid var(--line);background:#ecfdf5;cursor:pointer;"></button>
+              <button type="button" data-theme-dot="#e0f2fe" style="width:15px;height:15px;border-radius:50%;border:1px solid var(--line);background:#e0f2fe;cursor:pointer;"></button>
+              <button type="button" data-theme-dot="#fdf2f8" style="width:15px;height:15px;border-radius:50%;border:1px solid var(--line);background:#fdf2f8;cursor:pointer;"></button>
+            </div>
+          </div>
+        </div>
         {% if not request.user.is_staff %}
           {% operator_header_profile request as hdr_avatar %}
           {% if hdr_avatar.photo_data_uri %}
@@ -254,6 +295,160 @@
     }
 
     window.__omSetTheme = applyTheme;
+
+    function hexLum(h) {
+      var v = parseInt(h.replace('#', ''), 16);
+      var r = (v >> 16) & 255, g = (v >> 8) & 255, b = v & 255;
+      return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    }
+
+    function applyCustomGradient(c1, c2, forcedMode) {
+      var avgLum = (hexLum(c1) + hexLum(c2)) / 2;
+      var mode = forcedMode || (avgLum > 0.36 ? 'light' : 'dark');
+      applyTheme(mode, false);
+      var grad = 'linear-gradient(135deg, ' + c1 + ' 0%, ' + c2 + ' 100%)';
+      var root = document.documentElement;
+      root.style.setProperty('--bg', c2);
+      if (mode === 'light') {
+        root.style.setProperty('--ink', '#0f172a');
+        root.style.setProperty('--muted', '#334155');
+        root.style.setProperty('--surface', 'rgba(255, 255, 255, 0.84)');
+        root.style.setProperty('--line', 'rgba(15, 23, 42, 0.14)');
+      } else {
+        root.style.setProperty('--ink', '#f8fafc');
+        root.style.setProperty('--muted', '#cbd5e1');
+        root.style.setProperty('--surface', 'rgba(15, 23, 42, 0.72)');
+        root.style.setProperty('--line', 'rgba(255, 255, 255, 0.16)');
+      }
+      document.body.style.background = grad;
+      document.body.style.backgroundAttachment = 'fixed';
+      var ixdRoot = document.querySelector('[data-ixd-root]');
+      if (ixdRoot) ixdRoot.style.setProperty('--bg-color', 'transparent');
+      try { localStorage.setItem('om-site-custom-theme', JSON.stringify({ c1: c1, c2: c2, mode: mode })); } catch (e) {}
+    }
+
+    function clearCustomGradient(mode) {
+      var root = document.documentElement;
+      root.style.removeProperty('--bg');
+      root.style.removeProperty('--ink');
+      root.style.removeProperty('--muted');
+      root.style.removeProperty('--surface');
+      root.style.removeProperty('--line');
+      document.body.style.background = '';
+      document.body.style.backgroundAttachment = '';
+      var ixdRoot = document.querySelector('[data-ixd-root]');
+      if (ixdRoot) ixdRoot.style.removeProperty('--bg-color');
+      try { localStorage.removeItem('om-site-custom-theme'); } catch (e) {}
+      applyTheme(mode || 'light', true);
+    }
+
+    try {
+      var savedCustom = JSON.parse(localStorage.getItem('om-site-custom-theme') || 'null');
+      if (savedCustom && savedCustom.c1 && savedCustom.c2) {
+        applyCustomGradient(savedCustom.c1, savedCustom.c2, savedCustom.mode);
+      }
+    } catch (e) {}
+
+    var palWrap = document.querySelector('[data-theme-palette-wrap]');
+    var palBtn = document.querySelector('[data-theme-palette-btn]');
+    var palMenu = document.querySelector('[data-theme-palette-menu]');
+    if (palWrap && palBtn && palMenu) {
+      var palTimer = null;
+      function openPal() {
+        if (palTimer) clearTimeout(palTimer);
+        palMenu.style.display = 'block';
+        palBtn.setAttribute('aria-expanded', 'true');
+      }
+      function closePalDelayed() {
+        if (palTimer) clearTimeout(palTimer);
+        palTimer = setTimeout(function () {
+          palMenu.style.display = 'none';
+          palBtn.setAttribute('aria-expanded', 'false');
+        }, 160);
+      }
+      palWrap.addEventListener('mouseenter', openPal);
+      palWrap.addEventListener('mouseleave', closePalDelayed);
+      palBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (palMenu.style.display === 'block') {
+          palMenu.style.display = 'none';
+          palBtn.setAttribute('aria-expanded', 'false');
+        } else {
+          openPal();
+        }
+      });
+      palMenu.addEventListener('click', function (ev) { ev.stopPropagation(); });
+      document.addEventListener('click', function () {
+        palMenu.style.display = 'none';
+        palBtn.setAttribute('aria-expanded', 'false');
+      });
+      var spec = palMenu.querySelector('[data-theme-spectrum]');
+      var curDot = palMenu.querySelector('[data-theme-cursor]');
+      var valSlider = palMenu.querySelector('[data-theme-val]');
+      var hexOut = palMenu.querySelector('[data-theme-hex]');
+      var curH = 210, curS = 0.65;
+
+      function hsvToHex(h, s, v) {
+        var c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
+        var r = 0, g = 0, b = 0;
+        if (h < 60) { r = c; g = x; } else if (h < 120) { r = x; g = c; }
+        else if (h < 180) { g = c; b = x; } else if (h < 240) { g = x; b = c; }
+        else if (h < 300) { r = x; b = c; } else { r = c; b = x; }
+        var toH = function (n) { return ('0' + Math.round((n + m) * 255).toString(16)).slice(-2); };
+        return '#' + toH(r) + toH(g) + toH(b);
+      }
+
+      function drawSpectrum() {
+        if (!spec) return;
+        var ctx = spec.getContext('2d'), w = spec.width, h = spec.height;
+        var gH = ctx.createLinearGradient(0, 0, w, 0);
+        gH.addColorStop(0, '#ff0000'); gH.addColorStop(0.17, '#ffff00'); gH.addColorStop(0.33, '#00ff00');
+        gH.addColorStop(0.5, '#00ffff'); gH.addColorStop(0.67, '#0000ff'); gH.addColorStop(0.83, '#ff00ff'); gH.addColorStop(1, '#ff0000');
+        ctx.fillStyle = gH; ctx.fillRect(0, 0, w, h);
+        var gS = ctx.createLinearGradient(0, 0, 0, h);
+        gS.addColorStop(0, 'rgba(255,255,255,0)'); gS.addColorStop(1, '#ffffff');
+        ctx.fillStyle = gS; ctx.fillRect(0, 0, w, h);
+      }
+      drawSpectrum();
+
+      function applySpectrumColor() {
+        var v = valSlider ? Number(valSlider.value) / 100 : 0.2;
+        var hex = hsvToHex(curH, curS, v);
+        var darkEdge = hsvToHex(curH, Math.min(1, curS + 0.1), Math.max(0.04, v * 0.65));
+        if (hexOut) hexOut.textContent = hex;
+        applyCustomGradient(hex, darkEdge);
+      }
+
+      if (spec) {
+        var dragging = false;
+        var pickAt = function (ev) {
+          var rect = spec.getBoundingClientRect();
+          var x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+          var y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+          curH = x * 360;
+          curS = 1 - y;
+          if (curDot) { curDot.style.left = (x * 100) + '%'; curDot.style.top = (y * 100) + '%'; }
+          applySpectrumColor();
+        };
+        spec.addEventListener('mousedown', function (ev) { dragging = true; pickAt(ev); });
+        window.addEventListener('mousemove', function (ev) { if (dragging) pickAt(ev); });
+        window.addEventListener('mouseup', function () { dragging = false; });
+      }
+      if (valSlider) valSlider.addEventListener('input', applySpectrumColor);
+
+      palMenu.querySelectorAll('[data-theme-base]').forEach(function (b) {
+        b.addEventListener('click', function () { clearCustomGradient(b.getAttribute('data-theme-base')); });
+      });
+      var resetBtn = palMenu.querySelector('[data-theme-reset]');
+      if (resetBtn) resetBtn.addEventListener('click', function () { clearCustomGradient('light'); });
+      palMenu.querySelectorAll('[data-theme-dot]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var hex = b.getAttribute('data-theme-dot');
+          if (hexOut) hexOut.textContent = hex;
+          applyCustomGradient(hex, hex);
+        });
+      });
+    }
     applyTheme(document.documentElement.getAttribute('data-theme') || 'light', false);
 
     document.querySelectorAll('[data-site-theme-toggle]').forEach(function (btn) {
