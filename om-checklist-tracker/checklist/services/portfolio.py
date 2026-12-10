@@ -1,4 +1,5 @@
 import calendar
+import math
 from collections import defaultdict
 from datetime import date, timedelta
 
@@ -126,7 +127,7 @@ def _resolve_period_window(period, today, custom_month=None, start_date_str=None
     return "month", today.replace(day=1), today, today.strftime("%B %Y")
 
 
-_RING_COLORS = ["#38bdf8", "#f43f5e", "#84cc16", "#f59e0b", "#a855f7"]
+_RING_COLORS = ["#22d3ee", "#fb7185", "#a3e635", "#fbbf24", "#c084fc"]
 
 
 def build_portfolio_overview_payload(
@@ -454,27 +455,40 @@ def build_portfolio_overview_payload(
         raw_ring_data.sort(key=lambda item: (-item[1], item[0].name.lower()))
         max_trees_exact = max((t_ex for _, t_ex, _ in raw_ring_data), default=0.0)
         tree_rings_total = sum(t_cnt for _, _, t_cnt in raw_ring_data)
-        # Outermost ring starts at r=86 and steps inward by 13px for up to 5 rings
+        # Outermost ring starts at r=109 and steps inward by 14px for thicker 11.5px strokes
         for idx, (s, t_exact, t_count) in enumerate(raw_ring_data):
-            radius = 86 - (idx * 13)
-            circ = round(2 * 3.14159265 * radius, 2)
-            max_arc = circ * 0.78  # ~280deg sweep so the max site fills most of the ring
+            radius = 109 - (idx * 14)
+            circ = round(2 * math.pi * radius, 2)
+            sweep_deg = 280.0
+            max_arc = circ * (sweep_deg / 360.0)
             ratio = (t_exact / max_trees_exact) if max_trees_exact > 0 else 0.0
-            if t_exact > 0 and ratio < 0.06:
-                ratio = 0.06
-            arc_len = round(max_arc * ratio, 2)
+            visual_ratio = ratio * 0.90  # Max percentile fills ~90% of the ring sweep
+            if t_exact > 0 and visual_ratio < 0.06:
+                visual_ratio = 0.06
+            arc_len = round(max_arc * visual_ratio, 2)
+            angle_rad = math.radians(140.0 + (sweep_deg * visual_ratio))
+            tip_x = round(125.0 + radius * math.cos(angle_rad), 1)
+            tip_y = round(125.0 + radius * math.sin(angle_rad), 1)
+            lbl_str = f"{t_count:,}"
+            pill_w = max(24, len(lbl_str) * 6 + 10)
             tree_rings.append({
                 "index": idx,
                 "site_id": s.id,
                 "site_name": s.name,
                 "short_name": s.name[:16] + ("…" if len(s.name) > 16 else ""),
                 "trees_count": t_count,
+                "trees_label": lbl_str,
                 "trees_exact": t_exact,
                 "color": _RING_COLORS[idx % len(_RING_COLORS)],
                 "radius": radius,
                 "circumference": circ,
                 "track_len": round(max_arc, 2),
                 "arc_len": arc_len,
+                "tip_x": tip_x,
+                "tip_y": tip_y,
+                "pill_w": pill_w,
+                "pill_x": round(tip_x - (pill_w / 2.0), 1),
+                "pill_y": round(tip_y - 8.5, 1),
                 "pct_of_max": round((t_exact / max_trees_exact) * 100.0, 1) if max_trees_exact > 0 else 0.0,
             })
 

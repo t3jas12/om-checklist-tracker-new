@@ -3976,20 +3976,31 @@ html[data-theme="dark"] .pf-site-option:hover{background:rgba(255,255,255,.06)}
 .impact-legend-dot{width:8px;height:8px;border-radius:999px;flex-shrink:0}
 .impact-ring-viz{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
 .impact-ring-caption{font-size:11px;font-weight:700;color:var(--muted);text-align:center}
-.impact-svg-wrap{position:relative;width:220px;height:220px;display:flex;align-items:center;justify-content:center}
-.impact-rings-svg{width:220px;height:220px;overflow:visible}
-.impact-ring-track{color:rgba(15,35,29,.08)}
+.impact-svg-wrap{position:relative;width:250px;height:250px;display:flex;align-items:center;justify-content:center}
+.impact-rings-svg{width:250px;height:250px;overflow:visible}
+.impact-ring-track{color:rgba(15,35,29,.12)}
 .impact-ring-group{cursor:pointer;transition:opacity .2s ease}
 .impact-ring-arc{transition:stroke-width .18s ease,filter .18s ease}
-.impact-ring-group.is-dimmed{opacity:.26}
-.impact-ring-group.is-active .impact-ring-arc{stroke-width:12;filter:drop-shadow(0 0 6px currentColor)}
-.impact-ring-center{position:absolute;width:96px;height:96px;border-radius:999px;background:radial-gradient(circle at center,#ffffff 55%,#dcfce7 88%,#bbf7d0 100%);border:1.5px solid rgba(34,197,94,.42);box-shadow:inset 0 0 14px rgba(22,163,74,.24),0 8px 24px rgba(15,35,29,.14);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8px;pointer-events:none}
-.impact-ring-center strong{font:800 22px/1.1 Manrope,sans-serif;color:#0f231d}
-.impact-ring-center span{font:800 9.5px/1.15 Manrope,sans-serif;color:#536b63;letter-spacing:.04em;margin-top:3px;max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.impact-ring-pill rect{stroke:rgba(255,255,255,.92);stroke-width:1.4}
+.impact-ring-pill text{font:800 9.5px/1 Manrope,sans-serif;fill:#09111a;pointer-events:none}
+.impact-ring-group.is-dimmed{opacity:.24}
+.impact-ring-group.is-active .impact-ring-arc{stroke-width:13;filter:drop-shadow(0 0 7px currentColor)}
+.impact-ring-center{position:absolute;width:76px;height:76px;border-radius:999px;background:radial-gradient(circle at center,#ffffff 55%,#dcfce7 88%,#bbf7d0 100%);border:1.5px solid rgba(34,197,94,.42);box-shadow:inset 0 0 12px rgba(22,163,74,.24),0 8px 22px rgba(15,35,29,.14);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:6px;pointer-events:auto;cursor:default;transition:transform .16s ease}
+.impact-ring-center:hover{transform:scale(1.03)}
+.impact-ring-center strong{font:800 18px/1.1 Manrope,sans-serif;color:#0f231d}
+.impact-ring-center span{font:800 8.5px/1.15 Manrope,sans-serif;color:#536b63;letter-spacing:.04em;margin-top:2px;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-theme="dark"] .impact-stat-icon.co2{background:rgba(129,140,248,.18);color:#a5b4fc;border-color:rgba(129,140,248,.35)}
 html[data-theme="dark"] .impact-stat-icon.coal{background:rgba(251,113,133,.18);color:#fda4af;border-color:rgba(251,113,133,.35)}
 html[data-theme="dark"] .impact-legend-chip{background:#132338;border-color:rgba(255,255,255,.14);color:var(--ink)}
 html[data-theme="dark"] .impact-legend-chip:hover,html[data-theme="dark"] .impact-legend-chip.is-active{background:rgba(16,185,129,.16);border-color:rgba(52,211,153,.45)}
-html[data-theme="dark"] .impact-ring-track{color:rgba(255,255,255,.08)}
-html[data-theme="dark"] .impact-ring-center{background:radial-gradient(circle at center,#ffffff 55%,#dcfce7 88%,#bbf7d0 100%);border-color:rgba(74,222,128,.5);box-shadow:inset 0 0 15px rgba(22,163,74,.28),0 10px 26px rgba(0,0,0,.48)}
+html[data-theme="dark"] .impact-ring-card{background:linear-gradient(145deg,rgba(19,35,56,.95),rgba(10,19,32,.96));border-color:rgba(148,163,184,.24);box-shadow:0 18px 36px rgba(0,0,0,.45)}
+html[data-theme="dark"] .impact-ring-track{color:rgba(148,163,184,.22)}
+html[data-theme="dark"] .impact-ring-arc{filter:drop-shadow(0 0 4px rgba(0,0,0,.55))}
+html[data-theme="dark"] .impact-ring-pill rect{stroke:#0b1622;stroke-width:1.6}
+html[data-theme="dark"] .impact-ring-center{background:radial-gradient(circle at center,#ffffff 55%,#dcfce7 88%,#bbf7d0 100%);border-color:rgba(74,222,128,.58);box-shadow:inset 0 0 13px rgba(22,163,74,.28),0 10px 28px rgba(0,0,0,.55)}
+
+/* Admin Settings Portfolio Access Accounts Form (Light, Dark & Custom Theme safe) */
+.portfolio-access-form{display:grid;gap:14px;margin-bottom:20px;padding:16px;border-radius:10px;background:rgba(15,35,29,.03);border:1px solid var(--line);color:var(--ink)}
+html[data-theme="dark"] .portfolio-access-form{background:rgba(255,255,255,.04);border-color:var(--line);color:var(--ink)}
+html[data-theme="dark"] .portfolio-access-form label,html[data-theme="dark"] .portfolio-access-form span{color:var(--ink) !important}
 @media(max-width:780px){.impact-ring-card{grid-template-columns:1fr}}

@@ -2468,7 +2468,7 @@ class NavAndFloatPrecisionTests(TestCase):
         # Theme toggle replaces role chip in account header and syncs om-site-theme
         self.assertIn('data-site-theme-toggle', html)
         self.assertIn('om-site-theme', html)
-        self.assertIn('app.css?v=33', html)
+        self.assertIn('app.css?v=35', html)
         self.assertIn('theme-transition', html)
 
         # Map settings uses DC Capacity (MWp) instead of Generation (MWh)
@@ -3088,9 +3088,12 @@ class AdminShiftCalendarTests(TestCase):
         self.assertIn("Standard Coal Savings (Tonnes)", multi_html)
         # Current month trees: Site A = round(708/21)=34, Site B = round(3540/21)=169 -> total 203
         self.assertIn('data-default-total="203"', multi_html)
-        # Site B (max) fills 100% of ring, Site A fills 20%
+        # Site B (max) fills 100% of ring, Site A fills 20%; inline value pills render on rings
         self.assertIn("100%", multi_html)
         self.assertIn("20%", multi_html)
+        self.assertIn('class="impact-ring-pill"', multi_html)
+        self.assertIn(">169</text>", multi_html)
+        self.assertIn(">34</text>", multi_html)
 
         # Custom month & single-site toggle shows 3-box view without comparing rings
         cm_resp = self.client.get(f"/?sites={self.site_a.pk}&period=custom_month&custom_month={last_m_end:%Y-%m}")

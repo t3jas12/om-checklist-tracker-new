@@ -179,31 +179,49 @@
   <div class="impact-ring-viz">
     <div class="impact-ring-caption">Equivalent Tree Planting (U.S. EPA)</div>
     <div class="impact-svg-wrap">
-      <svg class="impact-rings-svg" viewBox="0 0 220 220" role="img" aria-label="Last month trees planted across compared solar sites">
+      <svg class="impact-rings-svg" viewBox="0 0 250 250" role="img" aria-label="Equivalent tree planting across compared solar sites">
         {% for ring in overview.tree_rings %}
-          <g class="impact-ring-group" data-ring-group="{{ ring.index }}" data-ring-trees="{{ ring.trees_count }}" data-ring-name="{{ ring.short_name }}" transform="rotate(140 110 110)">
-            <circle
-              cx="110"
-              cy="110"
-              r="{{ ring.radius }}"
-              fill="none"
-              stroke="currentColor"
-              class="impact-ring-track"
-              stroke-width="10"
-              stroke-dasharray="{{ ring.track_len }} {{ ring.circumference }}"
-              stroke-linecap="round"
-            />
-            <circle
-              cx="110"
-              cy="110"
-              r="{{ ring.radius }}"
-              fill="none"
-              stroke="{{ ring.color }}"
-              class="impact-ring-arc"
-              stroke-width="10"
-              stroke-dasharray="{{ ring.arc_len }} {{ ring.circumference }}"
-              stroke-linecap="round"
-            />
+          <g class="impact-ring-group" data-ring-group="{{ ring.index }}" data-ring-trees="{{ ring.trees_count }}" data-ring-name="{{ ring.short_name }}">
+            <g transform="rotate(140 125 125)">
+              <circle
+                cx="125"
+                cy="125"
+                r="{{ ring.radius }}"
+                fill="none"
+                stroke="currentColor"
+                class="impact-ring-track"
+                stroke-width="11.5"
+                stroke-dasharray="{{ ring.track_len }} {{ ring.circumference }}"
+                stroke-linecap="round"
+              />
+              <circle
+                cx="125"
+                cy="125"
+                r="{{ ring.radius }}"
+                fill="none"
+                stroke="{{ ring.color }}"
+                class="impact-ring-arc"
+                stroke-width="11.5"
+                stroke-dasharray="{{ ring.arc_len }} {{ ring.circumference }}"
+                stroke-linecap="round"
+              />
+            </g>
+            <g class="impact-ring-pill">
+              <rect
+                x="{{ ring.pill_x }}"
+                y="{{ ring.pill_y }}"
+                width="{{ ring.pill_w }}"
+                height="17"
+                rx="8.5"
+                fill="{{ ring.color }}"
+              />
+              <text
+                x="{{ ring.tip_x }}"
+                y="{{ ring.tip_y }}"
+                text-anchor="middle"
+                dominant-baseline="central"
+              >{{ ring.trees_label }}</text>
+            </g>
           </g>
         {% endfor %}
       </svg>
@@ -524,6 +542,9 @@
         activateRing(ch.getAttribute('data-ring-hover'), ch.getAttribute('data-ring-trees'), ch.getAttribute('data-ring-name'));
       });
     });
+    if (centerBox) {
+      centerBox.addEventListener('mouseenter', resetRings);
+    }
     ringWidget.addEventListener('mouseleave', resetRings);
   }
 
