@@ -531,7 +531,7 @@
       {% csrf_token %}
       <input type="hidden" name="site" value="{{ site.id }}">
       <input type="hidden" name="month" value="{{ month_str }}">
-      <div style="display:grid; grid-template-columns: minmax(180px, 250px) 1fr; gap:12px; align-items:start;">
+      <div class="dgpr-remark-grid" style="display:grid; grid-template-columns: minmax(180px, 250px) 1fr; gap:12px; align-items:start;">
         <div>
           <label for="id_lowest_inverter_name" style="display:block;font-size:11px;font-weight:700;color:#53645d;margin-bottom:5px;">Lowest Performing Inverter</label>
           <input id="id_lowest_inverter_name" type="text" name="lowest_inverter_name" value="{{ lowest_inverter_name }}" placeholder="e.g., Inverter 2" style="width:100%;border:1px solid #dfe7e2;border-radius:7px;padding:9px 11px;font-size:12px;">

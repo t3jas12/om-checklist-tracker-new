@@ -988,3 +988,142 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Mobile & Touch Responsive Refinements */
+.ixd-stack > *,
+.ixd-row-a > *,
+.ixd-row-c > *,
+.ixd-grid-4 > *,
+.ixd-grid-3 > *,
+.ixd-card {
+  min-width: 0;
+}
+
+details.twin {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 768px) {
+  .ixd-shell {
+    padding: 12px 10px 44px;
+  }
+
+  .ixd {
+    padding: 16px 14px;
+    border-radius: 20px;
+  }
+
+  .ixd-top {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .ixd-tabs {
+    order: 3;
+    flex: 1 0 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ixd-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ixd-controls {
+    margin-left: auto;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .ixd-frost {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .ixd-shell {
+    padding: 8px 8px 36px;
+  }
+
+  .ixd {
+    padding: 14px 12px;
+    border-radius: 18px;
+  }
+
+  .ixd-toolbar {
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .ixd-toolbar h1 {
+    font-size: 19px;
+  }
+
+  .ixd-seg {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ixd-seg button {
+    padding: 6px 10px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .ixd-card {
+    padding: 15px 13px;
+    border-radius: 18px;
+  }
+
+  .ixd-tile {
+    padding: 14px 13px;
+  }
+
+  .ixd-tile .value {
+    font-size: 23px;
+  }
+
+  .ixd-b-chart,
+  .ixd-b-axis {
+    gap: 4px;
+  }
+
+  .ixd-cal-anchor {
+    max-width: 100%;
+  }
+
+  .ixd-cal-popover {
+    left: auto;
+    right: 0;
+    width: min(304px, calc(100vw - 36px));
+    max-width: calc(100vw - 36px);
+  }
+
+  .ixd-cal-input {
+    max-width: 100%;
+  }
+
+  .ixd-inv-remark-foot {
+    flex-wrap: wrap;
+  }
+}
+
+@media (pointer: coarse) {
+  .ixd-tabs button,
+  .ixd-seg button,
+  .ixd-select,
+  .ixd-icon-btn {
+    min-height: 38px;
+  }
+
+  .ixd-cal-nav-btn,
+  .ixd-cal-day {
+    min-width: 34px;
+    min-height: 34px;
+  }
+}

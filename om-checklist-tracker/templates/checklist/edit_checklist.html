@@ -75,7 +75,7 @@
                 </strong>
                 <a href="{% url 'edit-site' row.sc.site.id %}" class="table-action">Manage site →</a>
               </div>
-              <div style="display: grid; grid-template-columns: 110px 1fr auto; gap: 0.6rem; align-items: end;">
+              <div class="checklist-assign-grid" style="display: grid; grid-template-columns: 110px 1fr auto; gap: 0.6rem; align-items: end;">
                 <div>
                   <label style="margin: 0 0 4px; display: block;">Order</label>
                   <input type="number" min="0" step="1" name="sc_position_{{ row.sc.id }}" value="{{ row.position }}">

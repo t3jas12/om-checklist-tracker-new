@@ -37,7 +37,7 @@
       </div>
       <form method="get" style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin: 0;">
         <label for="site-filter" style="font-size: 11px; font-weight: 700; color: var(--muted);">Site:</label>
-        <select name="site" id="site-filter" onchange="this.form.submit()" style="border: 1px solid #cbd5d1; border-radius: 7px; padding: 7px 11px; min-width: 230px; font-size: 12px; background: #fff;">
+        <select name="site" id="site-filter" onchange="this.form.submit()" style="border: 1px solid #cbd5d1; border-radius: 7px; padding: 7px 11px; min-width: min(230px, 100%); max-width: 100%; font-size: 12px; background: #fff;">
           <option value="">— Select a site to view checklists —</option>
           {% for s in filter_sites %}
             <option value="{{ s.id }}" {% if selected_site == s.id|stringformat:'s' %}selected{% endif %}>
