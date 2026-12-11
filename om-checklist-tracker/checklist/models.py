@@ -240,7 +240,7 @@ class Submission(models.Model):
     site = models.ForeignKey(Site, on_delete=models.PROTECT, related_name="submissions")
     template = models.ForeignKey(ChecklistTemplate, on_delete=models.PROTECT, related_name="submissions")
     submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="checklist_submissions")
-    checklist_date = models.DateField()
+    checklist_date = models.DateField(db_index=True)
     submitted_at = models.DateTimeField(default=timezone.now)
     remarks = models.TextField(blank=True)
     signer_name = models.CharField(max_length=160, blank=True)
@@ -249,6 +249,7 @@ class Submission(models.Model):
 
     class Meta:
         ordering = ["-checklist_date", "site__name"]
+        indexes = [models.Index(fields=["site", "checklist_date"], name="sub_site_date_idx")]
         constraints = [models.UniqueConstraint(fields=["site", "template", "checklist_date"], name="one_submission_per_site_template_per_day")]
 
     def clean(self):
@@ -310,15 +311,17 @@ class GlobalSettings(models.Model):
         return now.time().replace(tzinfo=None) < cls.get_solo().deadline
 
     @classmethod
-    def cutoff_summary(cls, now=None):
+    def cutoff_summary(cls, now=None, settings_obj=None):
         now_local = timezone.localtime(now) if now is not None else timezone.localtime()
-        deadline = cls.get_solo().deadline
+        solo = settings_obj or cls.get_solo()
+        deadline = solo.deadline
         now_mins = now_local.hour * 60 + now_local.minute
         dl_mins = deadline.hour * 60 + deadline.minute
         sunrise_mins = 6 * 60
         is_open = now_local.time().replace(tzinfo=None) < deadline
         if not is_open:
             return {
+                "settings_obj": solo,
                 "deadline": deadline,
                 "is_open": False,
                 "is_urgent": False,
@@ -335,6 +338,7 @@ class GlobalSettings(models.Model):
         elapsed = max(0, min(span, now_mins - sunrise_mins))
         pct = int(round((elapsed / span) * 100)) if now_mins >= sunrise_mins else 0
         return {
+            "settings_obj": solo,
             "deadline": deadline,
             "is_open": True,
             "is_urgent": mins_left <= 60,
@@ -379,6 +383,7 @@ class ChecklistDatePermission(models.Model):
 
     class Meta:
         ordering = ["-granted_at"]
+        indexes = [models.Index(fields=["site", "revoked_at", "active_until_date"], name="cl_perm_active_idx")]
 
     def is_active(self, now=None):
         if self.revoked_at is not None:

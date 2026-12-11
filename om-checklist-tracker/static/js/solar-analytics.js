@@ -638,7 +638,7 @@
                     <span>${!this.cmpSiteIds || this.cmpSiteIds.size === 0 ? `All Sites (${sites.length})` : this.cmpSiteIds.size === 1 ? (sites.find((s) => this.cmpSiteIds.has(String(s.id)))?.name || '1 Site') : `${this.cmpSiteIds.size} Sites`}</span>
                     <span style="font-size:10px;opacity:0.7;">▾</span>
                   </button>
-                  <div data-ixd-cmp-dd-menu style="display:${this.cmpDdOpen ? 'block' : 'none'};position:absolute;right:0;top:calc(100% + 6px);min-width:200px;padding:8px;border-radius:14px;background:var(--glass-strong);border:1px solid var(--edge);backdrop-filter:blur(18px);box-shadow:var(--shadow);z-index:20;">
+                  <div data-ixd-cmp-dd-menu style="display:${this.cmpDdOpen ? 'block' : 'none'};position:absolute;right:0;top:calc(100% + 6px);min-width:200px;max-width:calc(100vw - 48px);padding:8px;border-radius:14px;background:var(--glass-strong);border:1px solid var(--edge);backdrop-filter:blur(18px);box-shadow:var(--shadow);z-index:20;">
                     <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text);">
                       <input type="checkbox" data-ixd-cmp-all-cb ${!this.cmpSiteIds || this.cmpSiteIds.size === 0 ? 'checked' : ''} style="accent-color:var(--cat-1);" />
                       <span>All Sites</span>
@@ -716,7 +716,7 @@
             </article>
             <article class="ixd-card ixd-glass ixd-tile">
               <div class="label" style="margin:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Maximum Generation in a Single Day</div>
-              <div style="display:flex;align-items:center;gap:4px;flex-wrap:nowrap;margin-top:5px;">
+              <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:5px;">
                 <button type="button" class="ixd-select" data-ixd-mg-till-date aria-pressed="${this.maxGenPeriod === 'all' ? 'true' : 'false'}" style="padding:1px 6px;font-size:10px;line-height:1.4;white-space:nowrap;cursor:pointer;flex-shrink:0;${this.maxGenPeriod === 'all' ? 'border-color:var(--mint);color:var(--mint);font-weight:700;' : ''}">Max Till Date</button>
                 <select class="ixd-select" data-ixd-mg-gran aria-label="Filter maximum single day generation by month, quarter, or year" style="padding:1px 4px;font-size:10px;line-height:1.4;min-width:0;flex:1;">
                   <option value="daily" ${!this.maxGenGranularity || this.maxGenGranularity === 'daily' ? 'selected' : ''}>All Periods</option>
@@ -760,7 +760,7 @@
             </article>
             <article class="ixd-card ixd-glass ixd-tile">
               <div class="label" style="margin:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Maximum Irradiation in a Single Day</div>
-              <div style="display:flex;align-items:center;gap:4px;flex-wrap:nowrap;margin-top:5px;">
+              <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:5px;">
                 <button type="button" class="ixd-select" data-ixd-mi-till-date aria-pressed="${this.maxIrrPeriod === 'all' ? 'true' : 'false'}" style="padding:1px 6px;font-size:10px;line-height:1.4;white-space:nowrap;cursor:pointer;flex-shrink:0;${this.maxIrrPeriod === 'all' ? 'border-color:var(--mint);color:var(--mint);font-weight:700;' : ''}">Max Till Date</button>
                 <select class="ixd-select" data-ixd-mi-gran aria-label="Filter maximum single day irradiation by month, quarter, or year" style="padding:1px 4px;font-size:10px;line-height:1.4;min-width:0;flex:1;">
                   <option value="daily" ${!this.maxIrrGranularity || this.maxIrrGranularity === 'daily' ? 'selected' : ''}>All Periods</option>
@@ -830,12 +830,12 @@
 
           <div class="ixd-row-c">
             <article class="ixd-card ixd-glass">
-              <div class="ixd-card-head" style="align-items:flex-start;flex-wrap:nowrap;gap:8px;">
+              <div class="ixd-card-head" style="align-items:flex-start;flex-wrap:wrap;gap:8px;">
                 <div style="min-width:0;">
                   <h2>Site Health &amp; PR Breakdown</h2>
                   <p class="sub">Performance Ratio (PR %) on the site</p>
                 </div>
-                <div style="display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:nowrap;flex-shrink:0;">
+                <div style="display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:wrap;max-width:100%;">
                   <input type="date" class="ixd-select" data-ixd-health-start value="${this.healthStart || ''}" aria-label="Health start date" title="From date" style="width:106px;padding:3px 5px;font-size:10.5px;" />
                   <input type="date" class="ixd-select" data-ixd-health-end value="${this.healthEnd || ''}" aria-label="Health end date" title="To date" style="width:106px;padding:3px 5px;font-size:10.5px;" />
                   ${this.healthStart || this.healthEnd ? `<button type="button" class="ixd-select" data-ixd-health-clear style="padding:3px 6px;font-size:10.5px;cursor:pointer;">Reset</button>` : ''}
@@ -844,7 +844,7 @@
                       <span>${!this.healthSiteIds || this.healthSiteIds.size === 0 ? `All Sites (${sites.length})` : this.healthSiteIds.size === 1 ? (sites.find((s) => this.healthSiteIds.has(String(s.id)))?.name || '1 Site') : `${this.healthSiteIds.size} Sites`}</span>
                       <span style="font-size:10px;opacity:0.7;">▾</span>
                     </button>
-                    <div data-ixd-health-dd-menu style="display:${this.healthDdOpen ? 'block' : 'none'};position:absolute;right:0;top:calc(100% + 6px);min-width:200px;padding:8px;border-radius:14px;background:var(--glass-strong);border:1px solid var(--edge);backdrop-filter:blur(18px);box-shadow:var(--shadow);z-index:20;">
+                    <div data-ixd-health-dd-menu style="display:${this.healthDdOpen ? 'block' : 'none'};position:absolute;right:0;top:calc(100% + 6px);min-width:200px;max-width:calc(100vw - 48px);padding:8px;border-radius:14px;background:var(--glass-strong);border:1px solid var(--edge);backdrop-filter:blur(18px);box-shadow:var(--shadow);z-index:20;">
                       <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text);">
                         <input type="checkbox" data-ixd-health-all-cb ${!this.healthSiteIds || this.healthSiteIds.size === 0 ? 'checked' : ''} style="accent-color:var(--cat-1);" />
                         <span>All Sites</span>

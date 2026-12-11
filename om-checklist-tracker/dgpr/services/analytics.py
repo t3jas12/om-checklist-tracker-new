@@ -1,8 +1,19 @@
 from collections import defaultdict
 from datetime import timedelta
 
+from django.conf import settings
+from django.core.cache import cache
 from django.db.models import Avg, Count, Q, Sum
 from django.utils import timezone
+
+_ANALYTICS_VER_KEY = "om:analytics:ver"
+
+
+def invalidate_analytics_cache():
+    try:
+        cache.incr(_ANALYTICS_VER_KEY)
+    except ValueError:
+        cache.set(_ANALYTICS_VER_KEY, 1, timeout=None)
 
 from checklist.models import Site, Submission
 from checklist.services.portfolio import is_stakeholder, stakeholder_sites_qs
@@ -210,6 +221,22 @@ def build_solar_analytics_payload(
     sites = list(sites_qs)
     site_ids = [s.id for s in sites]
 
+    cache_ttl = getattr(settings, "ANALYTICS_CACHE_SECONDS", 0)
+    cache_key = None
+    if cache_ttl > 0:
+        ver = cache.get(_ANALYTICS_VER_KEY, 0)
+        cache_key = (
+            f"om:analytics:{ver}:{'staff' if user.is_staff else 'op'}:{','.join(map(str, site_ids))}:"
+            f"{range_days}:{start_date_str or ''}:{end_date_str or ''}:{cmp_mode}:{cmp_year or ''}:"
+            f"{cmp_month}:{cmp_quarter}:{cmp_half}:{cmp_from}:{cmp_to}:{cmp_years}:"
+            f"{inv_month or ''}:{health_start or ''}:{health_end or ''}:{cmp_start or ''}:{cmp_end or ''}:"
+            f"{max_gen_period or ''}:{max_gen_site or ''}:{max_gen_granularity or ''}:"
+            f"{max_irr_period or ''}:{max_irr_site or ''}:{max_irr_granularity or ''}"
+        )
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+
     latest_dgpr = (
         DgprDailyRecord.objects.filter(site_id__in=site_ids)
         .order_by("-date")
@@ -257,58 +284,14 @@ def build_solar_analytics_payload(
         site_modules[inv.site_id] += inv.total_modules
         site_inv_count[inv.site_id] += 1
 
-    def _period_totals(d0, d1):
-        rec_agg = DgprDailyRecord.objects.filter(
-            site_id__in=site_ids, date__range=(d0, d1)
-        ).aggregate(
-            net_billed_kwh=Sum("net_billed"),
-            avg_irr=Avg("irradiation"),
-            total_recs=Count("id"),
-            on_time_recs=Count("id", filter=Q(is_on_time=True)),
-        )
-        inv_agg = DgprInverterGeneration.objects.filter(
-            daily_record__site_id__in=site_ids,
-            daily_record__date__range=(d0, d1),
-        ).aggregate(
-            gen_kwh=Sum("generation_kwh"),
-            cleaned=Sum("modules_cleaned"),
-        )
-        sub_count = Submission.objects.filter(
-            site_id__in=site_ids, checklist_date__range=(d0, d1)
-        ).count()
-        return {
-            "gen_mwh": round((inv_agg["gen_kwh"] or 0.0) / 1000.0, 2),
-            "net_billed_mwh": round((rec_agg["net_billed_kwh"] or 0.0) / 1000.0, 2),
-            "avg_irr": round(rec_agg["avg_irr"] or 0.0, 2),
-            "modules_cleaned": int(inv_agg["cleaned"] or 0),
-            "total_dgpr": int(rec_agg["total_recs"] or 0),
-            "on_time_dgpr": int(rec_agg["on_time_recs"] or 0),
-            "checklists": int(sub_count),
-        }
-
-    cur_tot = _period_totals(start_date, end_date)
-    prev_tot = _period_totals(prev_start, prev_end)
-
-    # Target MWh across sites for the anchor month (scaled by range_days / 30)
-    target_kwh = (
-        DgprMonthlyTarget.objects.filter(
-            site_id__in=site_ids, year=end_date.year, month=end_date.month
-        ).aggregate(total=Sum("projected_generation_kwh"))["total"]
-        or 0.0
-    )
-    scaled_target_mwh = round((target_kwh / 1000.0) * (effective_days / 30.0), 2)
-    if scaled_target_mwh <= 0:
-        # Fallback nominal benchmark: 4.2 kWh/kWp/day
-        total_dc = sum(site_dc_kwp.values())
-        scaled_target_mwh = round((total_dc * 4.2 * effective_days) / 1000.0, 2)
-
-    # Daily series for current & previous periods
+    # Daily series for current & previous periods (also yields period totals without extra queries)
     def _daily_map(d0, d1):
         rec_rows = (
             DgprDailyRecord.objects.filter(site_id__in=site_ids, date__range=(d0, d1))
             .values("date")
             .annotate(
                 net_kwh=Sum("net_billed"),
+                irr_sum=Sum("irradiation"),
                 irr=Avg("irradiation"),
                 on_time=Count("id", filter=Q(is_on_time=True)),
                 total=Count("id"),
@@ -324,24 +307,80 @@ def build_solar_analytics_payload(
         by_date = {}
         for r in rec_rows:
             by_date[r["date"]] = {
+                "net_kwh": float(r["net_kwh"] or 0.0),
                 "net_mwh": round((r["net_kwh"] or 0.0) / 1000.0, 3),
+                "irr_sum": float(r["irr_sum"] or 0.0),
                 "irr": round(r["irr"] or 0.0, 2),
                 "on_time": int(r["on_time"] or 0),
                 "total": int(r["total"] or 0),
+                "gen_kwh": 0.0,
                 "gen_mwh": 0.0,
                 "cleaned": 0,
             }
         for r in inv_rows:
             dt = r["daily_record__date"]
             entry = by_date.setdefault(
-                dt, {"net_mwh": 0.0, "irr": 0.0, "on_time": 0, "total": 0, "gen_mwh": 0.0, "cleaned": 0}
+                dt,
+                {
+                    "net_kwh": 0.0,
+                    "net_mwh": 0.0,
+                    "irr_sum": 0.0,
+                    "irr": 0.0,
+                    "on_time": 0,
+                    "total": 0,
+                    "gen_kwh": 0.0,
+                    "gen_mwh": 0.0,
+                    "cleaned": 0,
+                },
             )
+            entry["gen_kwh"] = float(r["gen_kwh"] or 0.0)
             entry["gen_mwh"] = round((r["gen_kwh"] or 0.0) / 1000.0, 3)
             entry["cleaned"] = int(r["cleaned"] or 0)
         return by_date
 
     cur_daily_map = _daily_map(start_date, end_date)
     prev_daily_map = _daily_map(prev_start, prev_end)
+
+    sub_counts = Submission.objects.filter(
+        site_id__in=site_ids,
+        checklist_date__range=(min(prev_start, start_date), max(prev_end, end_date)),
+    ).aggregate(
+        cur=Count("id", filter=Q(checklist_date__range=(start_date, end_date))),
+        prev=Count("id", filter=Q(checklist_date__range=(prev_start, prev_end))),
+    )
+
+    def _totals_from_daily(by_date, sub_count):
+        gen_kwh = sum(v["gen_kwh"] for v in by_date.values())
+        net_kwh = sum(v["net_kwh"] for v in by_date.values())
+        irr_sum = sum(v["irr_sum"] for v in by_date.values())
+        total_recs = sum(v["total"] for v in by_date.values())
+        on_time_recs = sum(v["on_time"] for v in by_date.values())
+        cleaned = sum(v["cleaned"] for v in by_date.values())
+        return {
+            "gen_mwh": round(gen_kwh / 1000.0, 2),
+            "net_billed_mwh": round(net_kwh / 1000.0, 2),
+            "avg_irr": round((irr_sum / total_recs) if total_recs else 0.0, 2),
+            "modules_cleaned": int(cleaned),
+            "total_dgpr": int(total_recs),
+            "on_time_dgpr": int(on_time_recs),
+            "checklists": int(sub_count or 0),
+        }
+
+    cur_tot = _totals_from_daily(cur_daily_map, sub_counts["cur"])
+    prev_tot = _totals_from_daily(prev_daily_map, sub_counts["prev"])
+
+    # Target MWh across sites for the anchor month (scaled by range_days / 30)
+    target_kwh = (
+        DgprMonthlyTarget.objects.filter(
+            site_id__in=site_ids, year=end_date.year, month=end_date.month
+        ).aggregate(total=Sum("projected_generation_kwh"))["total"]
+        or 0.0
+    )
+    scaled_target_mwh = round((target_kwh / 1000.0) * (effective_days / 30.0), 2)
+    if scaled_target_mwh <= 0:
+        # Fallback nominal benchmark: 4.2 kWh/kWp/day
+        total_dc = sum(site_dc_kwp.values())
+        scaled_target_mwh = round((total_dc * 4.2 * effective_days) / 1000.0, 2)
 
     daily = []
     for i in range(effective_days):
@@ -396,7 +435,12 @@ def build_solar_analytics_payload(
         r["site_id"]: r
         for r in DgprDailyRecord.objects.filter(site_id__in=site_ids, date__range=(mtd_start, today_ist))
         .values("site_id")
-        .annotate(irr_sum=Sum("irradiation"))
+        .annotate(
+            net_kwh=Sum("net_billed"),
+            irr_sum=Sum("irradiation"),
+            recs=Count("id"),
+            on_time=Count("id", filter=Q(is_on_time=True)),
+        )
     }
     mtd_inv_rows = {
         r["daily_record__site_id"]: r
@@ -446,7 +490,15 @@ def build_solar_analytics_payload(
             }
         )
 
-    db_years = [d.year for d in DgprDailyRecord.objects.filter(site_id__in=site_ids).dates("date", "year", order="DESC")]
+    avail_dates = list(
+        DgprDailyRecord.objects.filter(site_id__in=site_ids)
+        .dates("date", "month", order="DESC")
+    )
+    available_inv_months = [
+        {"value": d.strftime("%Y-%m"), "label": d.strftime("%b %Y")}
+        for d in avail_dates
+    ]
+    db_years = sorted({d.year for d in avail_dates}, reverse=True)
     base_y = end_date.year
     available_years = sorted(set(db_years + list(range(base_y - 4, base_y + 1))), reverse=True)
     anchor_year = int(cmp_year) if (cmp_year and cmp_mode == "year") else (db_years[0] if db_years else end_date.year)
@@ -482,15 +534,6 @@ def build_solar_analytics_payload(
                 inv_period_label = inv_start.strftime("%B %Y")
         except (TypeError, ValueError):
             inv_month = None
-
-    avail_dates = (
-        DgprDailyRecord.objects.filter(site_id__in=site_ids)
-        .dates("date", "month", order="DESC")
-    )
-    available_inv_months = [
-        {"value": d.strftime("%Y-%m"), "label": d.strftime("%b %Y")}
-        for d in avail_dates
-    ]
 
     inv_gen_rows = {
         r["inverter_id"]: r
@@ -594,25 +637,29 @@ def build_solar_analytics_payload(
                 return site_breakdown
 
         try:
-            r_rec_rows = {
-                r["site_id"]: r
-                for r in DgprDailyRecord.objects.filter(site_id__in=site_ids, date__range=(r_start, r_end))
-                .values("site_id")
-                .annotate(
-                    net_kwh=Sum("net_billed"),
-                    irr_sum=Sum("irradiation"),
-                    recs=Count("id"),
-                    on_time=Count("id", filter=Q(is_on_time=True)),
-                )
-            }
-            r_inv_rows = {
-                r["daily_record__site_id"]: r
-                for r in DgprInverterGeneration.objects.filter(
-                    daily_record__site_id__in=site_ids, daily_record__date__range=(r_start, r_end)
-                )
-                .values("daily_record__site_id")
-                .annotate(gen_kwh=Sum("generation_kwh"))
-            }
+            if not (r_start_str or r_end_str):
+                r_rec_rows = mtd_rec_rows
+                r_inv_rows = mtd_inv_rows
+            else:
+                r_rec_rows = {
+                    r["site_id"]: r
+                    for r in DgprDailyRecord.objects.filter(site_id__in=site_ids, date__range=(r_start, r_end))
+                    .values("site_id")
+                    .annotate(
+                        net_kwh=Sum("net_billed"),
+                        irr_sum=Sum("irradiation"),
+                        recs=Count("id"),
+                        on_time=Count("id", filter=Q(is_on_time=True)),
+                    )
+                }
+                r_inv_rows = {
+                    r["daily_record__site_id"]: r
+                    for r in DgprInverterGeneration.objects.filter(
+                        daily_record__site_id__in=site_ids, daily_record__date__range=(r_start, r_end)
+                    )
+                    .values("daily_record__site_id")
+                    .annotate(gen_kwh=Sum("generation_kwh"))
+                }
             p_rec_rows = {}
             p_inv_rows = {}
             if include_prev_month:
@@ -799,7 +846,7 @@ def build_solar_analytics_payload(
         "site_name": best_irr["site__name"] if best_irr else "",
     }
 
-    return {
+    payload = {
         "range_days": effective_days,
         "custom_range": custom_range_active,
         "start_date": start_date.isoformat(),
@@ -834,3 +881,6 @@ def build_solar_analytics_payload(
         "inv_period_label": inv_period_label,
         "available_inv_months": available_inv_months,
     }
+    if cache_key:
+        cache.set(cache_key, payload, timeout=cache_ttl)
+    return payload

@@ -119,6 +119,20 @@
       </tbody>
     </table>
   </div>
+  {% if page_obj.paginator.num_pages > 1 %}
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;margin-top:0.85rem;padding-top:0.75rem;border-top:1px solid var(--line);font-size:12.5px;">
+    <span class="muted">Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ page_obj.paginator.count }} submissions</span>
+    <div style="display:flex;gap:0.4rem;align-items:center;">
+      {% if page_obj.has_previous %}
+        <a class="button secondary" style="padding:0.35rem 0.75rem;font-size:12px;" href="?{% if selected_site %}site={{ selected_site }}&{% endif %}{% if selected_category %}category={{ selected_category|urlencode }}&{% endif %}{% if selected_template %}template={{ selected_template }}&{% endif %}{% if selected_month %}month={{ selected_month }}&{% endif %}page={{ page_obj.previous_page_number }}">← Prev</a>
+      {% endif %}
+      <span class="badge" style="background:#f1f5f3;color:#334e45;">Page {{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+      {% if page_obj.has_next %}
+        <a class="button secondary" style="padding:0.35rem 0.75rem;font-size:12px;" href="?{% if selected_site %}site={{ selected_site }}&{% endif %}{% if selected_category %}category={{ selected_category|urlencode }}&{% endif %}{% if selected_template %}template={{ selected_template }}&{% endif %}{% if selected_month %}month={{ selected_month }}&{% endif %}page={{ page_obj.next_page_number }}">Next →</a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
 </section>
 
 {% if request.user.is_staff %}

@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model, update_session_auth_hash
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
 from django.db import IntegrityError, models, transaction
 from django.db.models import Count, ProtectedError, Q
 from django.http import HttpResponseForbidden, JsonResponse
@@ -309,6 +310,7 @@ def _build_operator_shift_calendar(
     active_dgpr_grants,
     has_dgpr_access,
     site_dc_kwp,
+    assigned_pairs=None,
 ):
     """Build month calendar grid, compliance streak, and per-day quick links for the Operator Dashboard."""
     raw_cal_month = (request.GET.get("cal_month") or "").strip()
@@ -333,16 +335,18 @@ def _build_operator_shift_calendar(
     prev_cal_month = prev_first.strftime("%Y-%m")
     next_cal_month = next_first.strftime("%Y-%m") if next_first <= current_month_first else None
 
-    assigned = list(
-        site.checklists.filter(active=True, template__active=True)
-        .select_related("template")
-        .order_by("position", "template__name", "template_id")
-    )
-    assigned_templates = [sc.template for sc in assigned]
-    if not assigned_templates:
-        fallback = ChecklistTemplate.objects.filter(active=True).order_by("-version").first()
-        if fallback:
-            assigned_templates = [fallback]
+    if assigned_pairs is None:
+        assigned = list(
+            site.checklists.filter(active=True, template__active=True)
+            .select_related("template")
+            .order_by("position", "template__name", "template_id")
+        )
+        assigned_pairs = [(sc.template, sc.position) for sc in assigned]
+        if not assigned_pairs:
+            fallback = ChecklistTemplate.objects.filter(active=True).order_by("-version").first()
+            if fallback:
+                assigned_pairs = [(fallback, None)]
+    assigned_templates = [t for t, _ in assigned_pairs]
     checklist_total = len(assigned_templates)
 
     # Fetch submissions for calendar month + trailing 60 days for streak computation
@@ -461,11 +465,18 @@ def _build_operator_shift_calendar(
         )
         click_url = ""
         if checklist_editable:
-            avail_templates = [
-                opt["template"]
-                for opt in _checklist_options_for_site(site, d, allow_refill=cl_perm)
-                if opt["available"]
-            ]
+            if cl_perm:
+                avail_templates = [t for t, _ in assigned_pairs]
+            else:
+                first_seq_id = next(
+                    (t.pk for t, pos in assigned_pairs if pos and t.pk not in done_map),
+                    None,
+                )
+                avail_templates = [
+                    t
+                    for t, pos in assigned_pairs
+                    if (pos in (0, None) and t.pk not in done_map) or (first_seq_id is not None and t.pk == first_seq_id)
+                ]
             if len(avail_templates) == 1:
                 click_url = f"{checklist_form_url}?template_id={avail_templates[0].id}&date={d_str}"
             else:
@@ -546,6 +557,7 @@ def _build_admin_shift_calendar(
     active_tab,
     by_site_incharges,
     by_key_incharges,
+    reward_settings=None,
 ):
     """Build interactive Admin Shift Calendar (All-Sites Combined heatmap OR Site-filtered drill-down)."""
     raw_site = (request.GET.get("cal_site") or "").strip()
@@ -579,7 +591,8 @@ def _build_admin_shift_calendar(
         except ValueError:
             pass
 
-    reward_settings = GlobalSettings.get_solo()
+    if reward_settings is None:
+        reward_settings = GlobalSettings.get_solo()
     month_str = cal_anchor.strftime("%Y-%m")
     site_name_by_id = {s.id: s.name for s in all_sites}
     inactive_incharge_keys = {
@@ -762,13 +775,13 @@ def _build_admin_shift_calendar(
         }
 
     # Mode 2: All Sites Combined Fleet Heatmap
-    subs_qs = (
+    subs_list = list(
         Submission.objects.filter(site__in=all_sites, checklist_date__range=[cal_start, cal_end])
         .select_related("template", "submitted_by")
         .order_by("submitted_at")
     )
     subs_by_site_day = {}
-    for s in subs_qs:
+    for s in subs_list:
         subs_by_site_day.setdefault((s.site_id, s.checklist_date), []).append(s)
 
     dgpr_qs = (
@@ -909,7 +922,7 @@ def _build_admin_shift_calendar(
     compliance_pct = int(round((completed_days_count / elapsed_days) * 100)) if elapsed_days else 0
     selected_tile = next((t for t in days_payload if t["date"] == cal_selected_date.strftime("%Y-%m-%d")), None)
 
-    fleet_incharges = _collect_checklist_fillers(subs_qs)
+    fleet_incharges = _collect_checklist_fillers(subs_list)
 
     return {
         "mode": "fleet",
@@ -976,7 +989,7 @@ def dashboard(request):
             for rec in DgprDailyRecord.objects.filter(date=today).prefetch_related("inverter_generations")
         }
 
-        site_cat_map = _site_category_map()
+        site_cat_map = _site_category_map() if active_tab == "review" else {}
         by_site_incharges, by_key_incharges = build_incharge_lookup(all_sites)
         rows = []
         fleet_dc_kwp = 0.0
@@ -989,7 +1002,10 @@ def dashboard(request):
         completed_sites_count = 0
 
         for site in all_sites:
-            assigned_checklists = list(site.checklists.filter(active=True).select_related("template").order_by("position"))
+            assigned_checklists = sorted(
+                (sc for sc in site.checklists.all() if sc.active),
+                key=lambda sc: (sc.position, sc.template.name.lower()),
+            )
             subs = site_submissions.get(site.id, [])
             submitted_template_ids = {s.template_id for s in subs}
             total_req = len(assigned_checklists) if assigned_checklists else 1
@@ -1092,33 +1108,45 @@ def dashboard(request):
             "non_op_total": fleet_non_op_total,
         }
 
-        # Inline review tab data
+        # Inline review tab data (only queried when review tab is active)
         review_site_id = request.GET.get("site", "")
         review_template_id = request.GET.get("template", "")
         review_category = request.GET.get("category", "").strip()
         month_start = today.replace(day=1)
         month_end = today.replace(day=calendar.monthrange(today.year, today.month)[1])
-        start_date, end_date = _parse_filter_dates(request, today, today)
-
-        review_qs = Submission.objects.filter(checklist_date__range=[start_date, end_date]).select_related("site", "template", "submitted_by").prefetch_related("answers__item").order_by("-checklist_date", "site__name", "-submitted_at")
-        if review_site_id:
-            review_qs = review_qs.filter(site_id=review_site_id)
-        if review_template_id:
-            review_qs = review_qs.filter(template_id=review_template_id)
-
-        review_submissions = _filter_submissions_by_category(list(review_qs), review_category, site_cat_map)
+        start_date = today
+        end_date = today
+        review_submissions = []
         string_summary_subs = []
         total_non_operational = 0
-        for sub in review_submissions:
-            sub.category = site_cat_map.get((sub.site_id, sub.template_id), sub.template.resolved_category())
-            sub.choice_summary = summarize_submission_choices(sub, list(sub.answers.all()))
-            if sub.choice_summary:
-                string_summary_subs.append(sub)
-                total_non_operational += sub.choice_summary["non_operational_count"]
+        all_templates = []
+        if active_tab == "review":
+            start_date, end_date = _parse_filter_dates(request, today, today)
+            review_qs = (
+                Submission.objects.filter(checklist_date__range=[start_date, end_date])
+                .select_related("site", "template", "submitted_by")
+                .prefetch_related("answers__item")
+                .order_by("-checklist_date", "site__name", "-submitted_at")
+            )
+            if review_site_id:
+                review_qs = review_qs.filter(site_id=review_site_id)
+            if review_template_id:
+                review_qs = review_qs.filter(template_id=review_template_id)
 
-        all_templates = ChecklistTemplate.objects.filter(active=True).order_by("name", "-version")
+            review_submissions = _filter_submissions_by_category(list(review_qs), review_category, site_cat_map)
+            for sub in review_submissions:
+                sub.category = site_cat_map.get((sub.site_id, sub.template_id), sub.template.resolved_category())
+                sub.choice_summary = summarize_submission_choices(sub, list(sub.answers.all()))
+                if sub.choice_summary:
+                    string_summary_subs.append(sub)
+                    total_non_operational += sub.choice_summary["non_operational_count"]
+            all_templates = list(ChecklistTemplate.objects.filter(active=True).order_by("name", "-version"))
+
         all_categories = [c[0] for c in CATEGORY_CHOICES]
-        fleet_rankings = evaluate_fleet_user_rankings(today.year, today.month, today=today)
+        reward_settings = cutoff_info["settings_obj"]
+        fleet_rankings = evaluate_fleet_user_rankings(
+            today.year, today.month, settings_obj=reward_settings, today=today
+        )
         admin_calendar = _build_admin_shift_calendar(
             request,
             all_sites,
@@ -1128,6 +1156,7 @@ def dashboard(request):
             active_tab=active_tab,
             by_site_incharges=by_site_incharges,
             by_key_incharges=by_key_incharges,
+            reward_settings=reward_settings,
         )
 
         return render(request, "checklist/admin_dashboard.html", {
@@ -1207,12 +1236,19 @@ def dashboard(request):
                 messages.warning(request, f"Date {parsed_d:%d %b %Y} is locked. Showing today's checklists.")
 
     has_checklist_perm_for_date = any(p.covers_date(selected_date, today=today) for p in active_checklist_grants)
-    date_editable = can_user_edit_checklist_date(request.user, site, selected_date, now=now_local)
+    date_editable = (
+        selected_date <= today
+        and ((selected_date == today and cutoff_info["is_open"]) or has_checklist_perm_for_date)
+    )
 
-    checklist_status_list = _checklist_options_for_site(site, selected_date, allow_refill=has_checklist_perm_for_date)
+    checklist_status_list = _checklist_options_for_site(
+        site, selected_date, allow_refill=has_checklist_perm_for_date, prefetch_answers=True
+    )
     for item in checklist_status_list:
         sub = item.get("submission")
-        item["choice_summary"] = summarize_submission_choices(sub) if sub else None
+        item["choice_summary"] = summarize_submission_choices(sub, list(sub.answers.all())) if sub else None
+    assigned_pairs = [(item["template"], item["position"]) for item in checklist_status_list]
+    req_ids = {item["template"].pk for item in checklist_status_list}
     grouped_checklists = _group_checklist_items(checklist_status_list)
     eligible_templates = [item["template"] for item in checklist_status_list if item["available"]]
     next_template = eligible_templates[0] if eligible_templates else None
@@ -1249,7 +1285,7 @@ def dashboard(request):
             "pr_pct": net_pr_pct,
             "cleaned_modules": tot_clean,
         }
-    has_dgpr_access = can_access_dgpr(request.user, site=site)
+    has_dgpr_access = bool(site.active and site_invs)
     if (request.GET.get("tab") or "").strip() == "rewards":
         rm = (request.GET.get("reward_month") or "").strip()
         target_r = reverse("rewards") + (f"?reward_month={rm}" if rm else "")
@@ -1266,15 +1302,18 @@ def dashboard(request):
         active_dgpr_grants=active_dgpr_grants,
         has_dgpr_access=has_dgpr_access,
         site_dc_kwp=site_dc_kwp,
+        assigned_pairs=assigned_pairs,
     )
 
-    reward_settings = GlobalSettings.get_solo()
+    reward_settings = cutoff_info["settings_obj"]
     shift_cal_reward = evaluate_site_monthly_rewards(
         site,
         shift_calendar["year"],
         shift_calendar["month"],
         settings_obj=reward_settings,
         today=today,
+        req_ids=req_ids,
+        has_dgpr=bool(site_invs),
     )
     for d_tile in shift_calendar["days"]:
         pts_info = shift_cal_reward["daily_points_by_date"].get(d_tile["date"], {})
@@ -1337,13 +1376,25 @@ def operator_rewards(request):
     now_local = timezone.localtime()
     today = timezone.localdate()
     cutoff_info = GlobalSettings.cutoff_summary(now=now_local)
-    reward_settings = GlobalSettings.get_solo()
+    reward_settings = cutoff_info["settings_obj"]
 
     site_invs = list(DgprInverter.objects.filter(site=site, is_active=True))
     site_dc_kwp = round(sum(inv.dc_capacity for inv in site_invs), 1)
-    has_dgpr_access = can_access_dgpr(request.user, site=site)
+    has_dgpr_access = bool(site.active and site_invs)
     active_checklist_grants = active_checklist_permissions_for_site(site, now=now_local)
     active_dgpr_grants = active_dgpr_permissions_for_site(site, now=now_local) if site_invs else []
+
+    assigned = list(
+        site.checklists.filter(active=True, template__active=True)
+        .select_related("template")
+        .order_by("position", "template__name", "template_id")
+    )
+    assigned_pairs = [(sc.template, sc.position) for sc in assigned]
+    if not assigned_pairs:
+        fallback = ChecklistTemplate.objects.filter(active=True).order_by("-version").first()
+        if fallback:
+            assigned_pairs = [(fallback, None)]
+    req_ids = {t.pk for t, _ in assigned_pairs}
 
     raw_reward_month = (request.GET.get("reward_month") or "").strip()
     try:
@@ -1365,6 +1416,7 @@ def operator_rewards(request):
         active_dgpr_grants=active_dgpr_grants,
         has_dgpr_access=has_dgpr_access,
         site_dc_kwp=site_dc_kwp,
+        assigned_pairs=assigned_pairs,
     )
     shift_cal_reward = evaluate_site_monthly_rewards(
         site,
@@ -1372,6 +1424,8 @@ def operator_rewards(request):
         shift_calendar["month"],
         settings_obj=reward_settings,
         today=today,
+        req_ids=req_ids,
+        has_dgpr=bool(site_invs),
     )
     for d_tile in shift_calendar["days"]:
         pts_info = shift_cal_reward["daily_points_by_date"].get(d_tile["date"], {})
@@ -1388,6 +1442,8 @@ def operator_rewards(request):
             reward_anchor.month,
             settings_obj=reward_settings,
             today=today,
+            req_ids=req_ids,
+            has_dgpr=bool(site_invs),
         )
 
     reward_history = evaluate_user_reward_history(
@@ -1396,6 +1452,8 @@ def operator_rewards(request):
         reward_anchor.month,
         settings_obj=reward_settings,
         today=today,
+        req_ids=req_ids,
+        has_dgpr=bool(site_invs),
     )
     fleet_rankings = evaluate_fleet_user_rankings(
         reward_anchor.year,
@@ -1432,7 +1490,7 @@ def _resolve_checklist_target_date(request, today):
         return today
 
 
-def _checklist_options_for_site(site, target_date, *, allow_refill=False):
+def _checklist_options_for_site(site, target_date, *, allow_refill=False, prefetch_answers=False):
     """Return each active checklist with target_date submission, category, and sequence/refill eligibility."""
     assigned = list(
         site.checklists.filter(active=True, template__active=True)
@@ -1445,14 +1503,14 @@ def _checklist_options_for_site(site, target_date, *, allow_refill=False):
         if fallback:
             assignments = [(fallback, None, fallback.resolved_category())]
 
-    submissions = {
-        submission.template_id: submission
-        for submission in Submission.objects.filter(
-            site=site,
-            checklist_date=target_date,
-            template_id__in=[template.pk for template, _, _ in assignments],
-        )
-    }
+    sub_qs = Submission.objects.filter(
+        site=site,
+        checklist_date=target_date,
+        template_id__in=[template.pk for template, _, _ in assignments],
+    )
+    if prefetch_answers:
+        sub_qs = sub_qs.prefetch_related("answers__item")
+    submissions = {submission.template_id: submission for submission in sub_qs}
     if allow_refill:
         eligible_ids = {template.pk for template, _, _ in assignments}
     else:
@@ -1906,50 +1964,76 @@ def history(request):
     selected_category = request.GET.get("category", "").strip()
 
     if is_admin(request.user):
-        submissions = Submission.objects.select_related("site", "template", "submitted_by").prefetch_related("answers__item").order_by("-checklist_date", "site__name")
+        submissions_qs = Submission.objects.select_related("site", "template", "submitted_by").order_by("-checklist_date", "site__name")
         if selected_site:
-            submissions = submissions.filter(site_id=selected_site)
-        sites = Site.objects.order_by("name")
-        templates = ChecklistTemplate.objects.order_by("name", "-version")
+            submissions_qs = submissions_qs.filter(site_id=selected_site)
+        sites = list(Site.objects.order_by("name"))
+        templates = list(ChecklistTemplate.objects.order_by("name", "-version"))
         operator_site = None
     else:
         operator_site = assigned_site(request.user)
-        submissions = Submission.objects.filter(submitted_by=request.user).select_related("site", "template").prefetch_related("answers__item").order_by("-checklist_date")
+        submissions_qs = Submission.objects.filter(submitted_by=request.user).select_related("site", "template").order_by("-checklist_date")
         sites = []
         templates = (
-            ChecklistTemplate.objects.filter(site_checklists__site=operator_site).distinct().order_by("name", "-version")
+            list(ChecklistTemplate.objects.filter(site_checklists__site=operator_site).distinct().order_by("name", "-version"))
             if operator_site
-            else ChecklistTemplate.objects.none()
+            else []
         )
 
     if selected_template:
-        submissions = submissions.filter(template_id=selected_template)
+        submissions_qs = submissions_qs.filter(template_id=selected_template)
     if selected_month:
         try:
             m_dt = datetime.strptime(selected_month, "%Y-%m").date()
             m_start = m_dt.replace(day=1)
             m_end = m_dt.replace(day=calendar.monthrange(m_dt.year, m_dt.month)[1])
-            submissions = submissions.filter(checklist_date__range=[m_start, m_end])
+            submissions_qs = submissions_qs.filter(checklist_date__range=[m_start, m_end])
         except ValueError:
             selected_month = ""
 
     site_cat_map = _site_category_map(operator_site)
-    submissions_list = _filter_submissions_by_category(list(submissions), selected_category, site_cat_map)
+    page_num = request.GET.get("page")
+    if selected_category:
+        from .models import infer_checklist_category
+
+        matching_ids = []
+        for sid_pk, s_id, t_id, t_cat, t_name, t_equip, t_doc in submissions_qs.values_list(
+            "id", "site_id", "template_id", "template__category", "template__name", "template__equipment_name", "template__document_number"
+        ):
+            resolved = site_cat_map.get((s_id, t_id)) or (t_cat or "").strip() or infer_checklist_category(t_name, t_equip, t_doc)
+            if resolved == selected_category:
+                matching_ids.append(sid_pk)
+        paginator = Paginator(matching_ids, 50)
+        page_obj = paginator.get_page(page_num)
+        page_ids = list(page_obj.object_list)
+        if page_ids:
+            by_id = {
+                sub.id: sub
+                for sub in submissions_qs.filter(id__in=page_ids).prefetch_related("answers__item")
+            }
+            submissions_list = [by_id[pk] for pk in page_ids if pk in by_id]
+        else:
+            submissions_list = []
+    else:
+        paginator = Paginator(submissions_qs.prefetch_related("answers__item"), 50)
+        page_obj = paginator.get_page(page_num)
+        submissions_list = list(page_obj.object_list)
+
     for sub in submissions_list:
         sub.category = site_cat_map.get((sub.site_id, sub.template_id), sub.template.resolved_category())
         sub.choice_summary = summarize_submission_choices(sub, list(sub.answers.all()))
 
     site_overview_rows = []
     if is_admin(request.user):
+        tmpl_meta = {t.id: (t.name, t.created_at) for t in templates}
         dates_by_site_template = {}
         template_map_by_site = {}
-        for s_id, t_id, c_date, t_name, t_created in (
-            Submission.objects.values_list(
-                "site_id", "template_id", "checklist_date", "template__name", "template__created_at"
-            ).order_by("-checklist_date")
+        for s_id, t_id, c_date in (
+            Submission.objects.values_list("site_id", "template_id", "checklist_date").order_by("-checklist_date")
         ):
             dates_by_site_template.setdefault((s_id, t_id), []).append(c_date)
-            template_map_by_site.setdefault(s_id, {})[t_id] = (t_name, t_created)
+            if t_id in tmpl_meta:
+                template_map_by_site.setdefault(s_id, {})[t_id] = tmpl_meta[t_id]
 
         overview_sites = list(
             Site.objects.prefetch_related("user_assignment__user", "checklists__template").order_by("name")
@@ -2028,6 +2112,7 @@ def history(request):
 
     return render(request, "checklist/history.html", {
         "submissions": submissions_list,
+        "page_obj": page_obj,
         "sites": sites,
         "templates": templates,
         "all_categories": [c[0] for c in CATEGORY_CHOICES],

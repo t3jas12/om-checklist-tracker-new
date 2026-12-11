@@ -183,6 +183,7 @@ class DgprDatePermission(models.Model):
 
     class Meta:
         ordering = ["-granted_at"]
+        indexes = [models.Index(fields=["site", "revoked_at", "active_until_date"], name="dgpr_perm_active_idx")]
 
     def is_active(self, now=None):
         if self.revoked_at is not None:

@@ -164,3 +164,35 @@
   border-color: var(--ism-accent);
   color: var(--ism-text-primary);
 }
+
+@media (max-width: 620px) {
+  .india-site-map {
+    min-height: 320px;
+  }
+
+  .ism-right-column {
+    top: 10px;
+    right: 10px;
+  }
+
+  .ism-mode-toggle {
+    top: 10px;
+    left: 10px;
+  }
+
+  .ism-mode-btn {
+    padding: 5px 9px;
+    font-size: 10.5px;
+  }
+}
+
+@media (pointer: coarse) {
+  .ism-ctrl-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .ism-mode-btn {
+    min-height: 36px;
+  }
+}

@@ -2,10 +2,22 @@ import calendar
 import math
 from datetime import date
 
+from django.conf import settings
+from django.core.cache import cache
 from django.utils import timezone
 
-from checklist.models import ChecklistTemplate, GlobalSettings, MonthlyRewardRecord, Site, SiteIncharge, Submission
+from checklist.models import ChecklistTemplate, GlobalSettings, MonthlyRewardRecord, Site, SiteChecklist, SiteIncharge, Submission
 from dgpr.models import DgprDailyRecord, DgprInverter
+
+_UNSET = object()
+_RANKINGS_VER_KEY = "om:rankings:ver"
+
+
+def invalidate_rankings_cache():
+    try:
+        cache.incr(_RANKINGS_VER_KEY)
+    except ValueError:
+        cache.set(_RANKINGS_VER_KEY, 1, timeout=None)
 
 
 def _display_user_name(user):
@@ -20,7 +32,38 @@ def _to_local(dt):
     return dt.astimezone(timezone.get_current_timezone())
 
 
-def evaluate_site_monthly_rewards(site, year, month, *, settings_obj=None, today=None):
+def _resolve_site_req_ids(site, req_ids=_UNSET):
+    if req_ids is not _UNSET:
+        return set(req_ids)
+    assigned_ids = list(
+        SiteChecklist.objects.filter(site=site, active=True, template__active=True)
+        .values_list("template_id", flat=True)
+    )
+    if not assigned_ids:
+        fallback_id = (
+            ChecklistTemplate.objects.filter(active=True)
+            .order_by("-version")
+            .values_list("id", flat=True)
+            .first()
+        )
+        if fallback_id is not None:
+            assigned_ids = [fallback_id]
+    return set(assigned_ids)
+
+
+def evaluate_site_monthly_rewards(
+    site,
+    year,
+    month,
+    *,
+    settings_obj=None,
+    today=None,
+    req_ids=_UNSET,
+    has_dgpr=_UNSET,
+    subs_list=_UNSET,
+    dgpr_list=_UNSET,
+    reward_record=_UNSET,
+):
     """
     Evaluate a site's checklist-wise monthly points & eligibility:
       • Each individual checklist submitted on-time before cutoff earns settings.points_per_checklist.
@@ -38,36 +81,36 @@ def evaluate_site_monthly_rewards(site, year, month, *, settings_obj=None, today
     month_end = date(year, month, days_in_month)
     cutoff = settings_obj.deadline
 
-    assigned = list(
-        site.checklists.filter(active=True, template__active=True)
-        .select_related("template")
-        .order_by("position", "template__name")
-    )
-    req_templates = [sc.template for sc in assigned]
-    if not req_templates:
-        fallback = ChecklistTemplate.objects.filter(active=True).order_by("-version").first()
-        if fallback:
-            req_templates = [fallback]
-    req_ids = {t.pk for t in req_templates}
+    req_ids = _resolve_site_req_ids(site, req_ids)
     n_checklists = len(req_ids)
-    has_dgpr = DgprInverter.objects.filter(site=site, is_active=True).exists()
+    if has_dgpr is _UNSET:
+        has_dgpr = DgprInverter.objects.filter(site=site, is_active=True).exists()
 
     pts_per_cl = settings_obj.points_per_checklist
     pts_per_dgpr = settings_obj.points_per_dgpr if has_dgpr else 0
     max_daily_points = (n_checklists * pts_per_cl) + pts_per_dgpr
 
-    subs_qs = (
-        Submission.objects.filter(site=site, checklist_date__range=[month_start, month_end])
-        .select_related("submitted_by", "template")
-        .order_by("checklist_date", "submitted_at")
-    )
+    if subs_list is _UNSET:
+        subs_iter = (
+            Submission.objects.filter(site=site, checklist_date__range=[month_start, month_end])
+            .select_related("submitted_by")
+            .order_by("checklist_date", "submitted_at")
+        )
+    else:
+        subs_iter = subs_list
     subs_by_day = {}
-    for sub in subs_qs:
+    for sub in subs_iter:
         subs_by_day.setdefault(sub.checklist_date, []).append(sub)
 
     dgpr_by_day = {}
     if has_dgpr:
-        for rec in DgprDailyRecord.objects.filter(site=site, date__range=[month_start, month_end]).select_related("updated_by"):
+        if dgpr_list is _UNSET:
+            dgpr_iter = DgprDailyRecord.objects.filter(
+                site=site, date__range=[month_start, month_end]
+            ).select_related("updated_by")
+        else:
+            dgpr_iter = dgpr_list
+        for rec in dgpr_iter:
             dgpr_by_day[rec.date] = rec
 
     daily_rows = []
@@ -220,7 +263,10 @@ def evaluate_site_monthly_rewards(site, year, month, *, settings_obj=None, today
     month_pct = round((total_points / full_month_possible_points) * 100, 1) if full_month_possible_points > 0 else 0.0
     score_ratio = f"{total_points}/{elapsed_possible_points}"
 
-    record = MonthlyRewardRecord.objects.filter(site=site, year=year, month=month).select_related("marked_by").first()
+    if reward_record is _UNSET:
+        record = MonthlyRewardRecord.objects.filter(site=site, year=year, month=month).select_related("marked_by").first()
+    else:
+        record = reward_record
 
     return {
         "site": site,
@@ -264,21 +310,81 @@ def evaluate_site_monthly_rewards(site, year, month, *, settings_obj=None, today
     }
 
 
-def evaluate_user_reward_history(site, current_year, current_month, *, months_back=5, settings_obj=None, today=None):
-    """Return monthly reward summaries for recent past months (latest first)."""
+def evaluate_user_reward_history(
+    site,
+    current_year,
+    current_month,
+    *,
+    months_back=5,
+    settings_obj=None,
+    today=None,
+    req_ids=_UNSET,
+    has_dgpr=_UNSET,
+):
+    """Return monthly reward summaries for recent past months (latest first) using batched range queries."""
     if settings_obj is None:
         settings_obj = GlobalSettings.get_solo()
     if today is None:
         today = timezone.localdate()
+    if months_back <= 0:
+        return []
 
-    history = []
+    target_months = []
     y, m = current_year, current_month
     for _ in range(months_back):
         m -= 1
         if m == 0:
             m = 12
             y -= 1
-        summary = evaluate_site_monthly_rewards(site, y, m, settings_obj=settings_obj, today=today)
+        target_months.append((y, m))
+
+    oldest_y, oldest_m = target_months[-1]
+    newest_y, newest_m = target_months[0]
+    win_start = date(oldest_y, oldest_m, 1)
+    win_end = date(newest_y, newest_m, calendar.monthrange(newest_y, newest_m)[1])
+
+    req_ids_resolved = _resolve_site_req_ids(site, req_ids)
+    has_dgpr_resolved = (
+        DgprInverter.objects.filter(site=site, is_active=True).exists()
+        if has_dgpr is _UNSET
+        else bool(has_dgpr)
+    )
+
+    subs_by_ym = {}
+    for sub in (
+        Submission.objects.filter(site=site, checklist_date__range=[win_start, win_end])
+        .select_related("submitted_by")
+        .order_by("checklist_date", "submitted_at")
+    ):
+        subs_by_ym.setdefault((sub.checklist_date.year, sub.checklist_date.month), []).append(sub)
+
+    dgpr_by_ym = {}
+    if has_dgpr_resolved:
+        for rec in DgprDailyRecord.objects.filter(
+            site=site, date__range=[win_start, win_end]
+        ).select_related("updated_by"):
+            dgpr_by_ym.setdefault((rec.date.year, rec.date.month), []).append(rec)
+
+    target_years = {yy for yy, _ in target_months}
+    records_by_ym = {
+        (rec.year, rec.month): rec
+        for rec in MonthlyRewardRecord.objects.filter(site=site, year__in=target_years).select_related("marked_by")
+    }
+
+    history = []
+    for yy, mm in target_months:
+        summary = evaluate_site_monthly_rewards(
+            site,
+            yy,
+            mm,
+            settings_obj=settings_obj,
+            today=today,
+            req_ids=req_ids_resolved,
+            has_dgpr=has_dgpr_resolved,
+            subs_list=subs_by_ym.get((yy, mm), []),
+            dgpr_list=dgpr_by_ym.get((yy, mm), []),
+            reward_record=records_by_ym.get((yy, mm)),
+        )
         if summary["daily_rows"] or summary["reward_given"]:
             history.append(summary)
     return history
@@ -319,10 +425,17 @@ def evaluate_fleet_user_rankings(year, month, *, settings_obj=None, today=None):
     for `(year, month)`, tracking ALL submitted checklists and DPGR entries across every day
     of the month up to `today` (including historical/backfilled entries for previous days).
     """
-    if settings_obj is None:
-        settings_obj = GlobalSettings.get_solo()
     if today is None:
         today = timezone.localdate()
+
+    cache_ttl = getattr(settings, "RANKINGS_CACHE_SECONDS", 0)
+    cache_key = None
+    if cache_ttl > 0:
+        ver = cache.get(_RANKINGS_VER_KEY, 0)
+        cache_key = f"om:rankings:{ver}:{year}:{month}:{today.isoformat()}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
 
     days_in_month = calendar.monthrange(year, month)[1]
     month_start = date(year, month, 1)
@@ -334,38 +447,107 @@ def evaluate_fleet_user_rankings(year, month, *, settings_obj=None, today=None):
         cutoff_end = min(today, month_end)
         elapsed_days = (cutoff_end - month_start).days + 1
 
-    active_sites = list(Site.objects.filter(active=True).order_by("name"))
-    by_site, _ = build_incharge_lookup(active_sites)
+    # Single query loads all active SiteIncharges + their active Sites
+    by_site = {}
+    ranked_sites_by_id = {}
+    for inc in (
+        SiteIncharge.objects.filter(active=True, site__active=True)
+        .select_related("site")
+        .order_by("site__name", "name")
+    ):
+        by_site.setdefault(inc.site_id, []).append(inc)
+        ranked_sites_by_id.setdefault(inc.site_id, inc.site)
+
+    ranked_site_ids = list(ranked_sites_by_id.keys())
+    if not ranked_site_ids:
+        result = {
+            "year": year,
+            "month": month,
+            "month_str": f"{year:04d}-{month:02d}",
+            "month_label": month_start.strftime("%B %Y"),
+            "rankings": [],
+            "leader_pct": 0.0,
+            "leader_points": 0,
+            "total_users": 0,
+        }
+        if cache_key:
+            cache.set(cache_key, result, timeout=cache_ttl)
+        return result
+
+    # Bulk-load checklist assignments & DGPR availability for all ranked sites
+    req_ids_by_site = {}
+    for sid, tid in (
+        SiteChecklist.objects.filter(site_id__in=ranked_site_ids, active=True, template__active=True)
+        .values_list("site_id", "template_id")
+    ):
+        req_ids_by_site.setdefault(sid, set()).add(tid)
+
+    if any(sid not in req_ids_by_site for sid in ranked_site_ids):
+        fallback_id = (
+            ChecklistTemplate.objects.filter(active=True)
+            .order_by("-version")
+            .values_list("id", flat=True)
+            .first()
+        )
+        if fallback_id is not None:
+            for sid in ranked_site_ids:
+                if sid not in req_ids_by_site:
+                    req_ids_by_site[sid] = {fallback_id}
+
+    dgpr_site_ids = set(
+        DgprInverter.objects.filter(site_id__in=ranked_site_ids, is_active=True)
+        .values_list("site_id", flat=True)
+        .distinct()
+    )
+
+    subs_by_site = {}
+    dgpr_by_site = {}
+    if elapsed_days > 0:
+        for sub in (
+            Submission.objects.filter(site_id__in=ranked_site_ids, checklist_date__range=[month_start, cutoff_end])
+            .select_related("submitted_by")
+            .only(
+                "site_id",
+                "template_id",
+                "checklist_date",
+                "submitted_at",
+                "signer_name",
+                "submitted_by__first_name",
+                "submitted_by__last_name",
+                "submitted_by__username",
+            )
+            .order_by("checklist_date", "submitted_at")
+        ):
+            subs_by_site.setdefault(sub.site_id, []).append(sub)
+
+        if dgpr_site_ids:
+            for rec in (
+                DgprDailyRecord.objects.filter(site_id__in=dgpr_site_ids, date__range=[month_start, cutoff_end])
+                .select_related("updated_by")
+                .only(
+                    "site_id",
+                    "date",
+                    "filled_by",
+                    "updated_by__first_name",
+                    "updated_by__last_name",
+                    "updated_by__username",
+                )
+            ):
+                dgpr_by_site.setdefault(rec.site_id, []).append(rec)
 
     entries = []
-    for site in active_sites:
-        incharges = by_site.get(site.id, [])
-        if not incharges:
-            continue
-
-        assigned = list(
-            site.checklists.filter(active=True, template__active=True)
-            .select_related("template")
-            .order_by("position", "template__name")
-        )
-        req_templates = [sc.template for sc in assigned]
-        if not req_templates:
-            fallback = ChecklistTemplate.objects.filter(active=True).order_by("-version").first()
-            if fallback:
-                req_templates = [fallback]
-        req_ids = {t.pk for t in req_templates}
+    for sid, site in ranked_sites_by_id.items():
+        incharges = by_site[sid]
+        req_ids = req_ids_by_site.get(sid, set())
         n_checklists = len(req_ids)
-        has_dgpr = DgprInverter.objects.filter(site=site, is_active=True).exists()
+        has_dgpr = sid in dgpr_site_ids
         daily_possible_items = n_checklists + (1 if has_dgpr else 0)
         site_possible_items = elapsed_days * daily_possible_items
 
         incharge_keys = {inc.name.strip().lower(): inc.name.strip() for inc in incharges}
         single_incharge_key = incharges[0].name.strip().lower() if len(incharges) == 1 else ""
 
-        stats_by_key = {
-            k: {"items": 0, "days": set()}
-            for k in incharge_keys
-        }
+        stats_by_key = {k: {"items": 0, "days": set()} for k in incharge_keys}
 
         def _credit_item(person_name, day_d):
             clean = (person_name or "").strip().lower()
@@ -375,13 +557,8 @@ def evaluate_fleet_user_rankings(year, month, *, settings_obj=None, today=None):
                 stats_by_key[target_key]["days"].add(day_d)
 
         if elapsed_days > 0:
-            subs_qs = (
-                Submission.objects.filter(site=site, checklist_date__range=[month_start, cutoff_end])
-                .select_related("submitted_by")
-                .order_by("checklist_date", "submitted_at")
-            )
             seen_cl_day = set()
-            for sub in subs_qs:
+            for sub in subs_by_site.get(sid, []):
                 if req_ids and sub.template_id not in req_ids:
                     continue
                 pair = (sub.checklist_date, sub.template_id)
@@ -394,9 +571,7 @@ def evaluate_fleet_user_rankings(year, month, *, settings_obj=None, today=None):
                 _credit_item(filler, sub.checklist_date)
 
             if has_dgpr:
-                for rec in DgprDailyRecord.objects.filter(
-                    site=site, date__range=[month_start, cutoff_end]
-                ).select_related("updated_by"):
+                for rec in dgpr_by_site.get(sid, []):
                     dg_filler = (rec.filled_by or "").strip()
                     if not dg_filler and not single_incharge_key:
                         dg_filler = _display_user_name(rec.updated_by)
@@ -444,7 +619,7 @@ def evaluate_fleet_user_rankings(year, month, *, settings_obj=None, today=None):
         row["rank"] = current_rank
         row["is_leader"] = bool(top_pct > 0 and float(row["completion_pct"]) == top_pct)
 
-    return {
+    result = {
         "year": year,
         "month": month,
         "month_str": f"{year:04d}-{month:02d}",
@@ -454,3 +629,6 @@ def evaluate_fleet_user_rankings(year, month, *, settings_obj=None, today=None):
         "leader_points": entries[0]["completed_items"] if entries else 0,
         "total_users": len(entries),
     }
+    if cache_key:
+        cache.set(cache_key, result, timeout=cache_ttl)
+    return result
