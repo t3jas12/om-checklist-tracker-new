@@ -30,7 +30,7 @@
     </nav>
 
     <div class="ixd-controls">
-      {% if available_sites|length > 1 %}
+      {% if available_sites|length >= 1 %}
       <select class="ixd-select ixd-glass" data-ixd-site-select aria-label="Filter by solar site">
         <option value="">All Sites ({{ available_sites|length }})</option>
         {% for s in available_sites %}
@@ -55,5 +55,5 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script src="{% static 'js/solar-analytics.js' %}?v=60"></script>
+<script src="{% static 'js/solar-analytics.js' %}?v=65"></script>
 {% endblock %}

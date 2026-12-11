@@ -47,4 +47,5 @@ urlpatterns = [
     path("admin/submissions/<int:submission_id>/<str:file_type>/", views.export_submission, name="export-submission"),
     path("our-team/", views.our_team, name="our-team"),
     path("our-team/settings/", views.our_team_settings, name="our-team-settings"),
+    path("alerts/toggle/", views.toggle_repeated_issue_status, name="toggle-alert-status"),
 ]

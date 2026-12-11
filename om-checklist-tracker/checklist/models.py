@@ -85,6 +85,28 @@ class TeamMember(models.Model):
         return f"{self.name or self.role_title} (Tier {self.tier})"
 
 
+class RepeatedIssueResolution(models.Model):
+    """Tracks whether a repeated (>2 days) checklist issue has been marked resolved by the site user."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="repeated_issue_resolutions")
+    template_name = models.CharField(max_length=160)
+    item_label = models.CharField(max_length=255)
+    is_resolved = models.BooleanField(default=False)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["site", "template_name", "item_label"],
+                name="unique_repeated_issue_res",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.site.name} · {self.item_label} ({'Resolved' if self.is_resolved else 'Not Resolved'})"
+
+
 CATEGORY_CHOICES = [
     ("Inverters", "Inverters"),
     ("Transformers", "Transformers"),

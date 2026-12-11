@@ -100,6 +100,13 @@
               this._fetchData();
               return;
             }
+            if (tab === 'compliance' && !this.compDefaulted) {
+              this.compDefaulted = true;
+              this.selectedRange = 7;
+              this.isCustomRange = false;
+              this._fetchData();
+              return;
+            }
             this.tabsWrap.querySelectorAll('button[data-tab]').forEach((b) => {
               b.setAttribute('aria-current', b === btn ? 'page' : 'false');
             });
@@ -487,8 +494,8 @@
       const dash = ((pct / 100) * circ).toFixed(2);
 
       const metricLabels = {
-        gen_mwh: { label: 'Plant Gen (MWh)', unit: 'MWh' },
-        net_billed_mwh: { label: 'Net Billed (MWh)', unit: 'MWh' },
+        gen_mwh: { label: 'Inv Generation (MWh)', unit: 'MWh' },
+        net_billed_mwh: { label: 'Inv Export (MWh)', unit: 'MWh' },
         specific_yield: { label: 'Specific Yield (kWh/kWp)', unit: 'kWh/kWp' },
       };
 
@@ -624,9 +631,8 @@
                   <h2>Site Comparison</h2>
                 </div>
                 <div class="ixd-seg ixd-glass" role="group" data-ixd-bar-metric>
-                  <button type="button" data-metric="gen_mwh" aria-pressed="${this.barMetric === 'gen_mwh'}">Gen (MWh)</button>
-                  <button type="button" data-metric="net_billed_mwh" aria-pressed="${this.barMetric === 'net_billed_mwh'}">Net Billed</button>
-                  <button type="button" data-metric="specific_yield" aria-pressed="${this.barMetric === 'specific_yield'}">Yield</button>
+                  <button type="button" data-metric="gen_mwh" aria-pressed="${this.barMetric === 'gen_mwh'}">Inv Generation (MWh)</button>
+                  <button type="button" data-metric="net_billed_mwh" aria-pressed="${this.barMetric === 'net_billed_mwh'}">Inv Export (MWh)</button>
                 </div>
               </div>
               <div style="display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap;margin-top:8px;">
@@ -710,7 +716,7 @@
         <div class="ixd-stack">
           <section class="ixd-grid-4">
             <article class="ixd-card ixd-glass ixd-tile">
-              <div class="label">Net Billed Energy</div>
+              <div class="label">Inverter Export</div>
               <div class="value">${fmtNum(s.net_billed_mwh, 2)} MWh</div>
               ${deltaBadge(s.net_billed_mwh, s.prev_net_billed_mwh, 'MWh')}
             </article>
@@ -1371,6 +1377,27 @@
         return `M${x0.toFixed(2)},${y0.toFixed(2)}A${r1},${r1} 0 ${large} 1 ${x1.toFixed(2)},${y1.toFixed(2)}L${x2.toFixed(2)},${y2.toFixed(2)}A${r0},${r0} 0 ${large} 0 ${x3.toFixed(2)},${y3.toFixed(2)}Z`;
       };
 
+      const isAllSitesView = !this.selectedSiteId && siteGroups.length > 1;
+      const buildDailyRemarksHtml = (group) => {
+        const dailyList = group.daily_remarks || [];
+        if (!dailyList.length) {
+          return `<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--grid);font-size:11.5px;color:var(--muted);">No daily best/worst inverter remarks submitted yet.</div>`;
+        }
+        return `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--grid);display:grid;gap:6px;max-height:140px;overflow-y:auto;">
+            <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;">Daily Best / Worst Inverter Remarks</div>
+            ${dailyList
+              .map(
+                (d) => `
+              <div style="font-size:12px;line-height:1.45;padding:6px 8px;border-radius:8px;background:var(--chip);">
+                <div style="font-weight:700;color:var(--text);margin-bottom:2px;">${d.date}</div>
+                ${d.best_reason ? `<div style="margin-top:4px;padding:5px 8px;border-radius:6px;background:color-mix(in srgb, var(--good-ink) 12%, transparent);border-left:3px solid var(--good-ink);color:var(--good-ink);"><b>Best:</b> <span style="color:var(--text);">${d.best_reason}</span></div>` : ''}
+                ${d.worst_reason ? `<div style="margin-top:4px;padding:5px 8px;border-radius:6px;background:color-mix(in srgb, var(--bad-ink) 12%, transparent);border-left:3px solid var(--bad-ink);color:var(--bad-ink);"><b>Worst:</b> <span style="color:var(--text);">${d.worst_reason}</span></div>` : ''}
+              </div>`
+              )
+              .join('')}
+          </div>`;
+      };
+
       const renderSitePieCard = (group) => {
         const rawInvs = group.inverters || [];
         const invs = rawInvs.slice().sort((a, b) => {
@@ -1433,12 +1460,13 @@
             .join('')}
               </div>
             </div>
+            ${isAllSitesView ? buildDailyRemarksHtml(group) : ''}
           </article>
         `;
       };
 
       const renderRemarksColumnCard = () => {
-        if (!siteGroups.length) return '';
+        if (!siteGroups.length || isAllSitesView) return '';
         return `
           <article class="ixd-card ixd-glass">
             <div class="ixd-card-head">

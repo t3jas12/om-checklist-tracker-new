@@ -1170,11 +1170,14 @@ def dashboard(request):
             reward_settings=reward_settings,
         )
 
+        repeated_issue_alerts = _get_repeated_issue_alerts(today)
+
         return render(request, "checklist/admin_dashboard.html", {
             "rows": rows,
             "fleet_summary": fleet_summary,
             "fleet_rankings": fleet_rankings,
             "admin_calendar": admin_calendar,
+            "repeated_issue_alerts": repeated_issue_alerts,
             "today": today,
             "deadline": cutoff_info["deadline"],
             "cutoff_info": cutoff_info,
@@ -1341,6 +1344,7 @@ def dashboard(request):
 
     return render(request, "checklist/user_dashboard.html", {
         "site": site,
+        "repeated_issue_alerts": _get_repeated_issue_alerts(today, site_id=site.id) if site else [],
         "submission": first_submission,
         "checklist_status_list": checklist_status_list,
         "grouped_checklists": grouped_checklists,
@@ -3907,6 +3911,86 @@ def analytics_data_json(request):
         max_irr_granularity=request.GET.get("max_irr_granularity", "daily").strip() or "daily",
     )
     return JsonResponse(payload)
+
+
+def _get_repeated_issue_alerts(today, site_id=None):
+    from checklist.models import RepeatedIssueResolution
+
+    alert_since = today - timedelta(days=13)
+    qs = Submission.objects.filter(checklist_date__range=(alert_since, today))
+    if site_id is not None:
+        qs = qs.filter(site_id=site_id)
+    recent_subs = qs.select_related("site", "template", "submitted_by").prefetch_related("answers__item")
+
+    res_qs = RepeatedIssueResolution.objects.all()
+    if site_id is not None:
+        res_qs = res_qs.filter(site_id=site_id)
+    res_map = {(r.site_id, r.template_name, r.item_label): r.is_resolved for r in res_qs}
+
+    issue_buckets = {}
+    for r_sub in recent_subs:
+        for ent in inspect_submission_issues(r_sub):
+            if ent.get("severity") not in ("fault", "warn"):
+                continue
+            key = (ent["site_id"], ent["site"], ent["template"], ent["item_label"])
+            b = issue_buckets.setdefault(
+                key,
+                {
+                    "site_id": ent["site_id"],
+                    "site_name": ent["site"],
+                    "template_name": ent["template"],
+                    "item_label": ent["item_label"],
+                    "severity": ent["severity"],
+                    "dates": set(),
+                },
+            )
+            b["dates"].add(ent["date"])
+            if ent["severity"] == "fault":
+                b["severity"] = "fault"
+    alerts = []
+    for b in issue_buckets.values():
+        if len(b["dates"]) > 2:
+            sorted_dates = sorted(b["dates"])
+            is_res = res_map.get((b["site_id"], b["template_name"], b["item_label"]), False)
+            alerts.append(
+                {
+                    "site_id": b["site_id"],
+                    "site_name": b["site_name"],
+                    "template_name": b["template_name"],
+                    "item_label": b["item_label"],
+                    "severity": b["severity"],
+                    "days_count": len(sorted_dates),
+                    "last_date": sorted_dates[-1],
+                    "is_resolved": is_res,
+                }
+            )
+    alerts.sort(key=lambda x: (x["is_resolved"], -x["days_count"], x["site_name"], x["item_label"]))
+    return alerts
+
+
+@login_required
+def toggle_repeated_issue_status(request):
+    from django.shortcuts import redirect
+    from checklist.models import RepeatedIssueResolution
+
+    if request.method != "POST":
+        return redirect("dashboard")
+
+    site_id = request.POST.get("site_id", "").strip()
+    template_name = request.POST.get("template_name", "").strip()
+    item_label = request.POST.get("item_label", "").strip()
+    status_val = request.POST.get("status", "0").strip()
+    is_resolved = status_val == "1"
+    if site_id.isdigit() and template_name and item_label:
+        site_obj = Site.objects.filter(id=int(site_id)).first()
+        if site_obj:
+            RepeatedIssueResolution.objects.update_or_create(
+                site=site_obj,
+                template_name=template_name,
+                item_label=item_label,
+                defaults={"is_resolved": is_resolved, "updated_by": request.user},
+            )
+    return redirect("dashboard")
 
 
 def _ensure_team_members():
