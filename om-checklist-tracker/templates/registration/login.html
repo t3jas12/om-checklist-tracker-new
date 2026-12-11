@@ -14,56 +14,146 @@
 
 {% block content %}
 <div class="login-page-layout">
-  <section class="login-wrap">
-    <div class="login-aside">
-      <div class="login-brand-bar">
-        <img src="{% static 'company-logo-sunburst.png' %}" alt="Company logo" class="login-company-logo">
-        <div class="eyebrow">SOLAR OPERATIONS</div>
-      </div>
-      <h1>Reliable checks.<br>Every single day.</h1>
-      <p>Precision in monitoring. Consistency in reporting. Confidence in operations.</p>
-      <div class="solar-3d-stage" aria-hidden="true">
-        <div class="solar-sun"></div>
-        <div class="solar-3d-panel">
-          <div class="solar-face solar-front">
-            <div class="solar-cells">
-              <span></span><span></span><span></span><span></span><span></span><span></span>
-              <span></span><span></span><span></span><span></span><span></span><span></span>
-              <span></span><span></span><span></span><span></span><span></span><span></span>
-            </div>
-            <div class="solar-glass"></div>
-          </div>
-          <div class="solar-edge solar-top"></div>
-          <div class="solar-edge solar-bottom"></div>
-          <div class="solar-edge solar-left"></div>
-          <div class="solar-edge solar-right"></div>
-        </div>
-        <div class="solar-mount">
-          <span class="solar-mount-post"></span>
-          <span class="solar-mount-base"></span>
-        </div>
-        <div class="solar-3d-shadow"></div>
-      </div>
-      <div class="aside-caption">Observe · Record · Maintain</div>
+  <section class="ts-live-panel" aria-label="Talf Solar Environmental Impact" data-ts-live-url="{% url 'api-public-impact' %}">
+    <div class="ts-live-edge-mounts" aria-hidden="true">
+      <span></span><span></span>
     </div>
-    <div class="login-panel">
-      <div class="eyebrow">TEAM ACCESS</div>
-      <h2>Welcome back</h2>
-      <p class="muted">Sign in with your operations account.</p>
-      <form method="post">
-        {% csrf_token %}
-        {% if form.errors %}
-          <div class="error-box">Please check your user ID and password and try again.</div>
-        {% endif %}
-        <label for="id_username">User ID</label>
-        {{ form.username }}
-        <label for="id_password">Password</label>
-        {{ form.password }}
-        <button class="button primary full">Sign in <span>→</span></button>
-      </form>
-      <p class="small muted">Need access? Ask your administrator to create an account.</p>
+    <div class="ts-live-screen">
+      <div class="ts-live-scan" aria-hidden="true"></div>
+
+      <header class="ts-live-head">
+        <div class="ts-live-brand">
+          <span class="ts-live-title">TALF SOLAR ENVIRONMENTAL IMPACT</span>
+        </div>
+        <div class="ts-live-head-right">
+          <div class="ts-live-scope" role="group" aria-label="Impact time range">
+            <button type="button" class="ts-live-scope-btn is-active" data-ts-scope="lifetime">All</button>
+            <button type="button" class="ts-live-scope-btn" data-ts-scope="month">Month</button>
+            <button type="button" class="ts-live-scope-btn" data-ts-scope="today">Today</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="ts-live-grid">
+        <article class="ts-live-cell is-gen" data-ts-cell="gen">
+          <div class="ts-live-label">GENERATION</div>
+          <div class="ts-live-readout">
+            <span class="ts-live-icon ts-icon-gen" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="7" r="3"/>
+                <path d="M12 2v1"/>
+                <path d="m17.2 4.2-.7.7"/>
+                <path d="m6.8 4.2.7.7"/>
+                <path d="M4 19h16l-2.2-7H6.2L4 19Z"/>
+                <path d="M9.5 12 8.7 19"/>
+                <path d="m14.5 12 .8 7"/>
+                <path d="M5.2 15.5h13.6"/>
+              </svg>
+            </span>
+            <strong class="ts-live-val" data-ts-gen>0.0 kWh</strong>
+          </div>
+          <div class="ts-live-formula" data-ts-gen-formula>Clean Solar Yield</div>
+        </article>
+
+        <article class="ts-live-cell is-coal" data-ts-cell="coal">
+          <div class="ts-live-label">COAL SAVING</div>
+          <div class="ts-live-readout">
+            <span class="ts-live-icon ts-icon-coal" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>
+                <path d="M13 13.5 11.5 17h3L13 20.5"/>
+              </svg>
+            </span>
+            <strong class="ts-live-val" data-ts-coal>0.0 kg</strong>
+          </div>
+          <div class="ts-live-formula" data-ts-coal-formula>0.5 kg / kWh</div>
+        </article>
+
+        <article class="ts-live-cell is-co2" data-ts-cell="co2">
+          <div class="ts-live-label">CO₂ REDUCED (CEA)</div>
+          <div class="ts-live-readout">
+            <span class="ts-live-icon ts-icon-co2" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/>
+                <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>
+                <path class="ts-co2-arrow" d="M18 14v6m0 0-2.2-2.2M18 20l2.2-2.2"/>
+              </svg>
+            </span>
+            <strong class="ts-live-val" data-ts-co2>0.0 kg</strong>
+          </div>
+          <div class="ts-live-formula" data-ts-co2-formula>0.708 kg / kWh</div>
+        </article>
+
+        <article class="ts-live-cell is-trees" data-ts-cell="trees">
+          <div class="ts-live-label">TREES PLANTED (U.S. EPA)</div>
+          <div class="ts-live-readout">
+            <span class="ts-live-icon ts-icon-tree" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22v-6"/>
+                <path d="M12 16c-3.8 0-6.5-2.3-6.5-5.3 0-1.9 1.1-3.4 2.5-4.2C8.4 4.1 10 2.5 12 2.5s3.6 1.6 4 4c1.4.8 2.5 2.3 2.5 4.2 0 3-2.7 5.3-6.5 5.3Z"/>
+                <path d="M9 22h6"/>
+              </svg>
+            </span>
+            <strong class="ts-live-val" data-ts-trees>0</strong>
+          </div>
+          <div class="ts-live-formula" data-ts-trees-formula>21 kg CO₂ / tree</div>
+        </article>
+      </div>
     </div>
   </section>
+
+  <div class="login-composite">
+    <section class="login-wrap">
+      <div class="login-aside">
+        <div class="login-brand-bar">
+          <img src="{% static 'company-logo-sunburst.png' %}" alt="Company logo" class="login-company-logo">
+          <div class="eyebrow">SOLAR OPERATIONS</div>
+        </div>
+        <h1>Reliable checks.<br>Every single day.</h1>
+        <p>Precision in monitoring. Consistency in reporting. Confidence in operations.</p>
+        <div class="solar-3d-stage" aria-hidden="true">
+          <div class="solar-sun"></div>
+          <div class="solar-3d-panel">
+            <div class="solar-face solar-front">
+              <div class="solar-cells">
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+              </div>
+              <div class="solar-glass"></div>
+            </div>
+            <div class="solar-edge solar-top"></div>
+            <div class="solar-edge solar-bottom"></div>
+            <div class="solar-edge solar-left"></div>
+            <div class="solar-edge solar-right"></div>
+          </div>
+          <div class="solar-mount">
+            <span class="solar-mount-post"></span>
+            <span class="solar-mount-base"></span>
+          </div>
+          <div class="solar-3d-shadow"></div>
+        </div>
+        <div class="aside-caption">Observe · Record · Maintain</div>
+      </div>
+      <div class="login-panel">
+        <div class="eyebrow">TEAM ACCESS</div>
+        <h2>Welcome back</h2>
+        <p class="muted">Sign in with your operations account.</p>
+        <form method="post">
+          {% csrf_token %}
+          {% if form.errors %}
+            <div class="error-box">Please check your user ID and password and try again.</div>
+          {% endif %}
+          <label for="id_username">User ID</label>
+          {{ form.username }}
+          <label for="id_password">Password</label>
+          {{ form.password }}
+          <button class="button primary full">Sign in <span>→</span></button>
+        </form>
+        <p class="small muted">Need access? Ask your administrator to create an account.</p>
+      </div>
+    </section>
+  </div>
 
   <section class="login-map-panel" aria-label="India Operations Site Map">
     {% include 'components/india_site_map.html' %}
@@ -77,6 +167,141 @@
 <script src="{% static 'js/sites-config.js' %}?v=9"></script>
 <script src="{% static 'js/india-site-map.js' %}?v=23"></script>
 <script>
+(function () {
+  var panel = document.querySelector('[data-ts-live-url]');
+  if (!panel) return;
+
+  var url = panel.dataset.tsLiveUrl;
+  var genEl = panel.querySelector('[data-ts-gen]');
+  var treesEl = panel.querySelector('[data-ts-trees]');
+  var co2El = panel.querySelector('[data-ts-co2]');
+  var coalEl = panel.querySelector('[data-ts-coal]');
+  var treesFormulaEl = panel.querySelector('[data-ts-trees-formula]');
+  var co2FormulaEl = panel.querySelector('[data-ts-co2-formula]');
+  var coalFormulaEl = panel.querySelector('[data-ts-coal-formula]');
+  var scopeBtns = Array.prototype.slice.call(panel.querySelectorAll('[data-ts-scope]'));
+  var cells = {
+    gen: panel.querySelector('[data-ts-cell="gen"]'),
+    trees: panel.querySelector('[data-ts-cell="trees"]'),
+    co2: panel.querySelector('[data-ts-cell="co2"]'),
+    coal: panel.querySelector('[data-ts-cell="coal"]')
+  };
+
+  var currentScope = 'lifetime';
+  var latestPayload = null;
+  var state = { genKwh: 0, trees: 0, co2Kg: 0, coalKg: 0 };
+  var animFrames = {};
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function formatEnergy(kwh) {
+    if (kwh >= 1000) {
+      return (kwh / 1000).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' MWh';
+    }
+    return kwh.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' kWh';
+  }
+
+  function formatWeight(kg) {
+    if (kg >= 1000) return (kg / 1000).toFixed(2) + ' t';
+    return kg.toFixed(1) + ' kg';
+  }
+
+  function flashCell(cell) {
+    if (!cell || reduceMotion) return;
+    cell.classList.remove('is-ticked');
+    void cell.offsetWidth;
+    cell.classList.add('is-ticked');
+  }
+
+  function animateValue(key, el, fromVal, toVal, formatter, cell) {
+    if (!el) return;
+    if (animFrames[key]) cancelAnimationFrame(animFrames[key]);
+    if (reduceMotion || Math.abs(toVal - fromVal) < 0.0001) {
+      el.textContent = formatter(toVal);
+      return;
+    }
+    if (fromVal > 0 && Math.abs(toVal - fromVal) >= 0.05) {
+      flashCell(cell);
+    }
+    var duration = fromVal === 0 ? 800 : 520;
+    var startTs = null;
+    function step(ts) {
+      if (!startTs) startTs = ts;
+      var p = Math.min(1, (ts - startTs) / duration);
+      var eased = 1 - Math.pow(1 - p, 3);
+      var val = fromVal + (toVal - fromVal) * eased;
+      el.textContent = formatter(val);
+      if (p < 1) {
+        animFrames[key] = requestAnimationFrame(step);
+      } else {
+        el.textContent = formatter(toVal);
+      }
+    }
+    animFrames[key] = requestAnimationFrame(step);
+  }
+
+  function renderScope(payload) {
+    if (!payload || !payload.ok) return;
+    var bucket = payload[currentScope + '_impact'] || payload.lifetime_impact || {};
+    var nextGenKwh = Math.max(0, Number(bucket.gen_kwh || 0));
+    var nextCoalKg = Math.max(0, Number(bucket.coal_kg || 0));
+    var nextCo2Kg = Math.max(0, Number(bucket.co2_kg || 0));
+    var nextTrees = Math.max(0, Math.round(Number(bucket.trees_count || 0)));
+
+    animateValue('gen', genEl, state.genKwh, nextGenKwh, formatEnergy, cells.gen);
+    animateValue('coal', coalEl, state.coalKg, nextCoalKg, formatWeight, cells.coal);
+    animateValue('co2', co2El, state.co2Kg, nextCo2Kg, formatWeight, cells.co2);
+    animateValue('trees', treesEl, state.trees, nextTrees, function (v) {
+      return Math.round(v).toLocaleString();
+    }, cells.trees);
+
+    state.genKwh = nextGenKwh;
+    state.coalKg = nextCoalKg;
+    state.co2Kg = nextCo2Kg;
+    state.trees = nextTrees;
+
+    var f = payload.formulas || {};
+    if (treesFormulaEl && f.epa_co2_kg_per_tree !== undefined) {
+      treesFormulaEl.textContent = Number(f.epa_co2_kg_per_tree) + ' kg CO₂ / tree';
+    }
+    if (co2FormulaEl && f.co2_kg_per_kwh !== undefined) {
+      co2FormulaEl.textContent = Number(f.co2_kg_per_kwh) + ' kg / kWh';
+    }
+    if (coalFormulaEl && f.coal_kg_per_kwh !== undefined) {
+      coalFormulaEl.textContent = Number(f.coal_kg_per_kwh) + ' kg / kWh';
+    }
+  }
+
+  scopeBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var next = btn.dataset.tsScope || 'lifetime';
+      if (next === currentScope) return;
+      currentScope = next;
+      scopeBtns.forEach(function (b) {
+        b.classList.toggle('is-active', b === btn);
+      });
+      if (latestPayload) renderScope(latestPayload);
+    });
+  });
+
+  function fetchLiveImpact() {
+    fetch(url, { credentials: 'same-origin' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (!data || !data.ok) return;
+        latestPayload = data;
+        renderScope(data);
+      })
+      .catch(function () {});
+  }
+
+  fetchLiveImpact();
+  setInterval(function () {
+    if (document.visibilityState === 'visible') {
+      fetchLiveImpact();
+    }
+  }, 30000);
+})();
+
 window.addEventListener('pageshow', function (ev) {
   if (ev.persisted) {
     window.location.reload();

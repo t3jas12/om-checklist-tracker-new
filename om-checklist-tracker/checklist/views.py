@@ -63,7 +63,11 @@ from .services.exports import (
     range_pdf_response,
 )
 from .services.portfolio import (
+    CEA_COAL_KG_PER_KWH,
+    CEA_CO2_KG_PER_KWH,
+    EPA_CO2_KG_PER_TREE,
     build_portfolio_overview_payload,
+    compute_cea_environmental_impact,
     get_stakeholder_account,
     is_stakeholder,
     stakeholder_sites_qs,
@@ -78,7 +82,14 @@ from .services.rewards import (
 from .services.summary import build_executive_summary, summarize_submission_choices
 from .services.workbook_import import import_uploaded_csv, import_uploaded_excel, import_uploaded_pdf
 
-from dgpr.models import DgprDailyRecord, DgprDatePermission, DgprInverter, active_dgpr_permissions_for_site, can_access_dgpr
+from dgpr.models import (
+    DgprDailyRecord,
+    DgprDatePermission,
+    DgprInverter,
+    DgprInverterGeneration,
+    active_dgpr_permissions_for_site,
+    can_access_dgpr,
+)
 
 User = get_user_model()
 
@@ -2368,6 +2379,40 @@ def map_sites_json(request):
         for s in MapSite.objects.filter(active=True).order_by("name")
     ]
     return JsonResponse({"sites": sites})
+
+
+def public_live_impact_json(request):
+    """Public aggregate environmental impact endpoint using the stakeholder CEA/EPA formulas."""
+    today = timezone.localdate()
+    month_start = today.replace(day=1)
+    active_gen_qs = DgprInverterGeneration.objects.filter(daily_record__site__active=True)
+
+    totals = active_gen_qs.aggregate(
+        lifetime_kwh=models.Sum("generation_kwh"),
+        month_kwh=models.Sum(
+            "generation_kwh",
+            filter=Q(daily_record__date__gte=month_start, daily_record__date__lte=today),
+        ),
+        today_kwh=models.Sum("generation_kwh", filter=Q(daily_record__date=today)),
+    )
+
+    lifetime_impact = compute_cea_environmental_impact(totals["lifetime_kwh"] or 0.0)
+    month_impact = compute_cea_environmental_impact(totals["month_kwh"] or 0.0)
+    today_impact = compute_cea_environmental_impact(totals["today_kwh"] or 0.0)
+
+    return JsonResponse({
+        "ok": True,
+        "brand": "Talf Solar Environmental Impact",
+        "lifetime_impact": lifetime_impact,
+        "month_impact": month_impact,
+        "today_impact": today_impact,
+        "formulas": {
+            "co2_kg_per_kwh": CEA_CO2_KG_PER_KWH,
+            "coal_kg_per_kwh": CEA_COAL_KG_PER_KWH,
+            "epa_co2_kg_per_tree": EPA_CO2_KG_PER_TREE,
+        },
+        "updated_at": timezone.localtime().isoformat(),
+    })
 
 
 @login_required

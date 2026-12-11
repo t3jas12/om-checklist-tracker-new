@@ -22,6 +22,7 @@ urlpatterns = [
     path("history/export/monthly/<str:file_type>/", views.operator_monthly_export, name="operator-monthly-export"),
     path("admin-settings/", views.admin_settings, name="admin-settings"),
     path("api/map-sites/", views.map_sites_json, name="api-map-sites"),
+    path("api/public-impact/", views.public_live_impact_json, name="api-public-impact"),
     path("manage/users/", views.manage_users, name="manage-users"),
     path("manage/users/rewards/toggle/", views.toggle_monthly_reward, name="toggle-monthly-reward"),
     path("manage/users/<int:user_id>/edit/", views.edit_user, name="edit-user"),

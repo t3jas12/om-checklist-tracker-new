@@ -2468,7 +2468,7 @@ class NavAndFloatPrecisionTests(TestCase):
         # Theme toggle replaces role chip in account header and syncs om-site-theme
         self.assertIn('data-site-theme-toggle', html)
         self.assertIn('om-site-theme', html)
-        self.assertIn('app.css?v=35', html)
+        self.assertIn('app.css?v=38', html)
         self.assertIn('theme-transition', html)
 
         # Map settings uses DC Capacity (MWp) instead of Generation (MWh)
@@ -3105,6 +3105,48 @@ class AdminShiftCalendarTests(TestCase):
         cd_resp = self.client.get(f"/?compare=all&period=custom_days&start_date={last_m_end.isoformat()}&end_date={today.isoformat()}")
         self.assertEqual(cd_resp.status_code, 200)
         self.assertIn('class="panel impact-ring-card"', cd_resp.content.decode())
+
+    def test_public_live_impact_endpoint_matches_stakeholder_formulas(self):
+        from dgpr.models import DgprDailyRecord, DgprInverter, DgprInverterGeneration
+
+        today = timezone.localdate()
+        inv_a = DgprInverter.objects.create(
+            site=self.site_a, name="INV-PUB-1", inverter_capacity_kw=500, total_modules=1000, module_wp_kw=0.55, is_active=True
+        )
+        rec_a = DgprDailyRecord.objects.create(site=self.site_a, date=today, irradiation=5.0, net_billed=950.0, is_on_time=True)
+        DgprInverterGeneration.objects.create(daily_record=rec_a, inverter=inv_a, generation_kwh=1000.0, modules_cleaned=100)
+
+        # Unauthenticated login-page client can fetch aggregate totals without private site leakage
+        self.client.logout()
+        resp = self.client.get(reverse("api-public-impact"))
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["brand"], "Talf Solar Environmental Impact")
+        self.assertEqual(payload["lifetime_impact"]["gen_kwh"], 1000.0)
+        self.assertEqual(payload["lifetime_impact"]["co2_kg"], 708.0)
+        self.assertEqual(payload["lifetime_impact"]["coal_kg"], 500.0)
+        self.assertEqual(payload["lifetime_impact"]["trees_count"], 34)
+        self.assertEqual(payload["formulas"]["co2_kg_per_kwh"], 0.708)
+        self.assertEqual(payload["formulas"]["coal_kg_per_kwh"], 0.5)
+        self.assertEqual(payload["formulas"]["epa_co2_kg_per_tree"], 21.0)
+        self.assertNotIn("Cal Dhansa", resp.content.decode())
+
+        login_resp = self.client.get(reverse("login"))
+        self.assertEqual(login_resp.status_code, 200)
+        login_html = login_resp.content.decode()
+        self.assertIn("TALF SOLAR ENVIRONMENTAL IMPACT", login_html)
+        self.assertIn('data-ts-live-url="/api/public-impact/"', login_html)
+        self.assertIn("GENERATION", login_html)
+        self.assertIn("COAL SAVING", login_html)
+        self.assertIn("CO₂ REDUCED (CEA)", login_html)
+        self.assertIn("TREES PLANTED (U.S. EPA)", login_html)
+        self.assertLess(login_html.index("GENERATION"), login_html.index("COAL SAVING"))
+        self.assertLess(login_html.index("COAL SAVING"), login_html.index("CO₂ REDUCED (CEA)"))
+        self.assertLess(login_html.index("CO₂ REDUCED (CEA)"), login_html.index("TREES PLANTED (U.S. EPA)"))
+        self.assertNotIn("UPDATED EVERY 30s", login_html)
+        self.assertNotIn("ts-live-badge", login_html)
+        self.assertNotIn("SOLAR O&amp;M", login_html)
 
 
 class PerformanceOptimizationTests(TestCase):
