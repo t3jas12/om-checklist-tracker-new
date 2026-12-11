@@ -3922,10 +3922,14 @@ def _get_repeated_issue_alerts(today, site_id=None):
         qs = qs.filter(site_id=site_id)
     recent_subs = qs.select_related("site", "template", "submitted_by").prefetch_related("answers__item")
 
-    res_qs = RepeatedIssueResolution.objects.all()
-    if site_id is not None:
-        res_qs = res_qs.filter(site_id=site_id)
-    res_map = {(r.site_id, r.template_name, r.item_label): r.is_resolved for r in res_qs}
+    res_map = {}
+    try:
+        res_qs = RepeatedIssueResolution.objects.all()
+        if site_id is not None:
+            res_qs = res_qs.filter(site_id=site_id)
+        res_map = {(r.site_id, r.template_name, r.item_label): r.is_resolved for r in res_qs}
+    except Exception:
+        res_map = {}
 
     issue_buckets = {}
     for r_sub in recent_subs:
