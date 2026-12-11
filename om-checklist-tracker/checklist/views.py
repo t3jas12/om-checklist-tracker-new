@@ -3916,60 +3916,63 @@ def analytics_data_json(request):
 def _get_repeated_issue_alerts(today, site_id=None):
     from checklist.models import RepeatedIssueResolution
 
-    alert_since = today - timedelta(days=13)
-    qs = Submission.objects.filter(checklist_date__range=(alert_since, today))
-    if site_id is not None:
-        qs = qs.filter(site_id=site_id)
-    recent_subs = qs.select_related("site", "template", "submitted_by").prefetch_related("answers__item")
-
-    res_map = {}
     try:
-        res_qs = RepeatedIssueResolution.objects.all()
+        alert_since = today - timedelta(days=13)
+        qs = Submission.objects.filter(checklist_date__range=(alert_since, today))
         if site_id is not None:
-            res_qs = res_qs.filter(site_id=site_id)
-        res_map = {(r.site_id, r.template_name, r.item_label): r.is_resolved for r in res_qs}
-    except Exception:
-        res_map = {}
+            qs = qs.filter(site_id=site_id)
+        recent_subs = qs.select_related("site", "template", "submitted_by").prefetch_related("answers__item")
 
-    issue_buckets = {}
-    for r_sub in recent_subs:
-        for ent in inspect_submission_issues(r_sub):
-            if ent.get("severity") not in ("fault", "warn"):
-                continue
-            key = (ent["site_id"], ent["site"], ent["template"], ent["item_label"])
-            b = issue_buckets.setdefault(
-                key,
-                {
-                    "site_id": ent["site_id"],
-                    "site_name": ent["site"],
-                    "template_name": ent["template"],
-                    "item_label": ent["item_label"],
-                    "severity": ent["severity"],
-                    "dates": set(),
-                },
-            )
-            b["dates"].add(ent["date"])
-            if ent["severity"] == "fault":
-                b["severity"] = "fault"
-    alerts = []
-    for b in issue_buckets.values():
-        if len(b["dates"]) > 2:
-            sorted_dates = sorted(b["dates"])
-            is_res = res_map.get((b["site_id"], b["template_name"], b["item_label"]), False)
-            alerts.append(
-                {
-                    "site_id": b["site_id"],
-                    "site_name": b["site_name"],
-                    "template_name": b["template_name"],
-                    "item_label": b["item_label"],
-                    "severity": b["severity"],
-                    "days_count": len(sorted_dates),
-                    "last_date": sorted_dates[-1],
-                    "is_resolved": is_res,
-                }
-            )
-    alerts.sort(key=lambda x: (x["is_resolved"], -x["days_count"], x["site_name"], x["item_label"]))
-    return alerts
+        res_map = {}
+        try:
+            res_qs = RepeatedIssueResolution.objects.all()
+            if site_id is not None:
+                res_qs = res_qs.filter(site_id=site_id)
+            res_map = {(r.site_id, r.template_name, r.item_label): r.is_resolved for r in res_qs}
+        except Exception:
+            res_map = {}
+
+        issue_buckets = {}
+        for r_sub in recent_subs:
+            for ent in inspect_submission_issues(r_sub):
+                if ent.get("severity") not in ("fault", "warn"):
+                    continue
+                key = (ent["site_id"], ent["site"], ent["template"], ent["item_label"])
+                b = issue_buckets.setdefault(
+                    key,
+                    {
+                        "site_id": ent["site_id"],
+                        "site_name": ent["site"],
+                        "template_name": ent["template"],
+                        "item_label": ent["item_label"],
+                        "severity": ent["severity"],
+                        "dates": set(),
+                    },
+                )
+                b["dates"].add(ent["date"])
+                if ent["severity"] == "fault":
+                    b["severity"] = "fault"
+        alerts = []
+        for b in issue_buckets.values():
+            if len(b["dates"]) > 2:
+                sorted_dates = sorted(b["dates"])
+                is_res = res_map.get((b["site_id"], b["template_name"], b["item_label"]), False)
+                alerts.append(
+                    {
+                        "site_id": b["site_id"],
+                        "site_name": b["site_name"],
+                        "template_name": b["template_name"],
+                        "item_label": b["item_label"],
+                        "severity": b["severity"],
+                        "days_count": len(sorted_dates),
+                        "last_date": sorted_dates[-1],
+                        "is_resolved": is_res,
+                    }
+                )
+        alerts.sort(key=lambda x: (x["is_resolved"], -x["days_count"], x["site_name"], x["item_label"]))
+        return alerts
+    except Exception:
+        return []
 
 
 @login_required
