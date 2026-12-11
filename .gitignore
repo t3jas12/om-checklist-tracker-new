@@ -1,0 +1,16 @@
+# Android build outputs, Gradle caches, and signing secrets
+android-app/.gradle/
+android-app/**/build/
+android-app/local.properties
+*.apk
+*.aab
+*.ap_
+*.jks
+*.keystore
+keystore.properties
+
+# Python / OS
+.venv/
+__pycache__/
+*.py[cod]
+.DS_Store

@@ -3,6 +3,9 @@ name: Deploy Django to EC2
 on:
   push:
     branches: [main]
+    paths:
+      - "om-checklist-tracker/**"
+      - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
 concurrency:

@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">O&amp;M Tracker</string>
+    <string name="offline_title">Connection unavailable</string>
+    <string name="offline_subtitle">Check your mobile data or Wi-Fi connection and try again.</string>
+    <string name="offline_retry">Retry</string>
+    <string name="downloading_file">Downloading %1$s…</string>
+    <string name="download_failed">Could not start download. Try opening in browser.</string>
+    <string name="no_file_picker">No file picker available on this device.</string>
+</resources>
