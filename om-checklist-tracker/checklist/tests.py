@@ -3235,6 +3235,42 @@ class PerformanceOptimizationTests(TestCase):
         with self.assertRaises(CommandError):
             call_command("sync_backup_db", source_url=same, target_url=same)
 
+    def test_repeated_issue_alerts_render_and_toggle_for_admin_and_operator(self):
+        item = self.tmpl.items.first()
+        today = timezone.localdate()
+        for offset in range(3):
+            sub = Submission.objects.create(
+                site=self.site,
+                template=self.tmpl,
+                submitted_by=self.op,
+                checklist_date=today - timedelta(days=offset),
+                is_on_time=True,
+            )
+            Answer.objects.create(submission=sub, item=item, value="NO")
+
+        self.client.force_login(self.admin)
+        admin_resp = self.client.get("/")
+        self.assertEqual(admin_resp.status_code, 200)
+        self.assertContains(admin_resp, "3 days")
+
+        self.client.force_login(self.op)
+        op_resp = self.client.get("/")
+        self.assertEqual(op_resp.status_code, 200)
+        self.assertContains(op_resp, "3 days")
+
+        toggle_resp = self.client.post(
+            "/alerts/toggle/",
+            {
+                "site_id": str(self.site.id),
+                "template_name": self.tmpl.name,
+                "item_label": "Check 1",
+                "status": "1",
+            },
+        )
+        self.assertEqual(toggle_resp.status_code, 302)
+        op_after = self.client.get("/")
+        self.assertContains(op_after, "Check 1")
+
 
 
 

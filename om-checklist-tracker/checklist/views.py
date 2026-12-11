@@ -79,7 +79,7 @@ from .services.rewards import (
     evaluate_user_reward_history,
     resolve_incharge_avatar,
 )
-from .services.summary import build_executive_summary, summarize_submission_choices
+from .services.summary import build_executive_summary, inspect_submission_issues, summarize_submission_choices
 from .services.workbook_import import import_uploaded_csv, import_uploaded_excel, import_uploaded_pdf
 
 from dgpr.models import (
@@ -3937,14 +3937,15 @@ def _get_repeated_issue_alerts(today, site_id=None):
             for ent in inspect_submission_issues(r_sub):
                 if ent.get("severity") not in ("fault", "warn"):
                     continue
-                key = (ent["site_id"], ent["site"], ent["template"], ent["item_label"])
+                item_label = (ent.get("label") or ent.get("item_label") or ent.get("observation") or "").strip()[:255]
+                key = (ent["site_id"], ent["site"], ent["template"], item_label)
                 b = issue_buckets.setdefault(
                     key,
                     {
                         "site_id": ent["site_id"],
                         "site_name": ent["site"],
                         "template_name": ent["template"],
-                        "item_label": ent["item_label"],
+                        "item_label": item_label,
                         "severity": ent["severity"],
                         "dates": set(),
                     },
