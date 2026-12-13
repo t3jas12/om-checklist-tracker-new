@@ -40,7 +40,7 @@
         <label for="template">Checklist</label>
         <select name="template" id="template">
           <option value="">All checklists</option>
-          {% for tmpl in templates %}<option value="{{ tmpl.id }}" {% if selected_template == tmpl.id|stringformat:'s' %}selected{% endif %}>{{ tmpl.name }} (v{{ tmpl.version }})</option>{% endfor %}
+          {% for tmpl in templates %}<option value="{{ tmpl.id }}" {% if selected_template == tmpl.id|stringformat:'s' %}selected{% endif %}>{{ tmpl.name }} (v{{ tmpl.version }}{% if tmpl.superseded_by_id %} · Old Version{% endif %})</option>{% endfor %}
         </select>
       </div>
       <div class="filter-field compact">
@@ -56,12 +56,20 @@
     <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
       <span style="font-size: 0.8rem; color: #536b63; font-weight: 600;">Full-month export ({{ export_month }}{% if selected_category %} · {{ selected_category }}{% endif %}):</span>
       {% if request.user.is_staff %}
+        {% if has_replaced_versions %}
+          <a class="button secondary" style="padding: 0.45rem 0.85rem; font-size: 0.85rem; border-color: #10b981; color: #047857;" href="{% url 'export-monthly' 'xlsx' %}?site={{ selected_site }}&category={{ selected_category|urlencode }}&template={{ selected_template }}&month={{ export_month }}&version_scope=new">New Version (Month) ↓</a>
+          <a class="button secondary" style="padding: 0.45rem 0.85rem; font-size: 0.85rem; border-color: #f59e0b; color: #b45309;" href="{% url 'export-monthly' 'xlsx' %}?site={{ selected_site }}&category={{ selected_category|urlencode }}&template={{ selected_template }}&month={{ export_month }}&version_scope=old">Old Version (Month) ↓</a>
+        {% endif %}
         {% if has_inverter_matrix %}
           <a class="button secondary" style="padding: 0.45rem 0.85rem; font-size: 0.85rem; border-color: #0284c7; color: #0369a1;" href="{% url 'export-monthly' 'xlsx' %}?site={{ selected_site }}&template={{ selected_template }}&month={{ export_month }}&inverter_workbook=1">Inverter Workbook (Month) ↓</a>
         {% endif %}
         <a class="button primary" style="padding: 0.45rem 0.85rem; font-size: 0.85rem;" href="{% url 'export-monthly' 'xlsx' %}?site={{ selected_site }}&category={{ selected_category|urlencode }}&template={{ selected_template }}&month={{ export_month }}">Month Excel ↓</a>
         <a class="button secondary" style="padding: 0.45rem 0.85rem; font-size: 0.85rem;" href="{% url 'export-monthly' 'pdf' %}?site={{ selected_site }}&category={{ selected_category|urlencode }}&template={{ selected_template }}&month={{ export_month }}">Month PDF ↓</a>
       {% elif operator_site %}
+        {% if has_replaced_versions %}
+          <a class="button secondary" style="padding: 0.45rem 0.85rem; font-size: 0.85rem; border-color: #10b981; color: #047857;" href="{% url 'operator-monthly-export' 'xlsx' %}?category={{ selected_category|urlencode }}&template={{ selected_template }}&month={{ export_month }}&version_scope=new">New Version (Month) ↓</a>
+          <a class="button secondary" style="padding: 0.45rem 0.85rem; font-size: 0.85rem; border-color: #f59e0b; color: #b45309;" href="{% url 'operator-monthly-export' 'xlsx' %}?category={{ selected_category|urlencode }}&template={{ selected_template }}&month={{ export_month }}&version_scope=old">Old Version (Month) ↓</a>
+        {% endif %}
         {% if has_inverter_matrix %}
           <a class="button secondary" style="padding: 0.45rem 0.85rem; font-size: 0.85rem; border-color: #0284c7; color: #0369a1;" href="{% url 'operator-monthly-export' 'xlsx' %}?template={{ selected_template }}&month={{ export_month }}&inverter_workbook=1">Inverter Workbook (Month) ↓</a>
         {% endif %}

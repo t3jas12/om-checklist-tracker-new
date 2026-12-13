@@ -180,70 +180,78 @@ class DgprSystemTests(TestCase):
                 "Cleaning Register",
             ],
         )
+        for sname in wb_na.sheetnames:
+            sheet = wb_na[sname]
+            self.assertIn(sname if sname != "Summary" else "Monthly DGPR Summary", str(sheet["A1"].value))
+            self.assertTrue(
+                any(m.min_row == 1 and m.max_row == 1 and m.min_col == 1 and m.max_col >= 8 for m in sheet.merged_cells.ranges),
+                f"Expected merged Row 1 banner on {sname}",
+            )
+
         ws1 = wb_na["GENERATION"]
         merged_strs = {str(m) for m in ws1.merged_cells.ranges}
-        for r in range(8, 17):
+        for r in range(9, 18):
             self.assertIn(f"A{r}:E{r}", merged_strs)
-        self.assertEqual(ws1["F1"].number_format, r"d\-mmm\-yy")
-        self.assertTrue(str(ws1["B1"].fill.start_color.rgb).endswith("FFFF00"))
-        self.assertTrue(str(ws1["A8"].fill.start_color.rgb).endswith("FFFF00"))
-        self.assertTrue(str(ws1["A16"].fill.start_color.rgb).endswith("FFFF00"))
-        self.assertEqual(ws1["E2"].value, "=D2*0.55")
-        self.assertEqual(ws1["A9"].value, "PR Inverter 1")
-        self.assertEqual(ws1["A12"].value, "PR Inverter 4")
-        self.assertEqual(ws1["A16"].value, "PR Main Meter")
-        self.assertIn("=SUM(F2:AJ2)", str(ws1["AK2"].value))
-        self.assertIn("F2/($E2*F$8)", str(ws1["F9"].value))
-        self.assertIn("(F14-F7)/F7", str(ws1["F15"].value))
-        self.assertIn("F$14/($E$7*F$8)", str(ws1["F16"].value))
-        self.assertIn("AK$14/($E$7*AK$8)", str(ws1["AK16"].value))
+        self.assertEqual(ws1["F2"].number_format, r"d\-mmm\-yy")
+        self.assertTrue(str(ws1["B2"].fill.start_color.rgb).endswith("FFFF00"))
+        self.assertTrue(str(ws1["A9"].fill.start_color.rgb).endswith("FFFF00"))
+        self.assertTrue(str(ws1["A17"].fill.start_color.rgb).endswith("FFFF00"))
+        self.assertEqual(ws1["E3"].value, "=D3*0.55")
+        self.assertEqual(ws1["A10"].value, "PR Inverter 1")
+        self.assertEqual(ws1["A13"].value, "PR Inverter 4")
+        self.assertEqual(ws1["A17"].value, "PR Main Meter")
+        self.assertIn("=SUM(F3:AJ3)", str(ws1["AK3"].value))
+        self.assertIn("F3/($E3*F$9)", str(ws1["F10"].value))
+        self.assertIn("(F15-F8)/F8", str(ws1["F16"].value))
+        self.assertIn("F$15/($E$8*F$9)", str(ws1["F17"].value))
+        self.assertIn("AK$15/($E$8*AK$9)", str(ws1["AK17"].value))
 
         gen_tab = self.client.get(f"/dgpr/?site={self.dhansa.pk}&month=2026-10&tab=generation")
         self.assertEqual(gen_tab.status_code, 200)
         self.assertContains(gen_tab, "PR Main Meter")
         self.assertContains(gen_tab, "73.19%")
         expected_extremes = {
-            "Difference Vs Average": ("E6", "E3"),
-            "KWH-KWPDC": ("E6", "E3"),
-            "Gen Loss Vs Average": ("E2", "E3"),
-            "Gen. Loss Vs Top Performing Inv": ("E6", "E5"),
-            "Daily CUF": ("E6", "E3"),
+            "Difference Vs Average": ("E7", "E4"),
+            "KWH-KWPDC": ("E7", "E4"),
+            "Gen Loss Vs Average": ("E3", "E4"),
+            "Gen. Loss Vs Top Performing Inv": ("E7", "E6"),
+            "Daily CUF": ("E7", "E4"),
         }
         for sname in wb_na.sheetnames[1:6]:
             ws_sec = wb_na[sname]
-            self.assertEqual(ws_sec["E1"].value, "=GENERATION!F1")
-            self.assertEqual(ws_sec["E1"].number_format, r"d\-mmm\-yy")
-            self.assertEqual(ws_sec["D2"].value, "=GENERATION!E2")
-            self.assertTrue(str(ws_sec["E2"].value).startswith("="))
+            self.assertEqual(ws_sec["E2"].value, "=GENERATION!F2")
+            self.assertEqual(ws_sec["E2"].number_format, r"d\-mmm\-yy")
+            self.assertEqual(ws_sec["D3"].value, "=GENERATION!E3")
+            self.assertTrue(str(ws_sec["E3"].value).startswith("="))
             best_cell, worst_cell = expected_extremes[sname]
             self.assertTrue(str(ws_sec[best_cell].fill.start_color.rgb).endswith("E2EFDA"))
             self.assertTrue(str(ws_sec[worst_cell].fill.start_color.rgb).endswith("FEE2E2"))
             self.assertGreater(len(ws_sec.conditional_formatting), 0)
 
         # Negative (< 0) non-extreme cells on Difference Vs Average & Gen Loss Vs Average are light yellow (FFF2CC)
-        self.assertTrue(str(wb_na["Difference Vs Average"]["E5"].fill.start_color.rgb).endswith("FFF2CC"))
-        self.assertTrue(str(wb_na["Gen Loss Vs Average"]["E5"].fill.start_color.rgb).endswith("FFF2CC"))
+        self.assertTrue(str(wb_na["Difference Vs Average"]["E6"].fill.start_color.rgb).endswith("FFF2CC"))
+        self.assertTrue(str(wb_na["Gen Loss Vs Average"]["E6"].fill.start_color.rgb).endswith("FFF2CC"))
         # Positive non-extreme cells on those two sheets are NOT light yellow
-        self.assertFalse(str(wb_na["Difference Vs Average"]["E2"].fill.start_color.rgb).endswith("FFF2CC"))
+        self.assertFalse(str(wb_na["Difference Vs Average"]["E3"].fill.start_color.rgb).endswith("FFF2CC"))
         # Gen. Loss Vs Top Performing Inv uses only best/worst highlights (not negative light yellow)
-        self.assertFalse(str(wb_na["Gen. Loss Vs Top Performing Inv"]["E3"].fill.start_color.rgb).endswith("FFF2CC"))
+        self.assertFalse(str(wb_na["Gen. Loss Vs Top Performing Inv"]["E4"].fill.start_color.rgb).endswith("FFF2CC"))
 
         ws_sum = wb_na["Summary"]
         self.assertEqual(ws_sum["A4"].value, "Best Performing Inverter (CUF)")
         self.assertEqual(ws_sum["A5"].value, "Worst Performing Inverter (CUF)")
         self.assertIn("MATCH(MAX(F8:F12),F8:F12,0)", str(ws_sum["B4"].value))
         self.assertIn("MATCH(MIN(F8:F12),F8:F12,0)", str(ws_sum["B5"].value))
-        self.assertIn("AVERAGE('Daily CUF'!E2:AI2)", str(ws_sum["F8"].value))
+        self.assertIn("AVERAGE('Daily CUF'!E3:AI3)", str(ws_sum["F8"].value))
         self.assertIn("RANK(F8,$F$8:$F$12,0)", str(ws_sum["G8"].value))
 
         ws4_na = wb_na["Gen Loss Vs Average"]
         # 4 metadata cols + 31 days = 35 (AI), Kwh Lost=AJ(36), Revenue Lost=AK(37), Daily=AL(38), Revenue Daily=AM(39)
-        self.assertEqual(ws4_na["AK1"].value.strip(), "Revenue Lost INR")
-        self.assertEqual(ws4_na["AK2"].value, "N/A")
-        self.assertEqual(ws4_na["AM2"].value, "N/A")
+        self.assertEqual(ws4_na["AK2"].value.strip(), "Revenue Lost INR")
+        self.assertEqual(ws4_na["AK3"].value, "N/A")
+        self.assertEqual(ws4_na["AM3"].value, "N/A")
 
         ws5_na = wb_na["Gen. Loss Vs Top Performing Inv"]
-        self.assertEqual(ws5_na["AK2"].value, "N/A")
+        self.assertEqual(ws5_na["AK3"].value, "N/A")
         wb_na.close()
 
         # Daily Filing and Inverter Setup do NOT contain the Tariff section anymore
@@ -330,11 +338,11 @@ class DgprSystemTests(TestCase):
         self.assertEqual(resp_t.status_code, 200)
         wb_t = load_workbook(io.BytesIO(resp_t.content), data_only=False)
         ws4_t = wb_t["Gen Loss Vs Average"]
-        self.assertEqual(ws4_t["AN1"].value, "Tariff (INR/kWh)")
-        self.assertAlmostEqual(ws4_t["AN2"].value, 6.8645, places=4)
-        self.assertEqual(ws4_t["AK2"].value, "=AJ2*$AN$2")
-        self.assertIn("$AN$2", str(ws4_t["AM2"].value))
-        self.assertEqual(wb_t["Gen. Loss Vs Top Performing Inv"]["AK2"].value, "=AJ2*'Gen Loss Vs Average'!$AN$2")
+        self.assertEqual(ws4_t["AN2"].value, "Tariff (INR/kWh)")
+        self.assertAlmostEqual(ws4_t["AN3"].value, 6.8645, places=4)
+        self.assertEqual(ws4_t["AK3"].value, "=AJ3*$AN$3")
+        self.assertIn("$AN$3", str(ws4_t["AM3"].value))
+        self.assertEqual(wb_t["Gen. Loss Vs Top Performing Inv"]["AK3"].value, "=AJ3*'Gen Loss Vs Average'!$AN$3")
 
         for sname in wb_t.sheetnames:
             for row in wb_t[sname].iter_rows(values_only=True):
@@ -382,16 +390,16 @@ class DgprSystemTests(TestCase):
                 )
                 self.assertEqual(proc.returncode, 0, msg=proc.stderr)
                 eval_wb = load_workbook(out_dir / "test_dgpr.xlsx", data_only=True)
-                self.assertAlmostEqual(eval_wb["GENERATION"]["E2"].value, 462.0, places=2)
-                self.assertAlmostEqual(eval_wb["GENERATION"]["F7"].value, 11050.5, places=2)
-                self.assertAlmostEqual(eval_wb["GENERATION"]["F9"].value, 0.748468, places=4)
-                self.assertAlmostEqual(eval_wb["GENERATION"]["F16"].value, 0.731894, places=4)
-                self.assertAlmostEqual(eval_wb["GENERATION"]["AK16"].value, 0.731894, places=4)
-                self.assertAlmostEqual(eval_wb["KWH-KWPDC"]["E2"].value, 4.998268, places=4)
-                self.assertAlmostEqual(eval_wb["Gen Loss Vs Average"]["E2"].value, 40.7689, places=2)
-                self.assertAlmostEqual(eval_wb["Gen. Loss Vs Top Performing Inv"]["E2"].value, -3.40465, places=2)
-                self.assertAlmostEqual(eval_wb["Daily CUF"]["E2"].value, 0.208261, places=4)
-                self.assertAlmostEqual(eval_wb["Gen Loss Vs Average"]["AK2"].value, 40.7689 * 6.8645, places=1)
+                self.assertAlmostEqual(eval_wb["GENERATION"]["E3"].value, 462.0, places=2)
+                self.assertAlmostEqual(eval_wb["GENERATION"]["F8"].value, 11050.5, places=2)
+                self.assertAlmostEqual(eval_wb["GENERATION"]["F10"].value, 0.748468, places=4)
+                self.assertAlmostEqual(eval_wb["GENERATION"]["F17"].value, 0.731894, places=4)
+                self.assertAlmostEqual(eval_wb["GENERATION"]["AK17"].value, 0.731894, places=4)
+                self.assertAlmostEqual(eval_wb["KWH-KWPDC"]["E3"].value, 4.998268, places=4)
+                self.assertAlmostEqual(eval_wb["Gen Loss Vs Average"]["E3"].value, 40.7689, places=2)
+                self.assertAlmostEqual(eval_wb["Gen. Loss Vs Top Performing Inv"]["E3"].value, -3.40465, places=2)
+                self.assertAlmostEqual(eval_wb["Daily CUF"]["E3"].value, 0.208261, places=4)
+                self.assertAlmostEqual(eval_wb["Gen Loss Vs Average"]["AK3"].value, 40.7689 * 6.8645, places=1)
                 self.assertEqual(eval_wb["Summary"]["B4"].value, "Inverter 5")
                 self.assertAlmostEqual(eval_wb["Summary"]["F4"].value, 0.208568, places=4)
                 self.assertEqual(eval_wb["Summary"]["B5"].value, "Inverter 2")
@@ -617,13 +625,14 @@ class DgprSystemTests(TestCase):
         wb = load_workbook(io.BytesIO(exp.content), data_only=False)
         self.assertIn("Cleaning Register", wb.sheetnames)
         ws_clean = wb["Cleaning Register"]
-        self.assertEqual(ws_clean["AK1"].value, "Cycles Completed")
-        self.assertEqual(ws_clean["F3"].value, 400)  # Inverter 2 on Sep 1
-        self.assertEqual(ws_clean["F4"].value, 100)  # Inverter 3 on Sep 1
-        self.assertEqual(ws_clean["AJ2"].value, "=SUM(F2:AI2)")
-        self.assertEqual(ws_clean["AK2"].value, '=IF(D2=0,"",AJ2/D2)')
-        self.assertEqual(ws_clean["F7"].value, "=SUM(F2:F6)")
-        self.assertEqual(ws_clean["AK7"].value, '=IF(D7=0,"",AJ7/D7)')
+        self.assertIn("Cleaning Register", str(ws_clean["A1"].value))
+        self.assertEqual(ws_clean["AK2"].value, "Cycles Completed")
+        self.assertEqual(ws_clean["F4"].value, 400)  # Inverter 2 on Sep 1
+        self.assertEqual(ws_clean["F5"].value, 100)  # Inverter 3 on Sep 1
+        self.assertEqual(ws_clean["AJ3"].value, "=SUM(F3:AI3)")
+        self.assertEqual(ws_clean["AK3"].value, '=IF(D3=0,"",AJ3/D3)')
+        self.assertEqual(ws_clean["F8"].value, "=SUM(F3:F7)")
+        self.assertEqual(ws_clean["AK8"].value, '=IF(D8=0,"",AJ8/D8)')
         wb.close()
 
     def test_operator_dgpr_daily_filing_cutoff_and_auto_expiring_missed_date_grants(self):

@@ -94,6 +94,11 @@
                 {% elif template.template_kind == 'healthiness' %}
                   <span class="badge" style="background:#fef3c7;color:#92400e;margin-left:6px;">Healthiness #1</span>
                 {% endif %}
+                {% if template.superseded_by_id %}
+                  <span class="badge" style="background:#fee2e2;color:#991b1b;margin-left:6px;">Old Version (Replaced)</span>
+                {% elif template.replaces.exists %}
+                  <span class="badge success" style="margin-left:6px;">New Version</span>
+                {% endif %}
                 <small>
                   <span class="site-tag">
                     {% if selected_site_obj %}
@@ -196,7 +201,24 @@
           </div>
         </div>
 
-        <button class="button primary full" style="margin-top: 1.15rem;">Upload Inverter Matrix &amp; Edit →</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:1.15rem;">
+          <button class="button primary" style="flex:1 1 160px;justify-content:center;" type="submit">Upload Inverter Matrix &amp; Edit →</button>
+          <button class="button secondary" type="button" id="open-matrix-replace-modal">Replace &amp; Save…</button>
+        </div>
+
+        <div id="matrix-replace-modal" class="upload-popup-backdrop" hidden>
+          <div class="upload-popup-card" role="dialog" aria-modal="true" aria-labelledby="matrix-replace-title">
+            <h3 id="matrix-replace-title" style="margin:0 0 6px;">Replace Previously Uploaded Checklists</h3>
+            <p class="muted small" style="margin:0 0 12px;">Select one or more existing checklists to replace with this new workbook. All past submissions and answers stay preserved in the database for Old Version monthly exports.</p>
+            <div id="matrix-replace-list" style="max-height:220px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:8px;display:grid;gap:6px;margin-bottom:14px;">
+              <span class="muted small">Loading available checklists…</span>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;">
+              <button type="button" class="button secondary" id="cancel-matrix-replace">Cancel</button>
+              <button type="submit" class="button primary">Replace &amp; Save ✓</button>
+            </div>
+          </div>
+        </div>
       </form>
     </section>
 
@@ -319,6 +341,61 @@
   countInput.addEventListener('input', refreshPreview);
   if (nameInput) nameInput.addEventListener('input', refreshPreview);
   refreshPreview();
+})();
+(function () {
+  var openBtn = document.getElementById('open-matrix-replace-modal');
+  var modal = document.getElementById('matrix-replace-modal');
+  var listEl = document.getElementById('matrix-replace-list');
+  var cancelBtn = document.getElementById('cancel-matrix-replace');
+  if (!openBtn || !modal) return;
+  var loaded = false;
+  openBtn.addEventListener('click', function () {
+    modal.hidden = false;
+    if (loaded || !listEl) return;
+    fetch('{% url "manage-checklists" %}?replaceable=1', { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        loaded = true;
+        var items = (data && data.templates) || [];
+        listEl.replaceChildren();
+        if (!items.length) {
+          var empty = document.createElement('span');
+          empty.className = 'muted small';
+          empty.textContent = 'No existing checklists available to replace yet.';
+          listEl.appendChild(empty);
+          return;
+        }
+        items.forEach(function (rt) {
+          var lbl = document.createElement('label');
+          lbl.className = 'checkbox-item';
+          lbl.style.fontSize = '12px';
+          lbl.style.cursor = 'pointer';
+          lbl.style.margin = '0';
+          var cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.name = 'replace_template_ids';
+          cb.value = String(rt.id);
+          var span = document.createElement('span');
+          var strong = document.createElement('strong');
+          strong.textContent = rt.name;
+          span.appendChild(strong);
+          span.appendChild(document.createTextNode(' (v' + rt.version + ') '));
+          (rt.sites || []).forEach(function (sn) {
+            var tag = document.createElement('small');
+            tag.className = 'site-tag';
+            tag.textContent = sn;
+            span.appendChild(tag);
+            span.appendChild(document.createTextNode(' '));
+          });
+          lbl.appendChild(cb);
+          lbl.appendChild(span);
+          listEl.appendChild(lbl);
+        });
+      })
+      .catch(function () {});
+  });
+  if (cancelBtn) cancelBtn.addEventListener('click', function () { modal.hidden = true; });
+  modal.addEventListener('click', function (ev) { if (ev.target === modal) modal.hidden = true; });
 })();
 </script>
 {% endblock %}

@@ -32,6 +32,7 @@
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <button type="button" class="button secondary" id="btn-add-inverter">+ Add Inverter</button>
+        <button type="button" class="button secondary" id="btn-open-edit-replace">Replace &amp; Save…</button>
         <button type="submit" class="button primary" id="btn-save-matrix">Save Matrix Changes</button>
       </div>
     </div>
@@ -98,7 +99,34 @@
 
   <div class="form-actions" style="margin-top:18px;">
     <a class="button secondary" href="{% url 'manage-checklists' %}{% if selected_site %}?site={{ selected_site }}{% endif %}">Cancel</a>
-    <button type="submit" class="button primary">Save All Matrix Changes ✓</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="button secondary" id="btn-open-edit-replace-bottom">Replace &amp; Save…</button>
+      <button type="submit" class="button primary">Save All Matrix Changes ✓</button>
+    </div>
+  </div>
+
+  <div id="edit-matrix-replace-modal" class="upload-popup-backdrop" hidden>
+    <div class="upload-popup-card" role="dialog" aria-modal="true" aria-labelledby="edit-replace-title">
+      <h3 id="edit-replace-title" style="margin:0 0 6px;">Replace Previously Uploaded Checklists</h3>
+      <p class="muted small" style="margin:0 0 12px;">Select one or more previously uploaded checklists to replace with this updated Inverter Matrix. Historical submissions stay safely saved in the database.</p>
+      <div style="max-height:220px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:8px;display:grid;gap:6px;margin-bottom:14px;">
+        {% for rt in replaceable_templates %}
+          <label class="checkbox-item" style="font-size:12px;cursor:pointer;margin:0;">
+            <input type="checkbox" name="replace_template_ids" value="{{ rt.id }}">
+            <span>
+              <strong>{{ rt.name }}</strong> (v{{ rt.version }})
+              {% for sc in rt.site_checklists.all %}{% if sc.active %}<small class="site-tag">{{ sc.site.name }}</small> {% endif %}{% endfor %}
+            </span>
+          </label>
+        {% empty %}
+          <span class="muted small">No other active checklists available to replace.</span>
+        {% endfor %}
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="button secondary" id="btn-cancel-edit-replace">Cancel</button>
+        <button type="submit" class="button primary">Confirm Replace &amp; Save ✓</button>
+      </div>
+    </div>
   </div>
 </form>
 
@@ -441,6 +469,17 @@
   }
 
   render();
+
+  var editModal = document.getElementById('edit-matrix-replace-modal');
+  var openTop = document.getElementById('btn-open-edit-replace');
+  var openBot = document.getElementById('btn-open-edit-replace-bottom');
+  var cancelEdit = document.getElementById('btn-cancel-edit-replace');
+  if (editModal) {
+    if (openTop) openTop.addEventListener('click', function () { editModal.hidden = false; });
+    if (openBot) openBot.addEventListener('click', function () { editModal.hidden = false; });
+    if (cancelEdit) cancelEdit.addEventListener('click', function () { editModal.hidden = true; });
+    editModal.addEventListener('click', function (ev) { if (ev.target === editModal) editModal.hidden = true; });
+  }
 })();
 </script>
 {% endblock %}

@@ -198,6 +198,10 @@ class ChecklistTemplate(models.Model):
         max_length=24, choices=TemplateKind.choices, default=TemplateKind.STANDARD
     )
     matrix_spec = models.JSONField(default=dict, blank=True)
+    superseded_by = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="replaces"
+    )
+    replaced_at = models.DateTimeField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
     active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)

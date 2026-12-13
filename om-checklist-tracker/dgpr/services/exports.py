@@ -1,4 +1,6 @@
+from copy import copy
 from io import BytesIO
+import re
 
 from django.http import HttpResponse
 from openpyxl import Workbook
@@ -111,6 +113,131 @@ def _style_meta_headers(ws, row_idx, headers, row_height=30):
         c.border = _GRID
         if col == 2:
             c.fill = _YELLOW_FILL
+
+
+_CELL_REF_RE = re.compile(
+    r"(?:(?:'([^']+)'|([A-Za-z0-9_.\-]+))!)?"
+    r"(?<![A-Za-z0-9_])(\$?[A-Z]{1,3})(\$?)(\d+)"
+    r"(?::(\$?[A-Z]{1,3})(\$?)(\d+))?"
+    r"(?![A-Za-z0-9_(])"
+)
+_QUOTED_STR_RE = re.compile(r'("[^"]*")')
+
+
+def _shift_formula_rows(formula: str, owner_title: str, shifted_titles: set[str]) -> str:
+    """Increment row indices by +1 for references targeting sheets in shifted_titles."""
+    parts = _QUOTED_STR_RE.split(formula)
+
+    def _repl(match):
+        quoted_sheet, bare_sheet, col1, d1, row1_str, col2, d2, row2_str = match.groups()
+        target = quoted_sheet or bare_sheet
+        should_shift = (target in shifted_titles) if target is not None else (owner_title in shifted_titles)
+        if not should_shift:
+            return match.group(0)
+        new_row1 = int(row1_str) + 1
+        prefix = f"'{quoted_sheet}'!" if quoted_sheet is not None else (f"{bare_sheet}!" if bare_sheet else "")
+        res = f"{prefix}{col1}{d1}{new_row1}"
+        if col2 is not None:
+            new_row2 = int(row2_str) + 1
+            res += f":{col2}{d2}{new_row2}"
+        return res
+
+    for idx in range(0, len(parts), 2):
+        parts[idx] = _CELL_REF_RE.sub(_repl, parts[idx])
+    return "".join(parts)
+
+
+def _shift_sqref(sqref: str) -> str:
+    def _repl(match):
+        col_part, dollar_row, row_str = match.groups()
+        return f"{col_part}{dollar_row}{int(row_str) + 1}"
+
+    return re.sub(r"(\$?[A-Z]{1,3})(\$?)(\d+)", _repl, str(sqref))
+
+
+def _prepend_dgpr_row1_titles(wb: Workbook, site_name: str, month_name: str):
+    """
+    Add a merged Row 1 worksheet title banner across every DGPR sheet (except Summary,
+    which already has its A1:H1 merged banner) and shift all formulas & formatting cleanly.
+    """
+    shifted_titles = {ws.title for ws in wb.worksheets if ws.title != "Summary"}
+    if not shifted_titles:
+        return
+
+    title_fill = PatternFill("solid", fgColor="1F4E78")
+    title_font = Font(name="Calibri", bold=True, size=13, color="FFFFFF")
+
+    for ws in wb.worksheets:
+        for r in range(1, ws.max_row + 1):
+            for c in range(1, ws.max_column + 1):
+                cell = ws.cell(r, c)
+                if isinstance(cell.value, str) and cell.value.startswith("="):
+                    cell.value = _shift_formula_rows(cell.value, ws.title, shifted_titles)
+
+    for ws in wb.worksheets:
+        if ws.title not in shifted_titles:
+            continue
+
+        max_row = ws.max_row
+        max_col = max(1, ws.max_column)
+
+        cf_entries = list(ws.conditional_formatting)
+        ws.conditional_formatting._cf_rules.clear()
+        for cf in cf_entries:
+            new_sqref = _shift_sqref(cf.sqref)
+            for rule in cf.rules:
+                if getattr(rule, "formula", None):
+                    rule.formula = [
+                        _shift_formula_rows(f"={f}", ws.title, shifted_titles).lstrip("=")
+                        for f in rule.formula
+                    ]
+                ws.conditional_formatting.add(new_sqref, rule)
+
+        old_merges = [
+            (mr.min_row, mr.min_col, mr.max_row, mr.max_col)
+            for mr in list(ws.merged_cells.ranges)
+        ]
+        for min_r, min_c, max_r, max_c in old_merges:
+            ws.unmerge_cells(start_row=min_r, start_column=min_c, end_row=max_r, end_column=max_c)
+
+        for r in range(max_row, 0, -1):
+            ws.row_dimensions[r + 1].height = ws.row_dimensions[r].height
+            for c in range(1, max_col + 1):
+                src = ws.cell(r, c)
+                dst = ws.cell(r + 1, c)
+                dst.value = src.value
+                if src.has_style:
+                    dst.font = copy(src.font)
+                    dst.fill = copy(src.fill)
+                    dst.border = copy(src.border)
+                    dst.alignment = copy(src.alignment)
+                    dst.number_format = src.number_format
+
+        for min_r, min_c, max_r, max_c in old_merges:
+            ws.merge_cells(
+                start_row=min_r + 1,
+                start_column=min_c,
+                end_row=max_r + 1,
+                end_column=max_c,
+            )
+
+        for c in range(1, max_col + 1):
+            rc = ws.cell(1, c)
+            rc.value = None
+            rc.fill = title_fill
+            rc.border = _GRID
+        if max_col > 1:
+            ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max_col)
+        ws.row_dimensions[1].height = 30
+        b_cell = ws.cell(1, 1, f"{ws.title} — {site_name} ({month_name})")
+        b_cell.font = title_font
+        b_cell.fill = title_fill
+        b_cell.alignment = _CENTER
+
+        if ws.freeze_panes:
+            m_fp = re.fullmatch(r"([A-Z]+)(\d+)", str(ws.freeze_panes))
+            if m_fp:
+                ws.freeze_panes = f"{m_fp.group(1)}{int(m_fp.group(2)) + 1}"
 
 
 def build_dgpr_excel_bytes(site, year, month):
@@ -1251,6 +1378,8 @@ def build_dgpr_excel_bytes(site, year, month):
         ws8.column_dimensions[get_column_letter(col)].width = 11
     ws8.column_dimensions[cycles_cl].width = 18
     ws8.freeze_panes = "F2"
+
+    _prepend_dgpr_row1_titles(wb, site.name, data["month_name"])
 
     out = BytesIO()
     wb.save(out)

@@ -87,6 +87,7 @@ from .services.inverter_matrix import (
     collect_inverter_matrix_post,
     create_inverter_matrix_templates,
     parse_inverter_matrix_workbook,
+    replace_previous_checklists,
     sync_inverter_matrix_template,
 )
 from .services.workbook_import import import_uploaded_csv, import_uploaded_excel, import_uploaded_pdf
@@ -1997,11 +1998,22 @@ def _run_monthly_export(request, file_type, *, site=None, fallback_redirect="his
     if template_id:
         qs = qs.filter(template_id=template_id)
 
+    version_scope = (request.GET.get("version_scope") or "").strip().lower()
+    if version_scope == "old":
+        qs = qs.filter(template__superseded_by__isnull=False)
+        version_label = "Old Version"
+    elif version_scope == "new":
+        qs = qs.filter(template__superseded_by__isnull=True)
+        version_label = "New Version"
+    else:
+        version_label = ""
+
     submissions = _filter_submissions_by_category(list(qs), category, _site_category_map(site))
     if not submissions:
+        ver_note = f" ({version_label})" if version_label else ""
         messages.warning(
             request,
-            f"No submissions found for {site.name if site else 'the selected sites'} between {start_date:%d %b %Y} and {end_date:%d %b %Y}.",
+            f"No submissions found{ver_note} for {site.name if site else 'the selected sites'} between {start_date:%d %b %Y} and {end_date:%d %b %Y}.",
         )
         return redirect(request.META.get("HTTP_REFERER") or fallback_redirect)
 
@@ -2014,8 +2026,9 @@ def _run_monthly_export(request, file_type, *, site=None, fallback_redirect="his
             end_date,
             inverter_workbook_only=inverter_workbook_only,
             template_id=template_id,
+            version_label=version_label,
         )
-    return range_pdf_response(submissions, site, start_date, end_date)
+    return range_pdf_response(submissions, site, start_date, end_date, version_label=version_label)
 
 
 @login_required
@@ -2175,6 +2188,7 @@ def history(request):
         }
 
     has_inverter_matrix = any(t.template_kind == ChecklistTemplate.TemplateKind.INVERTER_MATRIX for t in templates)
+    has_replaced_versions = any(t.superseded_by_id is not None for t in templates)
     return render(request, "checklist/history.html", {
         "submissions": submissions_list,
         "page_obj": page_obj,
@@ -2191,6 +2205,7 @@ def history(request):
         "site_overview_rows": site_overview_rows,
         "operator_logbook": operator_logbook,
         "has_inverter_matrix": has_inverter_matrix,
+        "has_replaced_versions": has_replaced_versions,
     })
 
 
@@ -3072,6 +3087,25 @@ def _clone_sibling_checklists_on_upload(base_template, template_name, sibling_co
 @login_required
 @user_passes_test(is_admin)
 def manage_checklists(request):
+    if request.GET.get("replaceable") == "1":
+        rt_qs = (
+            ChecklistTemplate.objects.filter(superseded_by__isnull=True)
+            .exclude(template_kind=ChecklistTemplate.TemplateKind.HEALTHINESS)
+            .prefetch_related("site_checklists__site")
+            .order_by("name", "-version")
+        )
+        return JsonResponse({
+            "templates": [
+                {
+                    "id": rt.id,
+                    "name": rt.name,
+                    "version": rt.version,
+                    "sites": [sc.site.name for sc in rt.site_checklists.all() if sc.active],
+                }
+                for rt in rt_qs
+            ]
+        })
+
     selected_site = (request.GET.get("site") or request.POST.get("site_filter") or "").strip()
     filter_sites = list(
         Site.objects.filter(Q(active=True) | Q(checklists__isnull=False))
@@ -3110,13 +3144,26 @@ def manage_checklists(request):
                     matrix_tmpl, health_tmpl = create_inverter_matrix_templates(
                         parsed, m_name, sites=sites_to_assign, create_healthiness=create_healthiness
                     )
+                    replace_ids = request.POST.getlist("replace_template_ids")
+                    replaced_names = (
+                        replace_previous_checklists(
+                            matrix_tmpl, replace_ids, new_healthiness_tmpl=health_tmpl
+                        )
+                        if replace_ids
+                        else []
+                    )
                     inv_cnt = len(parsed["inverters"])
                     tot_pvs = sum(len(inv["rows"]) for inv in parsed["inverters"])
                     spare_cnt = sum(1 for inv in parsed["inverters"] for r in inv["rows"] if r["is_spare"])
                     health_note = f" + prerequisite '{health_tmpl.name}'" if health_tmpl else ""
+                    replace_note = (
+                        f" Replaced {len(replaced_names)} previous checklist(s) ({', '.join(replaced_names)}) while preserving all saved DB history."
+                        if replaced_names
+                        else ""
+                    )
                     messages.success(
                         request,
-                        f"Inverter Matrix '{matrix_tmpl.name}' uploaded ({inv_cnt} inverters, {tot_pvs} PV rows, {spare_cnt} auto-marked Spare{health_note}).",
+                        f"Inverter Matrix '{matrix_tmpl.name}' uploaded ({inv_cnt} inverters, {tot_pvs} PV rows, {spare_cnt} auto-marked Spare{health_note}).{replace_note}",
                         extra_tags="upload-popup",
                     )
                     return redirect(_edit_checklist_url(matrix_tmpl.pk, selected_site or (str(sites_to_assign[0].pk) if sites_to_assign else "")))
@@ -3511,10 +3558,33 @@ def _edit_inverter_matrix_template(request, template, selected_site):
             if not isinstance(payload, dict):
                 raise ValueError("Invalid matrix payload.")
             sync_inverter_matrix_template(template, payload)
-            messages.success(request, f"Saved Inverter Matrix settings for '{template.name}'.")
+            replace_ids = request.POST.getlist("replace_template_ids")
+            replaced_names = (
+                replace_previous_checklists(
+                    template, replace_ids, new_healthiness_tmpl=healthiness_template
+                )
+                if replace_ids
+                else []
+            )
+            replace_note = (
+                f" Replaced {', '.join(replaced_names)} while keeping all historical submissions in the database."
+                if replaced_names
+                else ""
+            )
+            messages.success(request, f"Saved Inverter Matrix settings for '{template.name}'.{replace_note}")
             return redirect(_edit_checklist_url(template.pk, selected_site))
         except Exception as exc:
             messages.error(request, f"Could not save Inverter Matrix: {exc}")
+
+    replaceable_qs = (
+        ChecklistTemplate.objects.filter(superseded_by__isnull=True)
+        .exclude(pk=template.pk)
+        .exclude(template_kind=ChecklistTemplate.TemplateKind.HEALTHINESS)
+        .prefetch_related("site_checklists__site")
+        .order_by("name", "-version")
+    )
+    if healthiness_template is not None:
+        replaceable_qs = replaceable_qs.exclude(pk=healthiness_template.pk)
 
     return render(request, "checklist/edit_inverter_matrix.html", {
         "template": template,
@@ -3522,6 +3592,7 @@ def _edit_inverter_matrix_template(request, template, selected_site):
         "healthiness_template": healthiness_template,
         "site_checklists": site_checklists,
         "unassigned_sites": unassigned_sites,
+        "replaceable_templates": list(replaceable_qs),
         "selected_site": selected_site,
     })
 

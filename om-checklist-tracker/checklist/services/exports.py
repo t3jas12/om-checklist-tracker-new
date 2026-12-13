@@ -363,7 +363,7 @@ def _period_label(start_date, end_date):
     return f"{start_date:%d %b %Y} to {end_date:%d %b %Y}"
 
 
-def _build_range_excel(submissions, site, start_date, end_date):
+def _build_range_excel(submissions, site, start_date, end_date, *, version_label: str = ""):
     """
     Build a full-month / date-range Excel workbook in O&M matrix format:
       • Top block: Document No., Company, Equipment Name, Month/Period
@@ -417,7 +417,15 @@ def _build_range_excel(submissions, site, start_date, end_date):
         if getattr(template, "template_kind", "") == ChecklistTemplate.TemplateKind.INVERTER_MATRIX:
             from .inverter_matrix import append_inverter_monthly_sheets
 
-            append_inverter_monthly_sheets(wb, used_titles, subs, site, days, multi_group=(site is None))
+            append_inverter_monthly_sheets(
+                wb,
+                used_titles,
+                subs,
+                site,
+                days,
+                multi_group=(site is None),
+                version_label=version_label,
+            )
             continue
         items = list(template.items.filter(active=True).order_by("position", "checkpoint_no"))
         has_sub = any(" — " in (it.section or "") for it in items)
@@ -442,7 +450,8 @@ def _build_range_excel(submissions, site, start_date, end_date):
 
         # --- Top Metadata Banner (Rows 1–3, boxed cleanly across 1..last_col) ---
         ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=last_col)
-        t_cell = ws.cell(1, 1, f"O&M MONTHLY CHECKLIST — {template.name.upper()}")
+        ver_tag = f" ({version_label})" if version_label else ""
+        t_cell = ws.cell(1, 1, f"O&M MONTHLY CHECKLIST — {template.name.upper()}{ver_tag.upper()}")
         t_cell.font = TITLE_FONT
         t_cell.fill = HDR_FILL
         t_cell.alignment = CENTER
@@ -799,7 +808,7 @@ def _build_range_excel(submissions, site, start_date, end_date):
     return output.getvalue()
 
 
-def _build_range_pdf(submissions, site, start_date, end_date):
+def _build_range_pdf(submissions, site, start_date, end_date, *, version_label: str = ""):
     """
     Build a Full-Month View landscape A4 PDF where days appear across columns
     (split cleanly into <=16-day chunks when the range exceeds 16 days so every
@@ -847,7 +856,8 @@ def _build_range_pdf(submissions, site, start_date, end_date):
         equip = _equipment_label(first_sub) or "—"
         comp = sub_site.company or template.company or sub_site.name
 
-        story.append(Paragraph(f"O&amp;M Monthly Checklist — {template.name}", styles["Heading2"]))
+        ver_tag = f" ({version_label})" if version_label else ""
+        story.append(Paragraph(f"O&amp;M Monthly Checklist — {template.name}{ver_tag}", styles["Heading2"]))
         doc_part = f"Doc No.: {template.document_number}  |  " if template.document_number else ""
         story.append(Paragraph(
             f"<b>Site:</b> {sub_site.name} ({comp})  |  {doc_part}<b>Equipment:</b> {equip}  |  "
@@ -1147,6 +1157,7 @@ def build_range_excel_bytes(
     *,
     inverter_workbook_only: bool = False,
     template_id: str = "",
+    version_label: str = "",
 ):
     """Return raw XLSX bytes for a single-day or multi-day checklist export."""
     if inverter_workbook_only:
@@ -1156,7 +1167,9 @@ def build_range_excel_bytes(
             s for s in submissions
             if getattr(s.template, "template_kind", "") == ChecklistTemplate.TemplateKind.INVERTER_MATRIX
         ]
-        return build_inverter_monthly_workbook_bytes(matrix_subs, site, start_date, end_date)
+        return build_inverter_monthly_workbook_bytes(
+            matrix_subs, site, start_date, end_date, version_label=version_label
+        )
 
     explicit_healthiness = bool(
         template_id
@@ -1184,9 +1197,11 @@ def build_range_excel_bytes(
     ):
         from .inverter_matrix import build_inverter_monthly_workbook_bytes
 
-        return build_inverter_monthly_workbook_bytes(filtered_subs, site, start_date, end_date)
+        return build_inverter_monthly_workbook_bytes(
+            filtered_subs, site, start_date, end_date, version_label=version_label
+        )
 
-    return _build_range_excel(filtered_subs, site, start_date, end_date)
+    return _build_range_excel(filtered_subs, site, start_date, end_date, version_label=version_label)
 
 
 def range_excel_response(
@@ -1197,6 +1212,7 @@ def range_excel_response(
     *,
     inverter_workbook_only: bool = False,
     template_id: str = "",
+    version_label: str = "",
 ):
     """Django HttpResponse for a full-month / multi-day Excel export."""
     data = build_range_excel_bytes(
@@ -1206,9 +1222,12 @@ def range_excel_response(
         end_date,
         inverter_workbook_only=inverter_workbook_only,
         template_id=template_id,
+        version_label=version_label,
     )
     site_slug = site.name.replace(" ", "_") if site else "All_Sites"
     prefix = f"{site_slug}_Inverter" if inverter_workbook_only else site_slug
+    if version_label:
+        prefix = f"{prefix}_{version_label.replace(' ', '_')}"
     if start_date.year == end_date.year and start_date.month == end_date.month and start_date.day == 1:
         label = f"{prefix}_{start_date:%Y-%m}"
     else:
@@ -1218,14 +1237,15 @@ def range_excel_response(
     return response
 
 
-def range_pdf_response(submissions, site, start_date, end_date):
+def range_pdf_response(submissions, site, start_date, end_date, *, version_label: str = ""):
     """Django HttpResponse for a full-month / multi-day PDF export."""
-    data = _build_range_pdf(submissions, site, start_date, end_date)
+    data = _build_range_pdf(submissions, site, start_date, end_date, version_label=version_label)
     site_slug = site.name.replace(" ", "_") if site else "All_Sites"
+    prefix = f"{site_slug}_{version_label.replace(' ', '_')}" if version_label else site_slug
     if start_date.year == end_date.year and start_date.month == end_date.month and start_date.day == 1:
-        label = f"{site_slug}_{start_date:%Y-%m}"
+        label = f"{prefix}_{start_date:%Y-%m}"
     else:
-        label = f"{site_slug}_{start_date:%Y-%m-%d}_to_{end_date:%Y-%m-%d}"
+        label = f"{prefix}_{start_date:%Y-%m-%d}_to_{end_date:%Y-%m-%d}"
     response = HttpResponse(data, content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="{label}.pdf"'
     return response

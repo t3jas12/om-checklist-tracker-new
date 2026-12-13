@@ -7,6 +7,7 @@ import re
 
 from django.db import transaction
 from django.db.models import Max
+from django.utils import timezone
 from openpyxl import Workbook, load_workbook
 from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -442,6 +443,89 @@ def create_inverter_matrix_templates(
 
 
 @transaction.atomic
+def replace_previous_checklists(
+    new_matrix_tmpl: ChecklistTemplate,
+    target_template_ids: list[int] | list[str],
+    *,
+    new_healthiness_tmpl: ChecklistTemplate | None = None,
+) -> list[str]:
+    """
+    Replace selected previously uploaded checklists with new_matrix_tmpl WITHOUT deleting
+    any historical Submission, Answer, or ChecklistItem records in the database.
+    """
+    clean_ids = []
+    for raw_id in target_template_ids or []:
+        if str(raw_id).isdigit():
+            clean_ids.append(int(raw_id))
+    if not clean_ids:
+        return []
+
+    exclude_ids = {new_matrix_tmpl.pk}
+    if new_healthiness_tmpl is not None:
+        exclude_ids.add(new_healthiness_tmpl.pk)
+
+    old_templates = list(
+        ChecklistTemplate.objects.filter(pk__in=clean_ids)
+        .exclude(pk__in=exclude_ids)
+        .prefetch_related("site_checklists__site")
+    )
+    if not old_templates:
+        return []
+
+    now = timezone.now()
+    replaced_names = []
+    sites_to_link = {}
+
+    for old_tmpl in old_templates:
+        replaced_names.append(old_tmpl.name)
+        sc_links = list(old_tmpl.site_checklists.select_related("site"))
+        active_links = [sc for sc in sc_links if sc.active] or sc_links
+        for sc in active_links:
+            sites_to_link.setdefault(sc.site_id, sc.site)
+
+        old_tmpl.active = False
+        old_tmpl.superseded_by = new_matrix_tmpl
+        old_tmpl.replaced_at = now
+        old_tmpl.save(update_fields=["active", "superseded_by", "replaced_at"])
+        SiteChecklist.objects.filter(template=old_tmpl).update(active=False)
+
+        old_health_id = (old_tmpl.matrix_spec or {}).get("healthiness_template_id")
+        if old_health_id and old_health_id not in exclude_ids:
+            old_health = ChecklistTemplate.objects.filter(pk=old_health_id).first()
+            if old_health is not None:
+                old_health.active = False
+                old_health.superseded_by = new_healthiness_tmpl or new_matrix_tmpl
+                old_health.replaced_at = now
+                old_health.save(update_fields=["active", "superseded_by", "replaced_at"])
+                SiteChecklist.objects.filter(template=old_health).update(active=False)
+
+    for site in sites_to_link.values():
+        next_pos = (site.checklists.aggregate(Max("position"))["position__max"] or 0) + 1
+        if new_healthiness_tmpl is not None:
+            sc_h, created_h = SiteChecklist.objects.get_or_create(
+                site=site,
+                template=new_healthiness_tmpl,
+                defaults={"category": "Inverters", "position": next_pos, "active": True},
+            )
+            if not created_h and not sc_h.active:
+                sc_h.active = True
+                sc_h.position = next_pos
+                sc_h.save(update_fields=["active", "position"])
+            next_pos += 1
+        sc_m, created_m = SiteChecklist.objects.get_or_create(
+            site=site,
+            template=new_matrix_tmpl,
+            defaults={"category": "Inverters", "position": next_pos, "active": True},
+        )
+        if not created_m and not sc_m.active:
+            sc_m.active = True
+            sc_m.position = next_pos
+            sc_m.save(update_fields=["active", "position"])
+
+    return replaced_names
+
+
+@transaction.atomic
 def sync_inverter_matrix_template(template: ChecklistTemplate, updated_spec: dict) -> ChecklistTemplate:
     """
     Persist Admin edits to an Inverter Matrix template (added/removed inverters & PVs,
@@ -856,7 +940,16 @@ def build_inverter_daily_workbook_bytes(submission) -> bytes:
     return out.getvalue()
 
 
-def append_inverter_monthly_sheets(wb, used_names: set[str], subs, site, days, *, multi_group: bool = False):
+def append_inverter_monthly_sheets(
+    wb,
+    used_names: set[str],
+    subs,
+    site,
+    days,
+    *,
+    multi_group: bool = False,
+    version_label: str = "",
+):
     """Append INVERTER1..N monthly sheets (strictly excluding Healthiness Check) to wb."""
     subs_sorted = sorted(subs, key=lambda s: s.checklist_date)
     latest_sub = subs_sorted[-1]
@@ -880,11 +973,15 @@ def append_inverter_monthly_sheets(wb, used_names: set[str], subs, site, days, *
         base_sheet = inv.get("sheet_name") or f"INVERTER {idx}"
         raw_title = f"{sub_site.name[:10]}-{base_sheet}" if multi_group else base_sheet
         ws = wb.create_sheet(_unique_sheet_name(used_names, raw_title))
+        inv_for_sheet = dict(inv)
+        if version_label:
+            base_inv_title = inv.get("title") or base_sheet
+            inv_for_sheet["title"] = f"{base_inv_title} · {version_label} (v{template.version})"
         _write_inverter_sheet_base(
             ws,
             site_banner=site_banner,
             plant_type=plant_type,
-            inv=inv,
+            inv=inv_for_sheet,
             extra_col_labels=day_headers,
         )
         for r_offset, row in enumerate(inv.get("rows") or [], start=5):
@@ -908,7 +1005,14 @@ def append_inverter_monthly_sheets(wb, used_names: set[str], subs, site, days, *
                     cell.comment = Comment(ans.comment.strip(), "O&M Operator")
 
 
-def build_inverter_monthly_workbook_bytes(submissions, site, start_date, end_date) -> bytes:
+def build_inverter_monthly_workbook_bytes(
+    submissions,
+    site,
+    start_date,
+    end_date,
+    *,
+    version_label: str = "",
+) -> bytes:
     """
     Build the monthly / date-range Inverter Workbook matching Workbook 1's inverter tabs
     (INVERTER1..N) with one status column per date of the period, strictly excluding Healthiness Check.
@@ -926,7 +1030,8 @@ def build_inverter_monthly_workbook_bytes(submissions, site, start_date, end_dat
 
     if not matrix_subs:
         ws = wb.create_sheet("No Data")
-        ws["A1"] = f"No inverter matrix submissions found for {site.name if site else 'selected sites'} ({start_date:%d %b %Y} – {end_date:%d %b %Y})."
+        ver_note = f" ({version_label})" if version_label else ""
+        ws["A1"] = f"No inverter matrix submissions found{ver_note} for {site.name if site else 'selected sites'} ({start_date:%d %b %Y} – {end_date:%d %b %Y})."
         out = BytesIO()
         wb.save(out)
         return out.getvalue()
@@ -937,7 +1042,15 @@ def build_inverter_monthly_workbook_bytes(submissions, site, start_date, end_dat
 
     multi_group = len(by_site_tmpl) > 1
     for subs in by_site_tmpl.values():
-        append_inverter_monthly_sheets(wb, used_names, subs, site, days, multi_group=multi_group)
+        append_inverter_monthly_sheets(
+            wb,
+            used_names,
+            subs,
+            site,
+            days,
+            multi_group=multi_group,
+            version_label=version_label,
+        )
 
     out = BytesIO()
     wb.save(out)

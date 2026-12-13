@@ -36,7 +36,6 @@
         <span class="hero-stat-pill">{{ site_inverter_count }} Inverter{{ site_inverter_count|pluralize }}</span>
         <span class="hero-stat-pill">{{ site_total_modules }} Modules</span>
       {% endif %}
-      <span class="hero-stat-pill">✓ {{ checklist_submitted_count }} / {{ checklist_total_count }} Checklists Today</span>
     </div>
   </div>
   <div class="sun-icon">☼</div>
@@ -45,9 +44,12 @@
 <div class="operator-hub-grid">
   <section class="hub-card">
     <div>
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
         <span class="eyebrow">1 · DAILY CHECKLIST PROGRESS</span>
-        <strong style="font-size:12px;color:var(--green);">{{ checklist_progress_pct }}% complete</strong>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="badge {% if all_done %}success{% else %}pending{% endif %}">✓ {{ checklist_submitted_count }} / {{ checklist_total_count }} Checklists Today</span>
+          <strong style="font-size:12px;color:var(--green);">{{ checklist_progress_pct }}% complete</strong>
+        </div>
       </div>
       <h2 style="margin:6px 0 4px;">
         {% if all_done %}

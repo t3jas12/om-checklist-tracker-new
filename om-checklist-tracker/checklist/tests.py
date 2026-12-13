@@ -3515,6 +3515,121 @@ class InverterMatrixChecklistWorkflowTests(TestCase):
         self.assertEqual(month_wb["INVERTER1"].cell(5, day_col).value, "Spare")
         self.assertEqual(month_wb["INVERTER1"].cell(6, day_col).value, "Non Operational")
 
+    def test_hero_pill_moved_and_midmonth_replace_preserves_old_and_new_monthly_exports(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        # 1. User dashboard keeps hero strictly plant-related and places checklist count in Daily Progress card
+        self.client.force_login(self.admin)
+        wb1_bytes = self._build_workbook_bytes(num_inverters=2)
+        self.client.post(
+            reverse("manage-checklists"),
+            {
+                "upload_mode": "inverter_matrix",
+                "template_name": "Dhansa Matrix Alpha",
+                "file": SimpleUploadedFile("alpha.xlsx", wb1_bytes, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+                "create_healthiness": "on",
+                "assign_to_sites": [str(self.site.pk)],
+            },
+        )
+        old_matrix = ChecklistTemplate.objects.get(name="Dhansa Matrix Alpha", template_kind=ChecklistTemplate.TemplateKind.INVERTER_MATRIX)
+        old_health = ChecklistTemplate.objects.get(name="Dhansa Matrix Alpha - Healthiness Check")
+
+        self.client.force_login(self.op)
+        dash_html = self.client.get(reverse("dashboard")).content.decode()
+        hero_section = dash_html[dash_html.index('class="site-banner plant-hero"'):dash_html.index('class="operator-hub-grid"')]
+        progress_section = dash_html[dash_html.index('1 · DAILY CHECKLIST PROGRESS'):dash_html.index('class="operator-main-layout"')]
+        self.assertNotIn("Checklists Today", hero_section)
+        self.assertIn("0 / 2 Checklists Today", progress_section)
+
+        # Operator records a Day 1 submission under old_matrix (preserving it in DB)
+        today = timezone.localdate()
+        day1 = today.replace(day=1)
+        old_sub = Submission.objects.create(
+            site=self.site,
+            template=old_matrix,
+            submitted_by=self.op,
+            checklist_date=day1,
+            signer_name="Matrix Filler",
+            is_on_time=True,
+        )
+        old_answers = [
+            Answer(
+                submission=old_sub,
+                item=it,
+                value="Spare" if not it.required else "Operational",
+            )
+            for it in old_matrix.items.filter(active=True)
+        ]
+        Answer.objects.bulk_create(old_answers)
+
+        # 2. Mid-month Admin uploads new Matrix workbook with Replace & Save selecting old_matrix
+        self.client.force_login(self.admin)
+        wb2_bytes = self._build_workbook_bytes(num_inverters=3)
+        rep_resp = self.client.post(
+            reverse("manage-checklists"),
+            {
+                "upload_mode": "inverter_matrix",
+                "template_name": "Dhansa Matrix Beta",
+                "file": SimpleUploadedFile("beta.xlsx", wb2_bytes, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+                "create_healthiness": "on",
+                "replace_template_ids": [str(old_matrix.pk)],
+            },
+            follow=True,
+        )
+        self.assertEqual(rep_resp.status_code, 200)
+
+        new_matrix = ChecklistTemplate.objects.get(name="Dhansa Matrix Beta", template_kind=ChecklistTemplate.TemplateKind.INVERTER_MATRIX)
+        old_matrix.refresh_from_db()
+        old_health.refresh_from_db()
+        self.assertFalse(old_matrix.active)
+        self.assertEqual(old_matrix.superseded_by_id, new_matrix.pk)
+        self.assertFalse(old_health.active)
+        self.assertTrue(SiteChecklist.objects.filter(site=self.site, template=new_matrix, active=True).exists())
+        self.assertFalse(SiteChecklist.objects.filter(site=self.site, template=old_matrix, active=True).exists())
+        # Old submission and answers are completely preserved in DB
+        self.assertTrue(Submission.objects.filter(pk=old_sub.pk).exists())
+        self.assertEqual(Answer.objects.filter(submission=old_sub).count(), len(old_answers))
+
+        # Record a submission under the new matrix on today
+        new_sub = Submission.objects.create(
+            site=self.site,
+            template=new_matrix,
+            submitted_by=self.op,
+            checklist_date=today,
+            signer_name="Matrix Filler",
+            is_on_time=True,
+        )
+        Answer.objects.bulk_create([
+            Answer(submission=new_sub, item=it, value="Spare" if not it.required else "Non Operational")
+            for it in new_matrix.items.filter(active=True)
+        ])
+
+        # 3. History shows both New Version & Old Version monthly download buttons and exports separate labeled workbooks
+        hist_html = self.client.get(reverse("history")).content.decode()
+        self.assertIn("New Version (Month)", hist_html)
+        self.assertIn("Old Version (Month)", hist_html)
+
+        old_resp = self.client.get(
+            f"{reverse('export-monthly', args=['xlsx'])}?site={self.site.pk}&month={today:%Y-%m}&version_scope=old"
+        )
+        self.assertEqual(old_resp.status_code, 200)
+        self.assertIn("Old_Version", old_resp["Content-Disposition"])
+        old_wb = load_workbook(BytesIO(old_resp.content))
+        self.assertEqual(len(old_wb.sheetnames), 2)
+        self.assertIn("Old Version", str(old_wb["INVERTER1"]["A3"].value))
+        self.assertEqual(old_wb["INVERTER1"].cell(5, 7).value, "Operational")
+
+        new_resp = self.client.get(
+            f"{reverse('export-monthly', args=['xlsx'])}?site={self.site.pk}&month={today:%Y-%m}&version_scope=new"
+        )
+        self.assertEqual(new_resp.status_code, 200)
+        self.assertIn("New_Version", new_resp["Content-Disposition"])
+        new_wb = load_workbook(BytesIO(new_resp.content))
+        self.assertEqual(len(new_wb.sheetnames), 3)
+        self.assertIn("New Version", str(new_wb["INVERTER1"]["A3"].value))
+        self.assertEqual(new_wb["INVERTER1"].cell(5, 7 + (today.day - 1)).value, "Non Operational")
+
 
 
 
