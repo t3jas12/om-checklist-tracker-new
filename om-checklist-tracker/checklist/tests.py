@@ -1865,8 +1865,9 @@ class PreviewBackAndDeleteUserTests(TestCase):
         html = resp.content.decode()
         self.assertNotIn("Fleet DC Capacity", html)
         self.assertIn("Checklist Compliance Today", html)
-        self.assertIn("0 of 1 site", html)
-        self.assertIn("0 completed · 1 pending", html)
+        self.assertIn('<span data-compliance-pending>1</span> of <span data-compliance-total>1</span> pending', html)
+        self.assertIn("0 completed · All sites (1)", html)
+        self.assertIn('data-compliance-filter', html)
 
     def test_executive_summary_defaults_to_today_shows_issues_yellow_alert_and_workbook_preview(self):
         from datetime import datetime
@@ -2468,7 +2469,7 @@ class NavAndFloatPrecisionTests(TestCase):
         # Theme toggle replaces role chip in account header and syncs om-site-theme
         self.assertIn('data-site-theme-toggle', html)
         self.assertIn('om-site-theme', html)
-        self.assertIn('app.css?v=38', html)
+        self.assertIn('app.css?v=42', html)
         self.assertIn('theme-transition', html)
 
         # Map settings uses DC Capacity (MWp) instead of Generation (MWh)
@@ -2829,7 +2830,8 @@ class AdminShiftCalendarTests(TestCase):
         self.assertIn("Ramesh Kumar", fleet_html)
         self.assertIn("data-cal-yr-input", fleet_html)
         self.assertIn("All Sites Combined (2)", fleet_html)
-        self.assertIn('id="cal-day-detail"', fleet_html)
+        self.assertNotIn('id="cal-day-detail"', fleet_html)
+        self.assertNotIn("DAY DRILL-DOWN", fleet_html)
 
         # Blank signer_name (user ID fallback) and inactive SiteIncharge should NOT appear in SITE INCHARGE
         Submission.objects.create(
@@ -2863,8 +2865,6 @@ class AdminShiftCalendarTests(TestCase):
         self.assertNotIn("Inactive Person", incharge_block)
         self.assertNotIn(self.op_a.username, incharge_block)
         self.assertIn("SITE REWARD", cal_section)
-        self.assertIn("Trafo 1", cal_section)
-        self.assertIn("Inv 1", cal_section)
         self.assertIn("data-cal-month-picker", cal_section)
 
     def test_upload_popup_modal_renders_on_checklist_and_dpgr_uploads(self):
@@ -3132,21 +3132,28 @@ class AdminShiftCalendarTests(TestCase):
         self.assertEqual(payload["formulas"]["epa_co2_kg_per_tree"], 21.0)
         self.assertNotIn("Cal Dhansa", resp.content.decode())
 
+        from django.template.loader import render_to_string
+
         login_resp = self.client.get(reverse("login"))
         self.assertEqual(login_resp.status_code, 200)
         login_html = login_resp.content.decode()
-        self.assertIn("TALF SOLAR ENVIRONMENTAL IMPACT", login_html)
-        self.assertIn('data-ts-live-url="/api/public-impact/"', login_html)
-        self.assertIn("GENERATION", login_html)
-        self.assertIn("COAL SAVING", login_html)
-        self.assertIn("CO₂ REDUCED (CEA)", login_html)
-        self.assertIn("TREES PLANTED (U.S. EPA)", login_html)
-        self.assertLess(login_html.index("GENERATION"), login_html.index("COAL SAVING"))
-        self.assertLess(login_html.index("COAL SAVING"), login_html.index("CO₂ REDUCED (CEA)"))
-        self.assertLess(login_html.index("CO₂ REDUCED (CEA)"), login_html.index("TREES PLANTED (U.S. EPA)"))
-        self.assertNotIn("UPDATED EVERY 30s", login_html)
-        self.assertNotIn("ts-live-badge", login_html)
-        self.assertNotIn("SOLAR O&amp;M", login_html)
+        self.assertIn("Welcome back", login_html)
+        self.assertNotIn("ts-live-panel", login_html)
+        self.assertNotIn("india-site-map", login_html)
+
+        led_html = render_to_string("components/environmental_led_panel.html")
+        self.assertIn("TALF SOLAR ENVIRONMENTAL IMPACT", led_html)
+        self.assertIn('data-ts-live-url="/api/public-impact/"', led_html)
+        self.assertIn("GENERATION", led_html)
+        self.assertIn("COAL SAVING", led_html)
+        self.assertIn("CO₂ REDUCED (CEA)", led_html)
+        self.assertIn("TREES PLANTED (U.S. EPA)", led_html)
+        self.assertLess(led_html.index("GENERATION"), led_html.index("COAL SAVING"))
+        self.assertLess(led_html.index("COAL SAVING"), led_html.index("CO₂ REDUCED (CEA)"))
+        self.assertLess(led_html.index("CO₂ REDUCED (CEA)"), led_html.index("TREES PLANTED (U.S. EPA)"))
+        self.assertNotIn("UPDATED EVERY 30s", led_html)
+        self.assertNotIn("ts-live-badge", led_html)
+        self.assertNotIn("SOLAR O&amp;M", led_html)
 
 
 class PerformanceOptimizationTests(TestCase):
@@ -3270,6 +3277,244 @@ class PerformanceOptimizationTests(TestCase):
         self.assertEqual(toggle_resp.status_code, 302)
         op_after = self.client.get("/")
         self.assertContains(op_after, "Check 1")
+
+
+class InverterMatrixChecklistWorkflowTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser("matadmin", "mat@example.com", "secret")
+        self.site = Site.objects.create(name="DL4 Dhansa", company="Talf Energy Pvt Ltd", location="Delhi")
+        self.op = User.objects.create_user("matop", password="secret")
+        UserSite.objects.create(user=self.op, site=self.site)
+        SiteIncharge.objects.create(site=self.site, name="Matrix Filler", active=True)
+        GlobalSettings.objects.create(deadline=time(23, 59))
+
+    def _build_workbook_bytes(self, num_inverters=8):
+        from io import BytesIO
+        from openpyxl import Workbook
+
+        wb = Workbook()
+        wb.remove(wb.active)
+
+        for idx in range(1, num_inverters + 1):
+            ws = wb.create_sheet(f"INVERTER {idx}" if idx > 1 else "INVERTER1")
+            ws.merge_cells("A1:G1")
+            ws["A1"] = "DL4 Dhansa"
+            ws.merge_cells("A2:G2")
+            ws["A2"] = "Agrivoltaics (Single Axis Tracker)"
+            ws.merge_cells("A3:G3")
+            ws["A3"] = f"Inverter No.{idx}"
+            ws.append([
+                "Inverter Input No.",
+                "MPPT No.",
+                "Total Modules Connected (nos)",
+                "Module Capacity (KW)",
+                "Connected Capacity (KW)",
+                "String Configuration",
+                "Status",
+            ])
+            pv_count = 4 if idx % 2 == 1 else 6
+            for p in range(1, pv_count + 1):
+                is_zero = (idx == 2 and p == 5)
+                mods = None if is_zero else (28 if p % 2 == 1 else 56)
+                row_num = 4 + p
+                ws.append([
+                    f"PV{p}",
+                    (p + 1) // 2,
+                    mods,
+                    0.55,
+                    f"=D{row_num}*C{row_num}" if mods else 0,
+                    "Series" if (mods == 28) else "Parallel",
+                    None,
+                ])
+            if pv_count >= 2:
+                ws.merge_cells("B5:B6")
+
+        hws = wb.create_sheet("Healthiness Check")
+        hws.merge_cells("A1:G1")
+        hws["A1"] = "DL4 Dhansa"
+        hws.merge_cells("A2:G2")
+        hws["A2"] = "Agrivoltaics (Single Axis Tracker)"
+        hws.append([
+            "Inverter No",
+            "Total Modules Connected (nos)",
+            "Module Capacity (KW)",
+            "Connected Capacity (KW)",
+            "Status",
+            "Faults If Any (Describe Fault)",
+            "Fault Frequency in a day",
+        ])
+        for idx in range(1, num_inverters + 1):
+            hws.append([f"Inverter {idx}", 140, 0.55, 77.0, None, None, None])
+
+        out = BytesIO()
+        wb.save(out)
+        return out.getvalue()
+
+    def test_upload_edit_healthiness_first_7_inverter_pages_and_excel_exports(self):
+        import json
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        # 1. Admin uploads 8-inverter + Healthiness workbook via separate Inverter Matrix uploader
+        self.client.force_login(self.admin)
+        wb_bytes = self._build_workbook_bytes(num_inverters=8)
+        upload = SimpleUploadedFile(
+            "Dhansa_Inverters.xlsx",
+            wb_bytes,
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        up_resp = self.client.post(
+            reverse("manage-checklists"),
+            {
+                "upload_mode": "inverter_matrix",
+                "template_name": "Dhansa Inverter Matrix",
+                "file": upload,
+                "create_healthiness": "on",
+                "assign_to_sites": [str(self.site.pk)],
+            },
+            follow=True,
+        )
+        self.assertEqual(up_resp.status_code, 200)
+
+        matrix_tmpl = ChecklistTemplate.objects.get(
+            name="Dhansa Inverter Matrix",
+            template_kind=ChecklistTemplate.TemplateKind.INVERTER_MATRIX,
+        )
+        health_tmpl = ChecklistTemplate.objects.get(
+            name="Dhansa Inverter Matrix - Healthiness Check",
+            template_kind=ChecklistTemplate.TemplateKind.HEALTHINESS,
+        )
+        sc_health = SiteChecklist.objects.get(site=self.site, template=health_tmpl)
+        sc_matrix = SiteChecklist.objects.get(site=self.site, template=matrix_tmpl)
+        self.assertLess(sc_health.position, sc_matrix.position)
+
+        # Standard settings shortcut lists the uploaded Matrix template
+        settings_resp = self.client.get(reverse("admin-settings"))
+        self.assertContains(settings_resp, "Dhansa Inverter Matrix")
+
+        # 2. Admin edits Matrix: increase PVs on Inverter 1 & explicitly toggle PV1 on Inverter 1 to Spare
+        spec = dict(matrix_tmpl.matrix_spec)
+        spec["inverters"][0]["rows"][0]["is_spare"] = True
+        spec["inverters"][0]["rows"].append({
+            "pv_no": 5,
+            "pv_label": "PV5",
+            "mppt_no": "3",
+            "modules": 28,
+            "module_kw": 0.55,
+            "connected_kw": 15.4,
+            "string_config": "Series",
+            "is_spare": False,
+        })
+        edit_resp = self.client.post(
+            reverse("edit-checklist-template", args=[matrix_tmpl.pk]),
+            {
+                "template_name": matrix_tmpl.name,
+                "template_active": "on",
+                f"sc_position_{sc_matrix.id}": str(sc_matrix.position),
+                f"sc_active_{sc_matrix.id}": "on",
+                "matrix_payload": json.dumps(spec),
+            },
+            follow=True,
+        )
+        self.assertEqual(edit_resp.status_code, 200)
+        matrix_tmpl.refresh_from_db()
+        self.assertTrue(matrix_tmpl.matrix_spec["inverters"][0]["rows"][0]["is_spare"])
+        self.assertEqual(len(matrix_tmpl.matrix_spec["inverters"][0]["rows"]), 5)
+
+        # 3. Operator sees Healthiness Check #1 ready and Matrix #2 waiting until #1 is filled
+        self.client.force_login(self.op)
+        dash_before = self.client.get(reverse("dashboard")).content.decode()
+        self.assertIn("Dhansa Inverter Matrix - Healthiness Check", dash_before)
+        self.assertIn("Dhansa Inverter Matrix", dash_before)
+
+        blocked_resp = self.client.get(f"{reverse('checklist-form')}?template_id={matrix_tmpl.pk}", follow=True)
+        self.assertContains(blocked_resp, "not currently available")
+
+        # Submit Healthiness Check #1
+        h_post = {"template_id": str(health_tmpl.pk), "remarks": "Healthiness verified"}
+        for item in health_tmpl.items.filter(active=True):
+            if item.answer_type == ChecklistItem.AnswerType.CHOICES:
+                h_post[f"item_{item.id}"] = "Operational"
+            elif item.answer_type == ChecklistItem.AnswerType.NUMBER:
+                h_post[f"item_{item.id}"] = "0"
+            else:
+                h_post[f"item_{item.id}"] = ""
+        h_prev = self.client.post(f"{reverse('checklist-form')}?template_id={health_tmpl.pk}", h_post)
+        self.assertEqual(h_prev.status_code, 200)
+        self.client.post(
+            f"{reverse('finalize-checklist')}?template_id={health_tmpl.pk}",
+            {"confirm_lockin": "yes", "filled_by": "Matrix Filler"},
+        )
+
+        # 4. Now Inverter Matrix opens as a 2-page 7-inverter table UI (Page 1: Inv 1-7, Page 2: Inv 8)
+        m_get = self.client.get(f"{reverse('checklist-form')}?template_id={matrix_tmpl.pk}")
+        self.assertEqual(m_get.status_code, 200)
+        m_html = m_get.content.decode()
+        self.assertIn("Page 1 of 2 · Inverters 1–7", m_html)
+        self.assertIn("Page 2 of 2 · Inverters 8–8", m_html)
+        self.assertIn("matrix-spare-pill", m_html)
+
+        # Spare cells should NOT have <select name="item_..."> dropdowns; active cells should
+        inv1_pv1_id = matrix_tmpl.matrix_spec["inverters"][0]["rows"][0]["item_id"]
+        inv2_pv5_id = matrix_tmpl.matrix_spec["inverters"][1]["rows"][4]["item_id"]
+        inv1_pv2_id = matrix_tmpl.matrix_spec["inverters"][0]["rows"][1]["item_id"]
+        self.assertNotIn(f'name="item_{inv1_pv1_id}"', m_html)
+        self.assertNotIn(f'name="item_{inv2_pv5_id}"', m_html)
+        self.assertIn(f'name="item_{inv1_pv2_id}"', m_html)
+
+        # Submit active matrix cells (tamper test: even if POST sends Operational for Spare item, server locks it as Spare)
+        m_post = {"template_id": str(matrix_tmpl.pk), "remarks": "All inverters checked", f"item_{inv1_pv1_id}": "Operational"}
+        for inv in matrix_tmpl.matrix_spec["inverters"]:
+            for r in inv["rows"]:
+                if not r["is_spare"]:
+                    iid = r["item_id"]
+                    if iid == inv1_pv2_id:
+                        m_post[f"item_{iid}"] = "Non Operational"
+                        m_post[f"comment_{iid}"] = "MC4 connector burnt"
+                    else:
+                        m_post[f"item_{iid}"] = "Operational"
+
+        prev_resp = self.client.post(f"{reverse('checklist-form')}?template_id={matrix_tmpl.pk}", m_post)
+        self.assertEqual(prev_resp.status_code, 200)
+        self.assertIn("Page 1 of 2 · Inverters 1–7", prev_resp.content.decode())
+        self.assertIn("Non Operational", prev_resp.content.decode())
+
+        fin_resp = self.client.post(
+            f"{reverse('finalize-checklist')}?template_id={matrix_tmpl.pk}",
+            {"confirm_lockin": "yes", "filled_by": "Matrix Filler"},
+            follow=True,
+        )
+        self.assertEqual(fin_resp.status_code, 200)
+
+        matrix_sub = Submission.objects.get(site=self.site, template=matrix_tmpl)
+        self.assertEqual(Answer.objects.get(submission=matrix_sub, item_id=inv1_pv1_id).value, "Spare")
+        self.assertEqual(Answer.objects.get(submission=matrix_sub, item_id=inv2_pv5_id).value, "Spare")
+        fault_ans = Answer.objects.get(submission=matrix_sub, item_id=inv1_pv2_id)
+        self.assertEqual(fault_ans.value, "Non Operational")
+        self.assertEqual(fault_ans.comment, "MC4 connector burnt")
+
+        # 5. Daily & Monthly Downloads: EXACT inverter tabs, NO Healthiness Check worksheet
+        daily_resp = self.client.get(reverse("operator-excel-review", args=[matrix_sub.pk]))
+        self.assertEqual(daily_resp.status_code, 200)
+        daily_wb = load_workbook(BytesIO(daily_resp.content))
+        self.assertEqual(len(daily_wb.sheetnames), 8)
+        self.assertFalse(any("healthiness" in s.lower() for s in daily_wb.sheetnames))
+        self.assertEqual(daily_wb["INVERTER1"]["G5"].value, "Spare")
+        self.assertEqual(daily_wb["INVERTER1"]["G6"].value, "Non Operational")
+        self.assertEqual(daily_wb["INVERTER1"]["E6"].value, "=C6*D6")
+
+        today = timezone.localdate()
+        month_resp = self.client.get(
+            f"{reverse('operator-monthly-export', args=['xlsx'])}?month={today:%Y-%m}&inverter_workbook=1"
+        )
+        self.assertEqual(month_resp.status_code, 200)
+        month_wb = load_workbook(BytesIO(month_resp.content))
+        self.assertEqual(len(month_wb.sheetnames), 8)
+        self.assertFalse(any("healthiness" in s.lower() for s in month_wb.sheetnames))
+        day_col = 7 + (today.day - 1)
+        self.assertEqual(month_wb["INVERTER1"].cell(5, day_col).value, "Spare")
+        self.assertEqual(month_wb["INVERTER1"].cell(6, day_col).value, "Non Operational")
+
 
 
 

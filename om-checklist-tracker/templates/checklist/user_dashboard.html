@@ -230,7 +230,7 @@
                     </td>
                     <td>
                       <strong>{{ item.template.name }}</strong>
-                      <small>{{ item.template.items.count }} checkpoints</small>
+                      <small>{{ item.template.active_items_count }} checkpoints</small>
                       {% if item.choice_summary %}
                         <div style="display:flex;gap:0.35rem;flex-wrap:wrap;margin-top:0.3rem;">
                           {% for opt in item.choice_summary.option_counts %}

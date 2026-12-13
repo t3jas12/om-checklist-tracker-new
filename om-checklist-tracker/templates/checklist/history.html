@@ -56,9 +56,15 @@
     <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
       <span style="font-size: 0.8rem; color: #536b63; font-weight: 600;">Full-month export ({{ export_month }}{% if selected_category %} · {{ selected_category }}{% endif %}):</span>
       {% if request.user.is_staff %}
+        {% if has_inverter_matrix %}
+          <a class="button secondary" style="padding: 0.45rem 0.85rem; font-size: 0.85rem; border-color: #0284c7; color: #0369a1;" href="{% url 'export-monthly' 'xlsx' %}?site={{ selected_site }}&template={{ selected_template }}&month={{ export_month }}&inverter_workbook=1">Inverter Workbook (Month) ↓</a>
+        {% endif %}
         <a class="button primary" style="padding: 0.45rem 0.85rem; font-size: 0.85rem;" href="{% url 'export-monthly' 'xlsx' %}?site={{ selected_site }}&category={{ selected_category|urlencode }}&template={{ selected_template }}&month={{ export_month }}">Month Excel ↓</a>
         <a class="button secondary" style="padding: 0.45rem 0.85rem; font-size: 0.85rem;" href="{% url 'export-monthly' 'pdf' %}?site={{ selected_site }}&category={{ selected_category|urlencode }}&template={{ selected_template }}&month={{ export_month }}">Month PDF ↓</a>
       {% elif operator_site %}
+        {% if has_inverter_matrix %}
+          <a class="button secondary" style="padding: 0.45rem 0.85rem; font-size: 0.85rem; border-color: #0284c7; color: #0369a1;" href="{% url 'operator-monthly-export' 'xlsx' %}?template={{ selected_template }}&month={{ export_month }}&inverter_workbook=1">Inverter Workbook (Month) ↓</a>
+        {% endif %}
         <a class="button primary" style="padding: 0.45rem 0.85rem; font-size: 0.85rem;" href="{% url 'operator-monthly-export' 'xlsx' %}?category={{ selected_category|urlencode }}&template={{ selected_template }}&month={{ export_month }}">Month Excel ↓</a>
         <a class="button secondary" style="padding: 0.45rem 0.85rem; font-size: 0.85rem;" href="{% url 'operator-monthly-export' 'pdf' %}?category={{ selected_category|urlencode }}&template={{ selected_template }}&month={{ export_month }}">Month PDF ↓</a>
       {% endif %}

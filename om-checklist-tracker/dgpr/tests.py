@@ -876,10 +876,13 @@ class DgprSystemTests(TestCase):
                 modules_cleaned=100,
             )
 
-        # Login page + 3D map API
+        from django.template.loader import render_to_string
+
+        # Login page (map detached) + saved 3D map component & API
         login_resp = self.client.get("/login/")
         self.assertEqual(login_resp.status_code, 200)
-        self.assertContains(login_resp, "india-site-map")
+        self.assertNotContains(login_resp, "india-site-map")
+        self.assertIn("india-site-map", render_to_string("components/india_site_map.html"))
         map_resp = self.client.get("/api/map-sites/")
         self.assertEqual(map_resp.status_code, 200)
 

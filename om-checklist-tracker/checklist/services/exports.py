@@ -13,7 +13,7 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from checklist.models import resolve_equipment_label
+from checklist.models import ChecklistTemplate, resolve_equipment_label
 from .summary import (
     check_numeric_standard,
     collect_issues_register_rows,
@@ -152,6 +152,16 @@ def _configure_landscape_print(ws, repeat_rows="1:5"):
 # ---------------------------------------------------------------------------
 
 def excel_response(submission):
+    if getattr(submission.template, "template_kind", "") == ChecklistTemplate.TemplateKind.INVERTER_MATRIX:
+        from .inverter_matrix import build_inverter_daily_workbook_bytes
+
+        data = build_inverter_daily_workbook_bytes(submission)
+        response = HttpResponse(data, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        response["Content-Disposition"] = (
+            f'attachment; filename="{submission.site.name.replace(" ", "_")}_Inverter_{submission.checklist_date}.xlsx"'
+        )
+        return response
+
     template_path = Path(__file__).resolve().parents[2] / "Trafo_Checklist_Nov_2026_Populated.xlsx"
     use_trafo_sheet = template_path.exists() and "trafo" in submission.template.name.lower()
     workbook = load_workbook(template_path) if use_trafo_sheet else None
@@ -170,7 +180,7 @@ def excel_response(submission):
         LEFT = Alignment(horizontal="left", vertical="center", wrap_text=True)
         CENTER = Alignment(horizontal="center", vertical="center", wrap_text=True)
 
-        items = list(submission.template.items.order_by("position", "checkpoint_no"))
+        items = list(submission.template.items.filter(active=True).order_by("position", "checkpoint_no"))
         has_sub = any(" — " in (it.section or "") for it in items)
 
         sheet["A1"] = f"Document No. {submission.template.document_number}" if submission.template.document_number else submission.template.name
@@ -262,7 +272,7 @@ def excel_response(submission):
         for day in range(1, 32):
             sheet.cell(6, 7 + day, day)
         answer_by_item = {a.item_id: a for a in submission.answers.select_related("item")}
-        items = list(submission.template.items.all())
+        items = list(submission.template.items.filter(active=True).order_by("position", "checkpoint_no"))
         for item in items:
             row = item.position + 6
             answer = answer_by_item.get(item.id)
@@ -404,7 +414,12 @@ def _build_range_excel(submissions, site, start_date, end_date):
         first_sub = subs[0]
         sub_site = first_sub.site
         template = first_sub.template
-        items = list(template.items.order_by("position", "checkpoint_no"))
+        if getattr(template, "template_kind", "") == ChecklistTemplate.TemplateKind.INVERTER_MATRIX:
+            from .inverter_matrix import append_inverter_monthly_sheets
+
+            append_inverter_monthly_sheets(wb, used_titles, subs, site, days, multi_group=(site is None))
+            continue
+        items = list(template.items.filter(active=True).order_by("position", "checkpoint_no"))
         has_sub = any(" — " in (it.section or "") for it in items)
 
         raw_title = f"{sub_site.name[:12]} - {template.name}" if site is None else template.name
@@ -993,7 +1008,7 @@ def build_monthly_workbook_preview(submissions, site, start_date, end_date):
         first_sub = subs[0]
         sub_site = first_sub.site
         template = first_sub.template
-        items = list(template.items.order_by("position", "checkpoint_no"))
+        items = list(template.items.filter(active=True).order_by("position", "checkpoint_no"))
 
         raw_title = f"{sub_site.name[:12]} - {template.name}" if site is None else template.name
         title = _unique_sheet_title(used_titles, raw_title)
@@ -1124,19 +1139,80 @@ def build_monthly_workbook_preview(submissions, site, start_date, end_date):
     }
 
 
-def build_range_excel_bytes(submissions, site, start_date, end_date):
+def build_range_excel_bytes(
+    submissions,
+    site,
+    start_date,
+    end_date,
+    *,
+    inverter_workbook_only: bool = False,
+    template_id: str = "",
+):
     """Return raw XLSX bytes for a single-day or multi-day checklist export."""
-    return _build_range_excel(submissions, site, start_date, end_date)
+    if inverter_workbook_only:
+        from .inverter_matrix import build_inverter_monthly_workbook_bytes
+
+        matrix_subs = [
+            s for s in submissions
+            if getattr(s.template, "template_kind", "") == ChecklistTemplate.TemplateKind.INVERTER_MATRIX
+        ]
+        return build_inverter_monthly_workbook_bytes(matrix_subs, site, start_date, end_date)
+
+    explicit_healthiness = bool(
+        template_id
+        and any(
+            str(s.template_id) == str(template_id)
+            and getattr(s.template, "template_kind", "") == ChecklistTemplate.TemplateKind.HEALTHINESS
+            for s in submissions
+        )
+    )
+    has_matrix = any(
+        getattr(s.template, "template_kind", "") == ChecklistTemplate.TemplateKind.INVERTER_MATRIX
+        for s in submissions
+    )
+    filtered_subs = (
+        [
+            s for s in submissions
+            if getattr(s.template, "template_kind", "") != ChecklistTemplate.TemplateKind.HEALTHINESS
+        ]
+        if (has_matrix and not explicit_healthiness)
+        else list(submissions)
+    )
+    if filtered_subs and all(
+        getattr(s.template, "template_kind", "") == ChecklistTemplate.TemplateKind.INVERTER_MATRIX
+        for s in filtered_subs
+    ):
+        from .inverter_matrix import build_inverter_monthly_workbook_bytes
+
+        return build_inverter_monthly_workbook_bytes(filtered_subs, site, start_date, end_date)
+
+    return _build_range_excel(filtered_subs, site, start_date, end_date)
 
 
-def range_excel_response(submissions, site, start_date, end_date):
+def range_excel_response(
+    submissions,
+    site,
+    start_date,
+    end_date,
+    *,
+    inverter_workbook_only: bool = False,
+    template_id: str = "",
+):
     """Django HttpResponse for a full-month / multi-day Excel export."""
-    data = build_range_excel_bytes(submissions, site, start_date, end_date)
+    data = build_range_excel_bytes(
+        submissions,
+        site,
+        start_date,
+        end_date,
+        inverter_workbook_only=inverter_workbook_only,
+        template_id=template_id,
+    )
     site_slug = site.name.replace(" ", "_") if site else "All_Sites"
+    prefix = f"{site_slug}_Inverter" if inverter_workbook_only else site_slug
     if start_date.year == end_date.year and start_date.month == end_date.month and start_date.day == 1:
-        label = f"{site_slug}_{start_date:%Y-%m}"
+        label = f"{prefix}_{start_date:%Y-%m}"
     else:
-        label = f"{site_slug}_{start_date:%Y-%m-%d}_to_{end_date:%Y-%m-%d}"
+        label = f"{prefix}_{start_date:%Y-%m-%d}_to_{end_date:%Y-%m-%d}"
     response = HttpResponse(data, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     response["Content-Disposition"] = f'attachment; filename="{label}.xlsx"'
     return response

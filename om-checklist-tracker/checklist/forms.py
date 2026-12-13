@@ -112,6 +112,32 @@ class ChecklistUploadForm(forms.Form):
         return f
 
 
+class InverterMatrixUploadForm(forms.Form):
+    template_name = forms.CharField(
+        max_length=160,
+        label="Inverter matrix name",
+        widget=forms.TextInput(attrs={"placeholder": "e.g. DL4 Dhansa Inverter Checklist"}),
+    )
+    file = forms.FileField(label="Inverter workbook (.xlsx / .xlsm)")
+    create_healthiness = forms.BooleanField(
+        required=False,
+        initial=True,
+        label="Include mandatory Healthiness Check checklist (#1 before Inverters)",
+    )
+    assign_to_sites = forms.ModelMultipleChoiceField(
+        queryset=Site.objects.filter(active=True).order_by("name"),
+        required=False,
+        label="Assign to sites immediately (optional)",
+        widget=forms.CheckboxSelectMultiple,
+    )
+
+    def clean_file(self):
+        f = self.cleaned_data["file"]
+        if not f.name.lower().endswith((".xlsx", ".xlsm")):
+            raise forms.ValidationError("Upload an Excel workbook (.xlsx or .xlsm) containing INVERTER sheets.")
+        return f
+
+
 class ChecklistTemplateEditForm(forms.ModelForm):
     category = forms.ChoiceField(
         choices=[("", "Auto-detect from name / equipment")] + CATEGORY_CHOICES,

@@ -1,0 +1,250 @@
+{% extends 'base.html' %}
+{% load checklist_tags %}
+{% block title %}{{ template.name }} · O&amp;M{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{% url 'dashboard' %}{% if is_backfill_date %}?date={{ checklist_date|date:'Y-m-d' }}{% endif %}">← Dashboard</a></div>
+
+<div class="page-heading compact">
+  <div>
+    <div class="eyebrow">
+      {% if is_backfill_date %}MISSED DATE ENTRY{% elif is_refill %}REFILL ENTRY{% else %}DAILY MATRIX ENTRY{% endif %}
+      · {{ checklist_date|date:'d F Y' }}
+      {% if total_checklists > 1 %} · Checklist {{ current_index|add:1 }} of {{ total_checklists }}{% endif %}
+    </div>
+    <h1>{{ template.name }}</h1>
+    <p>{{ site.name }}{% if matrix_view.plant_type %} · {{ matrix_view.plant_type }}{% endif %} · {{ matrix_view.total_inverters }} Inverter{{ matrix_view.total_inverters|pluralize }} ({{ matrix_view.total_pages }} table{{ matrix_view.total_pages|pluralize }}) · Submit by {{ deadline|time:'H:i' }} IST</p>
+  </div>
+  <span class="badge pending">Step 1 · Entry</span>
+</div>
+
+<div class="workflow-tabs" role="tablist" aria-label="Checklist steps">
+  <span class="workflow-tab active" aria-current="step">1. Enter readings</span>
+  <span class="workflow-tab">2. Preview</span>
+  <span class="workflow-tab">3. Final lock-in</span>
+</div>
+
+<div class="sticky-fill-bar">
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+    <strong style="font-size:12px;color:var(--ink);">Matrix Progress</strong>
+    <span id="fill-progress-count" class="badge neutral">0 / {{ matrix_view.active_cells_count }} answered</span>
+  </div>
+  <div class="progress-bar-wrap"><div id="fill-progress-bar" class="progress-bar-fill" style="width:0%;"></div></div>
+  <div id="matrix-live-pills" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+    <span class="badge success" id="pill-op-count">Operational: 0</span>
+    <span class="badge fault" id="pill-fault-count">Non Operational: 0</span>
+    {% if matrix_view.spare_cells_count %}
+      <span class="badge" style="background:#fef3c7;color:#92400e;">Fixed Spare: {{ matrix_view.spare_cells_count }}</span>
+    {% endif %}
+  </div>
+</div>
+
+<form method="post" class="matrix-checklist-form" id="matrix-entry-form">
+  {% csrf_token %}
+  <input type="hidden" name="template_id" value="{{ template.id }}">
+  <input type="hidden" name="checklist_date" value="{{ checklist_date|date:'Y-m-d' }}">
+
+  <section class="panel" style="padding:12px 18px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+      <button type="button" class="button secondary" id="mark-all-op-btn" style="padding:6px 12px;font-size:12px;">Mark Blank Cells as Operational</button>
+      <label class="checkbox-item" style="font-weight:700;color:var(--ink);font-size:12.5px;margin:0;cursor:pointer;">
+        <input type="checkbox" id="fill-last-day-cb" {% if not prev_submission %}disabled{% endif %}>
+        <span>Fill as last day{% if prev_submission %} ({{ prev_submission.checklist_date|date:'d M Y' }}){% endif %}</span>
+      </label>
+    </div>
+    <span id="fill-last-day-note" class="muted small">
+      Hover any cell to view MPPT, modules, and kW rating · Fixed <strong>Spare</strong> cells are pre-locked.
+    </span>
+  </section>
+
+  {% for page in matrix_view.pages %}
+    <section class="panel matrix-page-panel" style="padding:16px 18px;margin-bottom:18px;">
+      <div class="panel-head" style="margin-bottom:10px;">
+        <div>
+          <h2 style="margin:0;">Page {{ page.page_num }} of {{ page.total_pages }} · {{ page.range_label }}</h2>
+          <p style="margin:2px 0 0;">Showing up to 7 inverters across full width. Use each column's <strong>All OK</strong> button for fast entry.</p>
+        </div>
+        <span class="badge neutral">{{ page.inverters|length }} Inverter{{ page.inverters|length|pluralize }}</span>
+      </div>
+
+      <div class="table-wrap matrix-table-wrap">
+        <table class="matrix-table">
+          <thead>
+            <tr>
+              <th class="matrix-sticky-col">Inverter Input No.</th>
+              {% for inv in page.inverters %}
+                <th>
+                  <div class="matrix-col-hdr">
+                    <span>{{ inv.title }}</span>
+                    <button type="button" class="matrix-col-ok-btn" data-col-ok="{{ page.page_num }}_{{ forloop.counter0 }}" title="Mark all active inputs in {{ inv.title }} as Operational">All OK</button>
+                  </div>
+                </th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for mrow in page.rows %}
+              <tr>
+                <th class="matrix-sticky-col">{{ mrow.pv_label }}</th>
+                {% for cell in mrow.cells %}
+                  {% if cell is None %}
+                    <td class="matrix-cell-na" title="Not configured on this inverter">—</td>
+                  {% elif cell.is_spare %}
+                    <td class="matrix-cell-spare" title="{{ cell.tooltip }}">
+                      <span class="matrix-spare-pill">Spare</span>
+                    </td>
+                  {% else %}
+                    <td class="matrix-cell-active {% if cell.val == 'Operational' %}is-ok{% elif cell.val == 'Non Operational' %}is-fault{% endif %}" title="{{ cell.tooltip }}">
+                      <div class="matrix-cell-ctrl">
+                        <select
+                          name="item_{{ cell.item_id }}"
+                          id="item_{{ cell.item_id }}"
+                          data-matrix-select="1"
+                          data-col-key="{{ page.page_num }}_{{ forloop.counter0 }}"
+                          required
+                        >
+                          <option value="">Choose…</option>
+                          <option value="Operational" {% if cell.val == 'Operational' %}selected{% endif %}>Operational</option>
+                          <option value="Non Operational" {% if cell.val == 'Non Operational' %}selected{% endif %}>Non Operational</option>
+                        </select>
+                        <button
+                          type="button"
+                          class="matrix-note-btn {% if cell.comment %}has-note{% endif %}"
+                          data-note-toggle="{{ cell.item_id }}"
+                          title="Add / edit observation note"
+                          aria-label="Note for {{ mrow.pv_label }}"
+                        >✎</button>
+                      </div>
+                      <input
+                        type="text"
+                        class="matrix-note-input {% if not cell.comment and cell.val != 'Non Operational' %}is-hidden{% endif %}"
+                        name="comment_{{ cell.item_id }}"
+                        id="comment_{{ cell.item_id }}"
+                        value="{{ cell.comment }}"
+                        placeholder="Fault / remark…"
+                      >
+                    </td>
+                  {% endif %}
+                {% endfor %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endfor %}
+
+  <section class="panel remarks-panel" style="max-width:none;">
+    <label for="remarks">Overall remarks <span>(optional)</span></label>
+    <textarea id="remarks" name="remarks" rows="3" placeholder="Anything else the maintenance team should know?">{{ remarks|default:'' }}</textarea>
+  </section>
+
+  <div class="form-actions">
+    <span class="muted small"><span class="required">*</span> Required fields · Submission locks at {{ deadline|time:'H:i' }} IST</span>
+    <button class="button primary" type="submit">Preview checklist <span>→</span></button>
+  </div>
+</form>
+
+{% if prev_submission %}{{ prev_values|json_script:"prev-day-values" }}{% endif %}
+<script>
+(function () {
+  var selects = Array.prototype.slice.call(document.querySelectorAll('select[data-matrix-select="1"]'));
+  var countEl = document.getElementById('fill-progress-count');
+  var barEl = document.getElementById('fill-progress-bar');
+  var opPill = document.getElementById('pill-op-count');
+  var faultPill = document.getElementById('pill-fault-count');
+
+  function syncSelectVisual(sel) {
+    var td = sel.closest('td');
+    if (!td) return;
+    td.classList.remove('is-ok', 'is-fault');
+    if (sel.value === 'Operational') td.classList.add('is-ok');
+    else if (sel.value === 'Non Operational') {
+      td.classList.add('is-fault');
+      var itemId = sel.id.replace('item_', '');
+      var noteInput = document.getElementById('comment_' + itemId);
+      if (noteInput) noteInput.classList.remove('is-hidden');
+    }
+  }
+
+  function updateSummary() {
+    var filled = 0;
+    var op = 0;
+    var fault = 0;
+    selects.forEach(function (sel) {
+      syncSelectVisual(sel);
+      if (sel.value) filled++;
+      if (sel.value === 'Operational') op++;
+      else if (sel.value === 'Non Operational') fault++;
+    });
+    if (countEl) countEl.textContent = filled + ' / ' + selects.length + ' answered';
+    if (barEl) barEl.style.width = (selects.length ? Math.round((filled / selects.length) * 100) : 100) + '%';
+    if (opPill) opPill.textContent = 'Operational: ' + op;
+    if (faultPill) faultPill.textContent = 'Non Operational: ' + fault;
+  }
+
+  selects.forEach(function (sel) {
+    sel.addEventListener('change', updateSummary);
+  });
+
+  document.querySelectorAll('[data-note-toggle]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var id = btn.getAttribute('data-note-toggle');
+      var inp = document.getElementById('comment_' + id);
+      if (!inp) return;
+      inp.classList.toggle('is-hidden');
+      if (!inp.classList.contains('is-hidden')) inp.focus();
+    });
+  });
+
+  document.querySelectorAll('[data-col-ok]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var key = btn.getAttribute('data-col-ok');
+      selects.forEach(function (sel) {
+        if (sel.getAttribute('data-col-key') === key) sel.value = 'Operational';
+      });
+      updateSummary();
+    });
+  });
+
+  var markAllBtn = document.getElementById('mark-all-op-btn');
+  if (markAllBtn) {
+    markAllBtn.addEventListener('click', function () {
+      selects.forEach(function (sel) {
+        if (!sel.value) sel.value = 'Operational';
+      });
+      updateSummary();
+    });
+  }
+
+  var lastDayCb = document.getElementById('fill-last-day-cb');
+  var prevEl = document.getElementById('prev-day-values');
+  var noteEl = document.getElementById('fill-last-day-note');
+  if (lastDayCb && prevEl) {
+    var prevValues = JSON.parse(prevEl.textContent || '{}');
+    var defaultNote = noteEl ? noteEl.textContent : '';
+    var snapshot = null;
+    lastDayCb.addEventListener('change', function () {
+      if (lastDayCb.checked) {
+        snapshot = {};
+        selects.forEach(function (sel) { snapshot[sel.name] = sel.value; });
+        Object.keys(prevValues).forEach(function (itemId) {
+          var sel = document.getElementById('item_' + itemId);
+          if (!sel) return;
+          var val = prevValues[itemId];
+          if (val === 'Operational' || val === 'Non Operational') sel.value = val;
+        });
+        if (noteEl) noteEl.textContent = 'Auto-filled from previous submission. Untick to revert.';
+      } else if (snapshot) {
+        selects.forEach(function (sel) {
+          if (sel.name in snapshot) sel.value = snapshot[sel.name];
+        });
+        if (noteEl) noteEl.textContent = defaultNote;
+      }
+      updateSummary();
+    });
+  }
+
+  updateSummary();
+})();
+</script>
+{% endblock %}

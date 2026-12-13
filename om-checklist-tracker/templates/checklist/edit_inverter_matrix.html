@@ -1,0 +1,446 @@
+{% extends 'base.html' %}
+{% block title %}Edit Inverter Matrix · {{ template.name }}{% endblock %}
+{% block content %}
+<div class="crumb">
+  <a href="{% url 'manage-checklists' %}{% if selected_site %}?site={{ selected_site }}{% endif %}">← Back to Checklists</a>
+</div>
+
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">INVERTER MATRIX SETTINGS · VERSION {{ template.version }}</div>
+    <h1>Edit {{ template.name }}</h1>
+    <p>Add or remove Inverters, increase or decrease PV inputs per inverter, edit module capacities, and set any PV to fixed <strong>Spare</strong> mode.</p>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    {% if healthiness_template %}
+      <a class="button secondary" href="{% url 'edit-checklist-template' healthiness_template.id %}{% if selected_site %}?site={{ selected_site }}{% endif %}">Edit Healthiness Check (#1)</a>
+    {% endif %}
+    <a class="button secondary" href="{% url 'preview-checklist-template' template.id %}{% if selected_site %}?site={{ selected_site }}{% endif %}">Preview Table</a>
+  </div>
+</div>
+
+<form method="post" id="matrix-editor-form">
+  {% csrf_token %}
+  <input type="hidden" name="site" value="{{ selected_site }}">
+  <input type="hidden" name="matrix_payload" id="id_matrix_payload">
+
+  <section class="panel" style="margin-bottom:18px;">
+    <div class="panel-head">
+      <div>
+        <h2>Workbook Metadata &amp; Site Assignments</h2>
+        <p>Keep connected capacity at <code>0 kW</code> or toggle <strong>Spare</strong> to lock that cell as fixed <strong>Spare</strong> on operator checklists.</p>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <button type="button" class="button secondary" id="btn-add-inverter">+ Add Inverter</button>
+        <button type="submit" class="button primary" id="btn-save-matrix">Save Matrix Changes</button>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:16px;">
+      <div>
+        <label for="id_tpl_name">Checklist Name</label>
+        <input type="text" id="id_tpl_name" name="template_name" value="{{ template.name }}" required>
+      </div>
+      <div>
+        <label for="id_site_banner">Site Banner (Excel Row 1)</label>
+        <input type="text" id="id_site_banner" value="{{ template.company }}">
+      </div>
+      <div>
+        <label for="id_plant_type">Plant Type (Excel Row 2)</label>
+        <input type="text" id="id_plant_type" value="{{ template.equipment_name }}">
+      </div>
+      <div style="display:flex;align-items:flex-end;padding-bottom:6px;">
+        <label class="checkbox-item" style="font-weight:700;margin:0;cursor:pointer;">
+          <input type="checkbox" name="template_active" {% if template.active %}checked{% endif %}>
+          <span>Template Active</span>
+        </label>
+      </div>
+    </div>
+
+    {% if site_checklists or unassigned_sites %}
+      <div style="border-top:1px solid var(--line);padding-top:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
+          <strong style="font-size:12.5px;color:var(--ink);">Assigned Sites &amp; Sequence</strong>
+          {% if unassigned_sites %}
+            <div style="display:flex;gap:6px;align-items:center;">
+              <select name="add_site_id" style="padding:6px 10px;border-radius:7px;border:1px solid var(--line);font-size:12px;">
+                <option value="">+ Assign to another site…</option>
+                {% for s in unassigned_sites %}
+                  <option value="{{ s.id }}">{{ s.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          {% endif %}
+        </div>
+        {% if site_checklists %}
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            {% for sc in site_checklists %}
+              <div style="display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:12px;">
+                <strong>{{ sc.site.name }}</strong>
+                <label style="margin:0;font-size:11px;display:inline-flex;align-items:center;gap:4px;">
+                  Seq
+                  <input type="number" min="0" name="sc_position_{{ sc.id }}" value="{{ sc.position }}" style="width:52px;padding:3px 6px;">
+                </label>
+                <label style="margin:0;font-size:11px;display:inline-flex;align-items:center;gap:4px;">
+                  <input type="checkbox" name="sc_active_{{ sc.id }}" {% if sc.active %}checked{% endif %}>
+                  Active
+                </label>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+
+  <div id="inverter-tabs-bar" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;"></div>
+  <div id="inverter-editor-panels"></div>
+
+  <div class="form-actions" style="margin-top:18px;">
+    <a class="button secondary" href="{% url 'manage-checklists' %}{% if selected_site %}?site={{ selected_site }}{% endif %}">Cancel</a>
+    <button type="submit" class="button primary">Save All Matrix Changes ✓</button>
+  </div>
+</form>
+
+{{ matrix_spec_json|json_script:"matrix-spec-seed" }}
+<script>
+(function () {
+  var seedEl = document.getElementById('matrix-spec-seed');
+  if (!seedEl) return;
+  var spec = JSON.parse(seedEl.textContent || '{}');
+  if (!Array.isArray(spec.inverters)) spec.inverters = [];
+
+  var tabsBar = document.getElementById('inverter-tabs-bar');
+  var panelsHost = document.getElementById('inverter-editor-panels');
+  var bannerInput = document.getElementById('id_site_banner');
+  var plantInput = document.getElementById('id_plant_type');
+  var addInvBtn = document.getElementById('btn-add-inverter');
+  var form = document.getElementById('matrix-editor-form');
+  var payloadField = document.getElementById('id_matrix_payload');
+  var activeIdx = 0;
+
+  if (bannerInput && !bannerInput.value && spec.site_banner) bannerInput.value = spec.site_banner;
+  if (plantInput && !plantInput.value && spec.plant_type) plantInput.value = spec.plant_type;
+
+  function calcConnKw(row) {
+    var m = Number(row.modules);
+    var mk = Number(row.module_kw);
+    if (!row.modules && row.modules !== 0) return 0;
+    if (isNaN(m) || m <= 0 || isNaN(mk) || mk <= 0) return 0;
+    return Math.round(m * mk * 10000) / 10000;
+  }
+
+  function nextPvNo(inv) {
+    var maxNo = 0;
+    (inv.rows || []).forEach(function (r) {
+      var n = parseInt(String(r.pv_no || '').replace(/\D+/g, ''), 10);
+      if (!isNaN(n) && n > maxNo) maxNo = n;
+    });
+    return maxNo + 1;
+  }
+
+  function buildNewRow(pvNum, modKw) {
+    return {
+      pv_no: pvNum,
+      pv_label: 'PV' + pvNum,
+      mppt_no: String(Math.ceil(pvNum / 2)),
+      modules: 28,
+      module_kw: modKw || 0.55,
+      connected_kw: Math.round(28 * (modKw || 0.55) * 100) / 100,
+      string_config: 'Series',
+      is_spare: false
+    };
+  }
+
+  function render() {
+    if (activeIdx >= spec.inverters.length) activeIdx = Math.max(0, spec.inverters.length - 1);
+    tabsBar.replaceChildren();
+    panelsHost.replaceChildren();
+
+    spec.inverters.forEach(function (inv, idx) {
+      var isActive = idx === activeIdx;
+      var activeCount = 0;
+      var spareCount = 0;
+      var totalKw = 0;
+      (inv.rows || []).forEach(function (r) {
+        var ckw = calcConnKw(r);
+        r.connected_kw = ckw;
+        if (ckw <= 0) r.is_spare = true;
+        if (r.is_spare) spareCount++;
+        else activeCount++;
+        totalKw += ckw;
+      });
+
+      var tab = document.createElement('button');
+      tab.type = 'button';
+      tab.className = 'admin-tab' + (isActive ? ' active' : '');
+      tab.style.border = '1px solid var(--line)';
+      tab.textContent = (inv.title || ('Inverter No.' + (idx + 1))) + ' (' + (inv.rows || []).length + ' PVs)';
+      tab.addEventListener('click', function () {
+        activeIdx = idx;
+        render();
+      });
+      tabsBar.appendChild(tab);
+
+      if (!isActive) return;
+
+      var panel = document.createElement('section');
+      panel.className = 'panel';
+
+      var head = document.createElement('div');
+      head.className = 'panel-head';
+      head.style.flexWrap = 'wrap';
+      head.style.gap = '10px';
+
+      var metaFields = document.createElement('div');
+      metaFields.style.display = 'flex';
+      metaFields.style.gap = '10px';
+      metaFields.style.flexWrap = 'wrap';
+      metaFields.style.alignItems = 'flex-end';
+
+      var titleWrap = document.createElement('div');
+      titleWrap.innerHTML = '<label style="font-size:11px;display:block;margin-bottom:3px;">Column Title (Operator Table)</label>';
+      var titleInp = document.createElement('input');
+      titleInp.type = 'text';
+      titleInp.value = inv.title || ('Inverter No.' + (idx + 1));
+      titleInp.style.width = '180px';
+      titleInp.addEventListener('input', function () {
+        inv.title = titleInp.value;
+        inv.col_label = titleInp.value;
+        tab.textContent = (inv.title || ('Inverter No.' + (idx + 1))) + ' (' + (inv.rows || []).length + ' PVs)';
+      });
+      titleWrap.appendChild(titleInp);
+
+      var sheetWrap = document.createElement('div');
+      sheetWrap.innerHTML = '<label style="font-size:11px;display:block;margin-bottom:3px;">Excel Sheet Tab Name</label>';
+      var sheetInp = document.createElement('input');
+      sheetInp.type = 'text';
+      sheetInp.value = inv.sheet_name || ('INVERTER ' + (idx + 1));
+      sheetInp.style.width = '165px';
+      sheetInp.addEventListener('input', function () {
+        inv.sheet_name = sheetInp.value.slice(0, 31);
+      });
+      sheetWrap.appendChild(sheetInp);
+
+      var statsBadge = document.createElement('span');
+      statsBadge.className = 'badge neutral';
+      statsBadge.textContent = activeCount + ' Active · ' + spareCount + ' Spare · ' + (Math.round(totalKw * 100) / 100) + ' kW';
+
+      metaFields.appendChild(titleWrap);
+      metaFields.appendChild(sheetWrap);
+      metaFields.appendChild(statsBadge);
+
+      var actions = document.createElement('div');
+      actions.style.display = 'flex';
+      actions.style.gap = '8px';
+      actions.style.flexWrap = 'wrap';
+
+      var addRowBtn = document.createElement('button');
+      addRowBtn.type = 'button';
+      addRowBtn.className = 'button secondary';
+      addRowBtn.textContent = '+ Add PV Row';
+      addRowBtn.addEventListener('click', function () {
+        inv.rows = inv.rows || [];
+        var nxt = nextPvNo(inv);
+        var sampleKw = inv.rows.length ? (inv.rows[0].module_kw || 0.55) : 0.55;
+        inv.rows.push(buildNewRow(nxt, sampleKw));
+        render();
+      });
+
+      var remInvBtn = document.createElement('button');
+      remInvBtn.type = 'button';
+      remInvBtn.className = 'button secondary';
+      remInvBtn.style.color = '#b91c1c';
+      remInvBtn.textContent = '− Remove Inverter';
+      remInvBtn.disabled = spec.inverters.length <= 1;
+      remInvBtn.addEventListener('click', function () {
+        if (spec.inverters.length <= 1) return;
+        spec.inverters.splice(idx, 1);
+        activeIdx = Math.max(0, idx - 1);
+        render();
+      });
+
+      actions.appendChild(addRowBtn);
+      actions.appendChild(remInvBtn);
+      head.appendChild(metaFields);
+      head.appendChild(actions);
+      panel.appendChild(head);
+
+      var wrap = document.createElement('div');
+      wrap.className = 'table-wrap';
+      var tbl = document.createElement('table');
+      tbl.className = 'review-table';
+      tbl.innerHTML = '<thead><tr><th>PV Input No.</th><th>MPPT No.</th><th>Total Modules (nos)</th><th>Module kW</th><th>Connected kW</th><th>String Config</th><th>Spare Lock</th><th>Action</th></tr></thead>';
+      var tbody = document.createElement('tbody');
+
+      (inv.rows || []).forEach(function (row, rIdx) {
+        var tr = document.createElement('tr');
+
+        var tdPv = document.createElement('td');
+        var inpPv = document.createElement('input');
+        inpPv.type = 'text';
+        inpPv.value = row.pv_label || ('PV' + (rIdx + 1));
+        inpPv.style.width = '88px';
+        inpPv.addEventListener('input', function () {
+          row.pv_label = inpPv.value;
+          var m = inpPv.value.match(/(\d+)/);
+          if (m) row.pv_no = parseInt(m[1], 10);
+        });
+        tdPv.appendChild(inpPv);
+
+        var tdMppt = document.createElement('td');
+        var inpMppt = document.createElement('input');
+        inpMppt.type = 'text';
+        inpMppt.value = row.mppt_no || '';
+        inpMppt.style.width = '70px';
+        inpMppt.addEventListener('input', function () { row.mppt_no = inpMppt.value; });
+        tdMppt.appendChild(inpMppt);
+
+        var tdMods = document.createElement('td');
+        var inpMods = document.createElement('input');
+        inpMods.type = 'number';
+        inpMods.min = '0';
+        inpMods.step = '1';
+        inpMods.value = (row.modules !== null && row.modules !== undefined) ? row.modules : '';
+        inpMods.style.width = '85px';
+        tdMods.appendChild(inpMods);
+
+        var tdMkw = document.createElement('td');
+        var inpMkw = document.createElement('input');
+        inpMkw.type = 'number';
+        inpMkw.min = '0';
+        inpMkw.step = 'any';
+        inpMkw.value = (row.module_kw !== null && row.module_kw !== undefined) ? row.module_kw : 0.55;
+        inpMkw.style.width = '85px';
+        tdMkw.appendChild(inpMkw);
+
+        var tdConn = document.createElement('td');
+        var connSpan = document.createElement('strong');
+        connSpan.textContent = String(calcConnKw(row)) + ' kW';
+        tdConn.appendChild(connSpan);
+
+        var tdCfg = document.createElement('td');
+        var selCfg = document.createElement('select');
+        ['Series', 'Parallel'].forEach(function (opt) {
+          var o = document.createElement('option');
+          o.value = opt;
+          o.textContent = opt;
+          if ((row.string_config || 'Series') === opt) o.selected = true;
+          selCfg.appendChild(o);
+        });
+        selCfg.addEventListener('change', function () { row.string_config = selCfg.value; });
+        tdCfg.appendChild(selCfg);
+
+        var tdSpare = document.createElement('td');
+        var spareLbl = document.createElement('label');
+        spareLbl.style.display = 'inline-flex';
+        spareLbl.style.alignItems = 'center';
+        spareLbl.style.gap = '6px';
+        spareLbl.style.margin = '0';
+        spareLbl.style.cursor = 'pointer';
+        var cbSpare = document.createElement('input');
+        cbSpare.type = 'checkbox';
+        cbSpare.checked = !!row.is_spare;
+        var spareTxt = document.createElement('span');
+        spareTxt.className = 'badge ' + (row.is_spare ? 'warn' : 'success');
+        spareTxt.textContent = row.is_spare ? 'Spare' : 'Active';
+        cbSpare.addEventListener('change', function () {
+          if (calcConnKw(row) <= 0) {
+            cbSpare.checked = true;
+          }
+          row.is_spare = cbSpare.checked;
+          spareTxt.className = 'badge ' + (row.is_spare ? 'warn' : 'success');
+          spareTxt.textContent = row.is_spare ? 'Spare' : 'Active';
+        });
+        spareLbl.appendChild(cbSpare);
+        spareLbl.appendChild(spareTxt);
+        tdSpare.appendChild(spareLbl);
+
+        function refreshCapacity() {
+          var prevCkw = calcConnKw(row);
+          row.modules = inpMods.value === '' ? null : Number(inpMods.value);
+          row.module_kw = inpMkw.value === '' ? 0 : Number(inpMkw.value);
+          var ckw = calcConnKw(row);
+          row.connected_kw = ckw;
+          connSpan.textContent = String(ckw) + ' kW';
+          if (ckw <= 0) {
+            row.is_spare = true;
+          } else if (prevCkw <= 0) {
+            row.is_spare = false;
+          }
+          cbSpare.checked = !!row.is_spare;
+          spareTxt.className = 'badge ' + (row.is_spare ? 'warn' : 'success');
+          spareTxt.textContent = row.is_spare ? 'Spare' : 'Active';
+        }
+        inpMods.addEventListener('input', refreshCapacity);
+        inpMkw.addEventListener('input', refreshCapacity);
+
+        var tdDel = document.createElement('td');
+        var delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'link-button danger-link';
+        delBtn.textContent = 'Remove';
+        delBtn.disabled = inv.rows.length <= 1;
+        delBtn.addEventListener('click', function () {
+          if (inv.rows.length <= 1) return;
+          inv.rows.splice(rIdx, 1);
+          render();
+        });
+        tdDel.appendChild(delBtn);
+
+        tr.appendChild(tdPv);
+        tr.appendChild(tdMppt);
+        tr.appendChild(tdMods);
+        tr.appendChild(tdMkw);
+        tr.appendChild(tdConn);
+        tr.appendChild(tdCfg);
+        tr.appendChild(tdSpare);
+        tr.appendChild(tdDel);
+        tbody.appendChild(tr);
+      });
+
+      tbl.appendChild(tbody);
+      wrap.appendChild(tbl);
+      panel.appendChild(wrap);
+      panelsHost.appendChild(panel);
+    });
+  }
+
+  if (addInvBtn) {
+    addInvBtn.addEventListener('click', function () {
+      var n = spec.inverters.length + 1;
+      var src = spec.inverters[spec.inverters.length - 1];
+      var clonedRows = [];
+      if (src && Array.isArray(src.rows) && src.rows.length) {
+        clonedRows = src.rows.map(function (r) {
+          var copy = Object.assign({}, r);
+          delete copy.item_id;
+          return copy;
+        });
+      } else {
+        for (var p = 1; p <= 24; p++) clonedRows.push(buildNewRow(p, 0.55));
+      }
+      spec.inverters.push({
+        key: 'inv_' + n,
+        sheet_name: 'INVERTER ' + n,
+        title: 'Inverter No.' + n,
+        col_label: 'Inverter No.' + n,
+        rows: clonedRows
+      });
+      activeIdx = spec.inverters.length - 1;
+      render();
+    });
+  }
+
+  if (form) {
+    form.addEventListener('submit', function () {
+      spec.site_banner = bannerInput ? bannerInput.value.trim() : '';
+      spec.plant_type = plantInput ? plantInput.value.trim() : '';
+      payloadField.value = JSON.stringify(spec);
+    });
+  }
+
+  render();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,88 @@
+{% extends 'base.html' %}
+{% block title %}Preview {{ template.name }} · O&amp;M{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{% url 'checklist-form' %}?template_id={{ template.id }}{% if is_backfill_date %}&date={{ checklist_date|date:'Y-m-d' }}{% endif %}">← Back to entry</a></div>
+<div class="page-heading compact">
+  <div>
+    <div class="eyebrow">REVIEW BEFORE SUBMISSION · {{ checklist_date|date:'d F Y' }}{% if total_checklists > 1 %} · Checklist {{ current_index|add:1 }} of {{ total_checklists }}{% endif %}</div>
+    <h1>Preview {{ template.name }}</h1>
+    <p>Review all inverter statuses below. Nothing is submitted until you confirm final lock-in.</p>
+  </div>
+  <span class="badge pending">Step 2 · Preview</span>
+</div>
+
+<div class="workflow-tabs" role="tablist" aria-label="Checklist steps">
+  <a class="workflow-tab complete" href="{% url 'checklist-form' %}?template_id={{ template.id }}{% if is_backfill_date %}&date={{ checklist_date|date:'Y-m-d' }}{% endif %}">← 1. Enter readings</a>
+  <span class="workflow-tab active" aria-current="step">2. Preview</span>
+  <span class="workflow-tab">3. Final lock-in</span>
+</div>
+
+<section class="panel review-summary">
+  <div>
+    <strong>{{ site.name }}</strong>
+    <small>{{ checklist_date|date:'l, d F Y' }} · Submit by {{ deadline|time:'H:i' }} IST</small>
+  </div>
+  <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+    <span>{{ template.name }}</span>
+    <a class="button secondary" style="padding:7px 12px;font-size:11px;" href="{% url 'checklist-form' %}?template_id={{ template.id }}{% if is_backfill_date %}&date={{ checklist_date|date:'Y-m-d' }}{% endif %}">← Back &amp; Edit Choices</a>
+  </div>
+</section>
+
+{% for page in matrix_view.pages %}
+  <section class="panel" style="padding:16px 18px;margin-bottom:18px;">
+    <div class="panel-head" style="margin-bottom:10px;">
+      <div>
+        <h2 style="margin:0;">Page {{ page.page_num }} of {{ page.total_pages }} · {{ page.range_label }}</h2>
+      </div>
+      <span class="badge neutral">{{ page.inverters|length }} Inverters</span>
+    </div>
+    <div class="table-wrap">
+      <table class="matrix-table">
+        <thead>
+          <tr>
+            <th class="matrix-sticky-col">Inverter Input No.</th>
+            {% for inv in page.inverters %}
+              <th>{{ inv.title }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for mrow in page.rows %}
+            <tr>
+              <th class="matrix-sticky-col">{{ mrow.pv_label }}</th>
+              {% for cell in mrow.cells %}
+                {% if cell is None %}
+                  <td class="matrix-cell-na">—</td>
+                {% elif cell.is_spare %}
+                  <td class="matrix-cell-spare" title="{{ cell.tooltip }}"><span class="matrix-spare-pill">Spare</span></td>
+                {% else %}
+                  <td class="matrix-cell-review {% if cell.val == 'Operational' %}is-ok{% elif cell.val == 'Non Operational' %}is-fault{% endif %}" title="{{ cell.tooltip }}">
+                    <span class="badge {% if cell.val == 'Non Operational' %}fault{% else %}success{% endif %}">{{ cell.val|default:'—' }}</span>
+                    {% if cell.comment %}<small style="display:block;margin-top:3px;font-size:10px;color:var(--muted);">{{ cell.comment }}</small>{% endif %}
+                  </td>
+                {% endif %}
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endfor %}
+
+<section class="panel remarks-panel" style="max-width:none;">
+  <label>Overall remarks</label>
+  <p>{{ remarks|default:'No overall remarks added.'|linebreaksbr }}</p>
+</section>
+
+<div class="lockin-panel">
+  <div>
+    <strong>Found a mistake or ready to submit?</strong>
+    <p>Go back to edit any inverter string choice, or open final lock-in to confirm and submit.</p>
+  </div>
+  <div style="display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap;">
+    <a class="button secondary" href="{% url 'checklist-form' %}?template_id={{ template.id }}{% if is_backfill_date %}&date={{ checklist_date|date:'Y-m-d' }}{% endif %}">← Back &amp; Edit Choices</a>
+    <a class="button primary" href="{% url 'finalize-checklist' %}?template_id={{ template.id }}{% if is_backfill_date %}&date={{ checklist_date|date:'Y-m-d' }}{% endif %}">Final lock-in <span>→</span></a>
+  </div>
+</div>
+{% endblock %}

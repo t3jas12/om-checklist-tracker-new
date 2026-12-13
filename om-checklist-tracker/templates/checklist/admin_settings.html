@@ -35,6 +35,60 @@
       </form>
     </section>
 
+    <!-- Inverter Matrix Checklists & Spare Configuration Shortcut -->
+    <section class="panel reward-config-panel" style="margin-bottom: 0;" id="inverter-matrix-settings">
+      <div class="panel-head">
+        <div>
+          <h2>Inverter Matrix Workbooks &amp; Spare Settings</h2>
+          <p>Upload new multi-sheet Inverter Matrix workbooks or edit Inverter counts, PV rows, connected capacities, and Spare overrides.</p>
+        </div>
+        <a class="button primary" href="{% url 'manage-checklists' %}#inverter-matrix-upload">+ Upload Inverter Workbook →</a>
+      </div>
+      {% if matrix_templates %}
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Inverter Matrix Checklist</th>
+                <th>Assigned Sites</th>
+                <th>Status</th>
+                <th style="text-align:right;">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for mt in matrix_templates %}
+              <tr>
+                <td>
+                  <strong>{{ mt.name }}</strong>
+                  <small>v{{ mt.version }}{% if mt.matrix_spec.inverters %} · {{ mt.matrix_spec.inverters|length }} Inverters{% endif %}</small>
+                </td>
+                <td>
+                  {% for sc in mt.site_checklists.all %}
+                    <span class="site-tag">{{ sc.site.name }}</span>{% if not forloop.last %} {% endif %}
+                  {% empty %}
+                    <span class="muted small">Unassigned</span>
+                  {% endfor %}
+                </td>
+                <td>
+                  {% if mt.active %}
+                    <span class="badge success">Active</span>
+                  {% else %}
+                    <span class="badge neutral">Inactive</span>
+                  {% endif %}
+                </td>
+                <td style="text-align:right;white-space:nowrap;">
+                  <a href="{% url 'edit-checklist-template' mt.id %}" class="button primary small" style="padding:5px 12px;font-size:11.5px;">Edit Inverters / PVs / Spare →</a>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="muted small" style="margin:0;">No Inverter Matrix workbooks uploaded yet. Click <strong>+ Upload Inverter Workbook →</strong> to convert one into a table checklist.</p>
+      {% endif %}
+    </section>
+
     <!-- Monthly Rewards & Points Configuration Panel -->
     <section class="panel reward-config-panel" style="margin-bottom: 0;" id="reward-settings">
       <div class="panel-head">

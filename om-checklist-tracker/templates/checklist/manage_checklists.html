@@ -89,6 +89,11 @@
                 <a href="{% url 'preview-checklist-template' template.id %}{% if selected_site %}?site={{ selected_site }}{% endif %}" style="color: var(--ink); text-decoration: none;">
                   <strong>{{ template.name }}</strong>
                 </a>
+                {% if template.template_kind == 'inverter_matrix' %}
+                  <span class="badge" style="background:#e0f2fe;color:#0369a1;margin-left:6px;">Inverter Matrix</span>
+                {% elif template.template_kind == 'healthiness' %}
+                  <span class="badge" style="background:#fef3c7;color:#92400e;margin-left:6px;">Healthiness #1</span>
+                {% endif %}
                 <small>
                   <span class="site-tag">
                     {% if selected_site_obj %}
@@ -101,7 +106,7 @@
                 </small>
               </td>
               <td>
-                <span class="badge">{{ template.items.count }} checks</span>
+                <span class="badge">{{ template.active_items_count }} checks</span>
               </td>
               {% if not selected_site_obj %}
                 <td>
@@ -152,12 +157,59 @@
     {% endif %}
   </section>
 
-  <section class="panel create-panel">
-    <h2>Upload new checklist</h2>
-    <p>Upload an Excel (.xlsx) or PDF file. The system will convert it into a fillable digital checklist for operators.</p>
-    <form method="post" enctype="multipart/form-data">
-      {% csrf_token %}
-      <input type="hidden" name="site_filter" value="{{ selected_site }}">
+  <div style="display:flex;flex-direction:column;gap:18px;" id="inverter-matrix-upload">
+    <section class="panel create-panel" style="border-top:3px solid #0284c7;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <h2 style="margin:0;">Upload Inverter Matrix Workbook</h2>
+        <span class="badge" style="background:#e0f2fe;color:#0369a1;">New Table Matrix</span>
+      </div>
+      <p style="margin-top:6px;">Upload a multi-sheet Inverter workbook (<code>INVERTER1..N</code> + optional <code>Healthiness Check</code>). Auto-sets <code>0 kW</code> rows as <strong>Spare</strong>, creates the #1 Healthiness prerequisite, and paginates up to 7 inverters per table.</p>
+      <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <input type="hidden" name="upload_mode" value="inverter_matrix">
+        <input type="hidden" name="site_filter" value="{{ selected_site }}">
+        <label for="{{ matrix_form.template_name.id_for_label }}">{{ matrix_form.template_name.label }}</label>
+        {{ matrix_form.template_name }}
+        {% for error in matrix_form.template_name.errors %}
+          <small class="field-error">{{ error }}</small>
+        {% endfor %}
+
+        <label for="{{ matrix_form.file.id_for_label }}" style="margin-top: 0.75rem;">{{ matrix_form.file.label }}</label>
+        {{ matrix_form.file }}
+        {% for error in matrix_form.file.errors %}
+          <small class="field-error">{{ error }}</small>
+        {% endfor %}
+
+        <div style="margin-top: 0.85rem;">
+          <label class="checkbox-item" style="font-size: 12px; cursor: pointer;">
+            {{ matrix_form.create_healthiness }}
+            <span>{{ matrix_form.create_healthiness.label }}</span>
+          </label>
+        </div>
+
+        <div style="margin-top: 0.85rem;">
+          <label>{{ matrix_form.assign_to_sites.label }}</label>
+          <div class="checkbox-list">
+            {% for checkbox in matrix_form.assign_to_sites %}
+              <label class="checkbox-item">{{ checkbox.tag }} {{ checkbox.choice_label }}</label>
+            {% endfor %}
+          </div>
+        </div>
+
+        <button class="button primary full" style="margin-top: 1.15rem;">Upload Inverter Matrix &amp; Edit →</button>
+      </form>
+    </section>
+
+    <section class="panel create-panel">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <h2 style="margin:0;">Upload equipment checklist</h2>
+        <span class="badge neutral">Standard Format</span>
+      </div>
+      <p style="margin-top:6px;">Upload an Excel (.xlsx), CSV, or PDF file for Transformers, WMS/SCADA, HT/LT Panels, or other equipment checklists.</p>
+      <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <input type="hidden" name="upload_mode" value="standard">
+        <input type="hidden" name="site_filter" value="{{ selected_site }}">
       <label for="{{ form.template_name.id_for_label }}">Checklist name</label>
       {{ form.template_name }}
       {% for error in form.template_name.errors %}
@@ -208,6 +260,7 @@
       <button class="button primary full" style="margin-top: 1.25rem;">Upload &amp; Convert</button>
     </form>
   </section>
+  </div>
 </div>
 
 <script>

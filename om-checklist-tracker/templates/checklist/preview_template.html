@@ -69,7 +69,51 @@
     </div>
   </div>
 
-  {% if total_items == 0 %}
+  {% if matrix_view %}
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <span class="badge" style="background:#e0f2fe;color:#0369a1;">{{ matrix_view.total_inverters }} Inverters · {{ matrix_view.total_pages }} Page Table{{ matrix_view.total_pages|pluralize }}</span>
+        <span class="badge success">{{ matrix_view.active_cells_count }} Fillable PVs (Operational / Non Operational)</span>
+        <span class="badge" style="background:#fef3c7;color:#92400e;">{{ matrix_view.spare_cells_count }} Auto-Spare (0 kW)</span>
+      </div>
+    </div>
+    {% for page in matrix_view.pages %}
+      <div style="margin-bottom: 24px;">
+        <div style="display:flex;align-items:center;gap:8px;padding:10px 14px;background:#f2f6f4;border-radius:8px;margin-bottom:8px;border-left:4px solid var(--green);">
+          <strong style="color:var(--ink);font-size:13px;">Page {{ page.page_num }} of {{ page.total_pages }} · {{ page.range_label }}</strong>
+          <span class="badge" style="background:#e3ede7;color:var(--green-dark);">{{ page.inverters|length }} columns · {{ page.rows|length }} PV rows</span>
+        </div>
+        <div class="table-wrap">
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th class="matrix-sticky-col">Inverter Input No.</th>
+                {% for inv in page.inverters %}
+                  <th>{{ inv.title }}</th>
+                {% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for mrow in page.rows %}
+                <tr>
+                  <th class="matrix-sticky-col">{{ mrow.pv_label }}</th>
+                  {% for cell in mrow.cells %}
+                    {% if cell is None %}
+                      <td class="matrix-cell-na">—</td>
+                    {% elif cell.is_spare %}
+                      <td class="matrix-cell-spare" title="{{ cell.tooltip }}"><span class="badge" style="background:#fef3c7;color:#92400e;">Spare</span></td>
+                    {% else %}
+                      <td title="{{ cell.tooltip }}"><span class="badge neutral">Operational / Non-Op</span></td>
+                    {% endif %}
+                  {% endfor %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    {% endfor %}
+  {% elif total_items == 0 %}
     <div style="padding: 40px; text-align: center; color: var(--muted);">
       <p style="font-size: 15px; margin-bottom: 12px;"><strong>No checkpoints found in this template.</strong></p>
       <p style="font-size: 12px; margin-bottom: 18px;">This can occur if an earlier upload used an unsupported table format. You can delete this template from the Checklists tab and re-upload the file with the improved parser.</p>

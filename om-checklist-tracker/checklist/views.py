@@ -1,4 +1,5 @@
 import calendar
+import json
 import re
 from datetime import date, datetime, timedelta
 
@@ -22,6 +23,7 @@ from .forms import (
     ChecklistUploadForm,
     DeadlineForm,
     EquipmentForm,
+    InverterMatrixUploadForm,
     MapSiteForm,
     MissedDatePermissionForm,
     RewardSettingsForm,
@@ -80,6 +82,13 @@ from .services.rewards import (
     resolve_incharge_avatar,
 )
 from .services.summary import build_executive_summary, inspect_submission_issues, summarize_submission_choices
+from .services.inverter_matrix import (
+    build_matrix_pages,
+    collect_inverter_matrix_post,
+    create_inverter_matrix_templates,
+    parse_inverter_matrix_workbook,
+    sync_inverter_matrix_template,
+)
 from .services.workbook_import import import_uploaded_csv, import_uploaded_excel, import_uploaded_pdf
 
 from dgpr.models import (
@@ -1106,10 +1115,19 @@ def dashboard(request):
                 "dgpr_today_pr_pct": dgpr_today_pr_pct,
             })
 
+        total_checklists_today = sum(r["total_required"] for r in rows)
+        completed_checklists_today = sum(r["completed_count"] for r in rows)
+        pending_checklists_today = sum(
+            max(0, r["total_required"] - r["completed_count"]) for r in rows
+        )
+
         fleet_summary = {
             "total_sites": len(rows),
             "completed_sites": completed_sites_count,
             "pending_sites": max(0, len(rows) - completed_sites_count),
+            "total_checklists": total_checklists_today,
+            "completed_checklists": completed_checklists_today,
+            "pending_checklists": pending_checklists_today,
             "dc_kwp": round(fleet_dc_kwp, 1),
             "inverters": fleet_inverters,
             "today_gen_kwh": round(fleet_today_gen_kwh, 1),
@@ -1632,7 +1650,7 @@ def checklist_form(request):
     checklist_progress = [{"template": t, "done": t.pk in done_ids} for t in all_templates]
     current_index = next((i for i, t in enumerate(all_templates) if t.pk == template.pk), 0)
 
-    items = list(template.items.prefetch_related().all())
+    items = list(template.items.filter(active=True).order_by("position", "checkpoint_no"))
     draft_key = _draft_session_key(request.user, site, target_date, template)
     values = request.session.get(draft_key, {})
     if not isinstance(values, dict):
@@ -1671,6 +1689,7 @@ def checklist_form(request):
             if str(item.id) in prev_ans_map:
                 prev_values[str(item.id)] = prev_ans_map[str(item.id)]
 
+    is_matrix = template.template_kind == ChecklistTemplate.TemplateKind.INVERTER_MATRIX
     ctx = {
         "site": site, "template": template, "template_id": template.pk, "items": items,
         "today": target_date, "actual_today": today, "checklist_date": target_date,
@@ -1687,17 +1706,32 @@ def checklist_form(request):
         if not can_user_edit_checklist_date(request.user, site, target_date, now=now_local):
             messages.error(request, "The submission cutoff has passed. Your checklist was not submitted.")
             return redirect("dashboard")
-        values, remarks, missing = _collect_checklist_values(request, items)
+        if is_matrix:
+            values, remarks, missing = collect_inverter_matrix_post(request, template)
+        else:
+            values, remarks, missing = _collect_checklist_values(request, items)
         if missing:
-            messages.error(request, "Please complete all required fields and enter valid numbers. Checkpoints: " + ", ".join(map(str, missing)))
+            label = "Cells" if is_matrix else "Checkpoints"
+            messages.error(request, f"Please complete all required fields and enter valid numbers. {label}: " + ", ".join(map(str, missing[:20])) + ("…" if len(missing) > 20 else ""))
             values["remarks"] = remarks
             display_values = {str(key): record["value"] for key, record in values.items() if key != "remarks"}
             display_comments = {str(key): record["comment"] for key, record in values.items() if key != "remarks"}
+            if is_matrix:
+                matrix_view = build_matrix_pages(template, values=display_values, comments=display_comments)
+                return render(request, "checklist/inverter_matrix_form.html", {**ctx, "matrix_view": matrix_view, "values": display_values, "comments": display_comments, "remarks": remarks})
             return render(request, "checklist/checklist_form.html", {**ctx, "values": display_values, "comments": display_comments, "remarks": remarks})
         values["remarks"] = remarks
         request.session[draft_key] = values
         request.session.modified = True
+        if is_matrix:
+            display_values = {str(key): record["value"] for key, record in values.items() if key != "remarks"}
+            display_comments = {str(key): record["comment"] for key, record in values.items() if key != "remarks"}
+            matrix_view = build_matrix_pages(template, values=display_values, comments=display_comments)
+            return render(request, "checklist/inverter_matrix_preview.html", {**ctx, "matrix_view": matrix_view, "remarks": remarks})
         return render(request, "checklist/checklist_preview.html", {**ctx, "rows": _preview_rows(items, values), "remarks": remarks})
+    if is_matrix:
+        matrix_view = build_matrix_pages(template, values=display_values, comments=display_comments)
+        return render(request, "checklist/inverter_matrix_form.html", {**ctx, "matrix_view": matrix_view, "values": display_values, "comments": display_comments, "remarks": remarks})
     return render(request, "checklist/checklist_form.html", {**ctx, "values": display_values, "comments": display_comments, "remarks": remarks})
 
 
@@ -1736,7 +1770,7 @@ def finalize_checklist(request):
         messages.error(request, "Your review draft has expired. Please enter the checklist again.")
         return redirect(f"{reverse('checklist-form')}?template_id={template.pk}{date_q}")
     remarks = values.get("remarks", "")
-    items = list(template.items.all())
+    items = list(template.items.filter(active=True).order_by("position", "checkpoint_no"))
     errors = []
     for item in items:
         record = values.get(str(item.id), {})
@@ -1887,10 +1921,17 @@ def submission_review(request, submission_id):
         raise PermissionDenied
     answers = list(submission.answers.select_related("item").order_by("item__position", "item__checkpoint_no"))
     choice_summary = summarize_submission_choices(submission, answers)
+    matrix_view = None
+    if submission.template.template_kind == ChecklistTemplate.TemplateKind.INVERTER_MATRIX:
+        matrix_view = build_matrix_pages(
+            submission.template,
+            answers_by_item_id={a.item_id: a for a in answers},
+        )
     return render(request, "checklist/submission_review.html", {
         "submission": submission,
         "answers": answers,
         "choice_summary": choice_summary,
+        "matrix_view": matrix_view,
         "equipment_label": resolve_equipment_label(submission.site, submission.template) or submission.equipment_snapshot,
     })
 
@@ -1965,7 +2006,15 @@ def _run_monthly_export(request, file_type, *, site=None, fallback_redirect="his
         return redirect(request.META.get("HTTP_REFERER") or fallback_redirect)
 
     if file_type == "xlsx":
-        return range_excel_response(submissions, site, start_date, end_date)
+        inverter_workbook_only = request.GET.get("inverter_workbook") == "1"
+        return range_excel_response(
+            submissions,
+            site,
+            start_date,
+            end_date,
+            inverter_workbook_only=inverter_workbook_only,
+            template_id=template_id,
+        )
     return range_pdf_response(submissions, site, start_date, end_date)
 
 
@@ -2125,6 +2174,7 @@ def history(request):
             "day_pills": day_pills,
         }
 
+    has_inverter_matrix = any(t.template_kind == ChecklistTemplate.TemplateKind.INVERTER_MATRIX for t in templates)
     return render(request, "checklist/history.html", {
         "submissions": submissions_list,
         "page_obj": page_obj,
@@ -2140,6 +2190,7 @@ def history(request):
         "current_query": request.GET.urlencode(),
         "site_overview_rows": site_overview_rows,
         "operator_logbook": operator_logbook,
+        "has_inverter_matrix": has_inverter_matrix,
     })
 
 
@@ -2351,6 +2402,11 @@ def admin_settings(request):
     for inc in site_incharges:
         inc.site_user_count = incharge_counts.get(inc.site_id, 0)
 
+    matrix_templates = list(
+        ChecklistTemplate.objects.filter(template_kind=ChecklistTemplate.TemplateKind.INVERTER_MATRIX)
+        .prefetch_related("site_checklists__site")
+        .order_by("name", "-version")
+    )
     return render(request, "checklist/admin_settings.html", {
         "form": deadline_form,
         "reward_form": reward_form,
@@ -2367,6 +2423,7 @@ def admin_settings(request):
         "target_admin": target_admin,
         "settings_obj": settings_obj,
         "daily_max_with_dgpr": daily_max_with_dgpr,
+        "matrix_templates": matrix_templates,
     })
 
 
@@ -2949,7 +3006,7 @@ def _clone_sibling_checklists_on_upload(base_template, template_name, sibling_co
             base_template.save(update_fields=["category"])
         return [base_template], resolved_cat
 
-    src_items = list(base_template.items.order_by("position", "checkpoint_no"))
+    src_items = list(base_template.items.filter(active=True).order_by("position", "checkpoint_no"))
     with transaction.atomic():
         first_name = _sibling_name_for_index(template_name, 1)
         update_fields = []
@@ -3034,66 +3091,96 @@ def manage_checklists(request):
             if selected_site_obj is None:
                 selected_site = ""
 
+    initial_sites = [selected_site_obj.pk] if (selected_site_obj and selected_site_obj.active) else []
+    initial = {"assign_to_sites": initial_sites} if initial_sites else {}
+    form = ChecklistUploadForm(initial=initial)
+    matrix_form = InverterMatrixUploadForm(initial=initial)
+
     if request.method == "POST":
-        form = ChecklistUploadForm(request.POST, request.FILES)
-        if form.is_valid():
-            template_name = form.cleaned_data["template_name"].strip()
-            upload_file = form.cleaned_data["file"]
-            file_name = upload_file.name.lower()
-            try:
-                if file_name.endswith((".xlsx", ".xls", ".xlx", ".xlsm", ".xlsb", ".xltx", ".xltm", ".ods")):
-                    template, count = import_uploaded_excel(upload_file, template_name)
-                elif file_name.endswith((".csv", ".tsv")):
-                    template, count = import_uploaded_csv(upload_file, template_name)
-                elif file_name.endswith(".pdf"):
-                    template, count = import_uploaded_pdf(upload_file, template_name)
-                else:
-                    messages.error(request, "Unsupported file format. Please upload .xlsx, .xls, .xlx, .csv, or .pdf.", extra_tags="upload-popup")
-                    return redirect("manage-checklists")
-
-                chosen_category = (form.cleaned_data.get("category") or "").strip()
-                sibling_count = form.cleaned_data.get("sibling_count") or 1
-                created_templates, resolved_cat = _clone_sibling_checklists_on_upload(
-                    template, template_name, sibling_count, chosen_category=chosen_category
-                )
-
-                # If sites were selected, assign all created checklists cleanly
-                sites_to_assign = list(form.cleaned_data.get("assign_to_sites") or [])
-                if sites_to_assign:
-                    for s in sites_to_assign:
-                        next_pos = (s.checklists.aggregate(models.Max("position"))["position__max"] or 0) + 1
-                        for created_tmpl in created_templates:
-                            SiteChecklist.objects.get_or_create(
-                                site=s,
-                                template=created_tmpl,
-                                defaults={"position": next_pos, "active": True},
-                            )
-                            next_pos += 1
-
-                if len(created_templates) > 1:
-                    names_list = ", ".join(t.name for t in created_templates)
+        upload_mode = (request.POST.get("upload_mode") or "standard").strip()
+        if upload_mode == "inverter_matrix":
+            matrix_form = InverterMatrixUploadForm(request.POST, request.FILES)
+            if matrix_form.is_valid():
+                m_name = matrix_form.cleaned_data["template_name"].strip()
+                upload_file = matrix_form.cleaned_data["file"]
+                create_healthiness = bool(matrix_form.cleaned_data.get("create_healthiness", True))
+                sites_to_assign = list(matrix_form.cleaned_data.get("assign_to_sites") or [])
+                try:
+                    parsed = parse_inverter_matrix_workbook(upload_file)
+                    matrix_tmpl, health_tmpl = create_inverter_matrix_templates(
+                        parsed, m_name, sites=sites_to_assign, create_healthiness=create_healthiness
+                    )
+                    inv_cnt = len(parsed["inverters"])
+                    tot_pvs = sum(len(inv["rows"]) for inv in parsed["inverters"])
+                    spare_cnt = sum(1 for inv in parsed["inverters"] for r in inv["rows"] if r["is_spare"])
+                    health_note = f" + prerequisite '{health_tmpl.name}'" if health_tmpl else ""
                     messages.success(
                         request,
-                        f"Created {len(created_templates)} {resolved_cat} sibling checklists ({names_list}) with {count} checkpoints each.",
+                        f"Inverter Matrix '{matrix_tmpl.name}' uploaded ({inv_cnt} inverters, {tot_pvs} PV rows, {spare_cnt} auto-marked Spare{health_note}).",
                         extra_tags="upload-popup",
                     )
-                    redirect_site = selected_site or (str(sites_to_assign[0].pk) if sites_to_assign else "all")
-                    return redirect(_manage_checklists_url(redirect_site))
-
-                messages.success(request, f"Checklist '{template.name}' (v{template.version}) uploaded with {count} checkpoints.", extra_tags="upload-popup")
-                return redirect("preview-checklist-template", template_id=template.id)
-            except Exception as e:
-                messages.error(request, f"Error processing file: {e}", extra_tags="upload-popup")
-                return redirect("manage-checklists")
+                    return redirect(_edit_checklist_url(matrix_tmpl.pk, selected_site or (str(sites_to_assign[0].pk) if sites_to_assign else "")))
+                except Exception as exc:
+                    messages.error(request, f"Error processing Inverter workbook: {exc}", extra_tags="upload-popup")
+            else:
+                for field_errors in matrix_form.errors.values():
+                    for err in field_errors:
+                        messages.error(request, err, extra_tags="upload-popup")
         else:
-            for field_errors in form.errors.values():
-                for err in field_errors:
-                    messages.error(request, err, extra_tags="upload-popup")
-    else:
-        initial = {}
-        if selected_site_obj and selected_site_obj.active:
-            initial["assign_to_sites"] = [selected_site_obj.pk]
-        form = ChecklistUploadForm(initial=initial)
+            form = ChecklistUploadForm(request.POST, request.FILES)
+            if form.is_valid():
+                template_name = form.cleaned_data["template_name"].strip()
+                upload_file = form.cleaned_data["file"]
+                file_name = upload_file.name.lower()
+                try:
+                    if file_name.endswith((".xlsx", ".xls", ".xlx", ".xlsm", ".xlsb", ".xltx", ".xltm", ".ods")):
+                        template, count = import_uploaded_excel(upload_file, template_name)
+                    elif file_name.endswith((".csv", ".tsv")):
+                        template, count = import_uploaded_csv(upload_file, template_name)
+                    elif file_name.endswith(".pdf"):
+                        template, count = import_uploaded_pdf(upload_file, template_name)
+                    else:
+                        messages.error(request, "Unsupported file format. Please upload .xlsx, .xls, .xlx, .csv, or .pdf.", extra_tags="upload-popup")
+                        return redirect("manage-checklists")
+
+                    chosen_category = (form.cleaned_data.get("category") or "").strip()
+                    sibling_count = form.cleaned_data.get("sibling_count") or 1
+                    created_templates, resolved_cat = _clone_sibling_checklists_on_upload(
+                        template, template_name, sibling_count, chosen_category=chosen_category
+                    )
+
+                    # If sites were selected, assign all created checklists cleanly
+                    sites_to_assign = list(form.cleaned_data.get("assign_to_sites") or [])
+                    if sites_to_assign:
+                        for s in sites_to_assign:
+                            next_pos = (s.checklists.aggregate(models.Max("position"))["position__max"] or 0) + 1
+                            for created_tmpl in created_templates:
+                                SiteChecklist.objects.get_or_create(
+                                    site=s,
+                                    template=created_tmpl,
+                                    defaults={"position": next_pos, "active": True},
+                                )
+                                next_pos += 1
+
+                    if len(created_templates) > 1:
+                        names_list = ", ".join(t.name for t in created_templates)
+                        messages.success(
+                            request,
+                            f"Created {len(created_templates)} {resolved_cat} sibling checklists ({names_list}) with {count} checkpoints each.",
+                            extra_tags="upload-popup",
+                        )
+                        redirect_site = selected_site or (str(sites_to_assign[0].pk) if sites_to_assign else "all")
+                        return redirect(_manage_checklists_url(redirect_site))
+
+                    messages.success(request, f"Checklist '{template.name}' (v{template.version}) uploaded with {count} checkpoints.", extra_tags="upload-popup")
+                    return redirect("preview-checklist-template", template_id=template.id)
+                except Exception as e:
+                    messages.error(request, f"Error processing file: {e}", extra_tags="upload-popup")
+                    return redirect("manage-checklists")
+            else:
+                for field_errors in form.errors.values():
+                    for err in field_errors:
+                        messages.error(request, err, extra_tags="upload-popup")
 
     templates = []
     if selected_site_obj is not None:
@@ -3121,6 +3208,7 @@ def manage_checklists(request):
 
     return render(request, "checklist/manage_checklists.html", {
         "form": form,
+        "matrix_form": matrix_form,
         "templates": templates,
         "filter_sites": filter_sites,
         "selected_site": selected_site,
@@ -3370,6 +3458,74 @@ def _apply_diff_to_sibling_templates(diff, sibling_templates):
     return applied_names, skipped_notes
 
 
+def _edit_inverter_matrix_template(request, template, selected_site):
+    """Admin editor for Inverter Matrix templates: add/remove inverters & PVs and toggle Spare."""
+    site_checklists = list(template.site_checklists.select_related("site").order_by("site__name"))
+    assigned_site_ids = {sc.site_id for sc in site_checklists}
+    unassigned_sites = list(
+        Site.objects.filter(active=True).exclude(pk__in=assigned_site_ids).order_by("name")
+    )
+    spec = template.matrix_spec or {}
+    health_id = spec.get("healthiness_template_id")
+    healthiness_template = ChecklistTemplate.objects.filter(pk=health_id).first() if health_id else None
+
+    if request.method == "POST":
+        new_name = (request.POST.get("template_name") or "").strip()[:160]
+        if new_name:
+            template.name = new_name
+        template.active = request.POST.get("template_active") == "on"
+
+        # Update site assignment sequence / active status
+        for sc in site_checklists:
+            pos_raw = (request.POST.get(f"sc_position_{sc.id}", str(sc.position)) or "0").strip()
+            active_raw = request.POST.get(f"sc_active_{sc.id}") == "on"
+            try:
+                pos_val = max(0, int(pos_raw))
+            except ValueError:
+                pos_val = sc.position
+            sc.position = pos_val
+            sc.active = active_raw
+            sc.save(update_fields=["position", "active"])
+
+        add_site_id = (request.POST.get("add_site_id") or "").strip()
+        if add_site_id.isdigit():
+            add_site = Site.objects.filter(pk=int(add_site_id), active=True).first()
+            if add_site:
+                next_pos = (add_site.checklists.aggregate(models.Max("position"))["position__max"] or 0) + 1
+                if healthiness_template is not None:
+                    SiteChecklist.objects.get_or_create(
+                        site=add_site,
+                        template=healthiness_template,
+                        defaults={"category": "Inverters", "position": next_pos, "active": True},
+                    )
+                    next_pos += 1
+                SiteChecklist.objects.get_or_create(
+                    site=add_site,
+                    template=template,
+                    defaults={"category": "Inverters", "position": next_pos, "active": True},
+                )
+
+        raw_payload = request.POST.get("matrix_payload", "")
+        try:
+            payload = json.loads(raw_payload)
+            if not isinstance(payload, dict):
+                raise ValueError("Invalid matrix payload.")
+            sync_inverter_matrix_template(template, payload)
+            messages.success(request, f"Saved Inverter Matrix settings for '{template.name}'.")
+            return redirect(_edit_checklist_url(template.pk, selected_site))
+        except Exception as exc:
+            messages.error(request, f"Could not save Inverter Matrix: {exc}")
+
+    return render(request, "checklist/edit_inverter_matrix.html", {
+        "template": template,
+        "matrix_spec_json": json.dumps(template.matrix_spec or {"inverters": []}),
+        "healthiness_template": healthiness_template,
+        "site_checklists": site_checklists,
+        "unassigned_sites": unassigned_sites,
+        "selected_site": selected_site,
+    })
+
+
 @login_required
 @user_passes_test(is_admin)
 def edit_checklist_template(request, template_id):
@@ -3378,7 +3534,9 @@ def edit_checklist_template(request, template_id):
         pk=template_id,
     )
     selected_site = (request.GET.get("site") or request.POST.get("site") or "").strip()
-    items = list(template.items.order_by("position", "checkpoint_no"))
+    if template.template_kind == ChecklistTemplate.TemplateKind.INVERTER_MATRIX:
+        return _edit_inverter_matrix_template(request, template, selected_site)
+    items = list(template.items.filter(active=True).order_by("position", "checkpoint_no"))
     site_checklists = list(template.site_checklists.select_related("site").order_by("site__name"))
     answered_item_ids = set(
         Answer.objects.filter(item__template=template).values_list("item_id", flat=True)
@@ -3805,7 +3963,7 @@ def preview_checklist_template(request, template_id):
         pk=template_id
     )
     selected_site = request.GET.get("site", "").strip()
-    items = list(template.items.order_by("position", "checkpoint_no"))
+    items = list(template.items.filter(active=True).order_by("position", "checkpoint_no"))
 
     sections_map = OrderedDict()
     for item in items:
@@ -3816,6 +3974,11 @@ def preview_checklist_template(request, template_id):
     num_numeric = sum(1 for item in items if item.answer_type == ChecklistItem.AnswerType.NUMBER)
     num_text = sum(1 for item in items if item.answer_type == ChecklistItem.AnswerType.TEXT)
     num_choices = sum(1 for item in items if item.answer_type == ChecklistItem.AnswerType.CHOICES)
+    matrix_view = (
+        build_matrix_pages(template)
+        if template.template_kind == ChecklistTemplate.TemplateKind.INVERTER_MATRIX
+        else None
+    )
 
     return render(request, "checklist/preview_template.html", {
         "template": template,
@@ -3827,6 +3990,7 @@ def preview_checklist_template(request, template_id):
         "num_numeric": num_numeric,
         "num_text": num_text,
         "num_choices": num_choices,
+        "matrix_view": matrix_view,
         "assigned_sites": template.site_checklists.all(),
         "selected_site": selected_site,
     })

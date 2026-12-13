@@ -19,10 +19,40 @@
 </div>
 
 <div class="solar-pulse-grid">
-  <article class="pulse-card">
-    <span>Checklist Compliance Today</span>
-    <strong>{{ fleet_summary.completed_sites }} of {{ rows|length }} site{{ rows|length|pluralize }}</strong>
-    <small>{{ fleet_summary.completed_sites }} completed · {{ fleet_summary.pending_sites }} pending</small>
+  <article class="pulse-card pulse-card-compliance" data-compliance-card>
+    <div class="pulse-card-head">
+      <span>Checklist Compliance Today</span>
+      <div class="pulse-site-filter" data-compliance-filter>
+        <button type="button" class="pulse-filter-btn" data-compliance-toggle aria-expanded="false" aria-haspopup="true">
+          <span data-compliance-btn-label>All Sites ({{ rows|length }})</span>
+          <span aria-hidden="true">▾</span>
+        </button>
+        <div class="pulse-filter-popover" data-compliance-popover hidden>
+          <div class="pulse-filter-actions">
+            <button type="button" data-compliance-all>All Sites</button>
+            <button type="button" data-compliance-clear>Clear</button>
+          </div>
+          <div class="pulse-filter-list">
+            {% for row in rows %}
+              <label class="pulse-filter-option">
+                <input
+                  type="checkbox"
+                  value="{{ row.site.id }}"
+                  data-site-name="{{ row.site.name }}"
+                  data-total="{{ row.total_required }}"
+                  data-completed="{{ row.completed_count }}"
+                  checked
+                >
+                <span class="pulse-filter-name">{{ row.site.name }}</span>
+                <small>{{ row.completed_count }}/{{ row.total_required }}</small>
+              </label>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+    <strong><span data-compliance-pending>{{ fleet_summary.pending_checklists }}</span> of <span data-compliance-total>{{ fleet_summary.total_checklists }}</span> pending</strong>
+    <small data-compliance-sub>{{ fleet_summary.completed_checklists }} completed · All sites ({{ rows|length }})</small>
   </article>
   <article class="pulse-card amber">
     <span>Today's Solar Generation</span>
@@ -470,6 +500,89 @@
             if (match) shown++;
           });
           if (empty) empty.style.display = shown === 0 ? 'block' : 'none';
+        });
+      })();
+    </script>
+    <script>
+      (function () {
+        var card = document.querySelector('[data-compliance-card]');
+        if (!card) return;
+        var toggleBtn = card.querySelector('[data-compliance-toggle]');
+        var btnLabel = card.querySelector('[data-compliance-btn-label]');
+        var popover = card.querySelector('[data-compliance-popover]');
+        var allBtn = card.querySelector('[data-compliance-all]');
+        var clearBtn = card.querySelector('[data-compliance-clear]');
+        var pendingEl = card.querySelector('[data-compliance-pending]');
+        var totalEl = card.querySelector('[data-compliance-total]');
+        var subEl = card.querySelector('[data-compliance-sub]');
+        var boxes = Array.prototype.slice.call(card.querySelectorAll('input[type="checkbox"]'));
+
+        function updateCompliance() {
+          var checked = boxes.filter(function (b) { return b.checked; });
+          var total = 0;
+          var completed = 0;
+          var pending = 0;
+          checked.forEach(function (b) {
+            var t = Number(b.getAttribute('data-total') || 0);
+            var c = Number(b.getAttribute('data-completed') || 0);
+            total += t;
+            completed += c;
+            pending += Math.max(0, t - c);
+          });
+          if (pendingEl) pendingEl.textContent = String(pending);
+          if (totalEl) totalEl.textContent = String(total);
+          if (checked.length === boxes.length) {
+            if (btnLabel) btnLabel.textContent = 'All Sites (' + boxes.length + ')';
+            if (subEl) subEl.textContent = completed + ' completed · All sites (' + boxes.length + ')';
+          } else if (checked.length === 0) {
+            if (btnLabel) btnLabel.textContent = 'Select Sites';
+            if (subEl) subEl.textContent = 'No sites selected';
+          } else if (checked.length === 1) {
+            var sName = checked[0].getAttribute('data-site-name') || '1 Site';
+            if (btnLabel) btnLabel.textContent = sName;
+            if (subEl) subEl.textContent = completed + ' completed · ' + sName;
+          } else {
+            if (btnLabel) btnLabel.textContent = checked.length + ' Sites';
+            if (subEl) subEl.textContent = completed + ' completed · ' + checked.length + ' sites selected';
+          }
+        }
+
+        function setOpen(open) {
+          if (!popover || !toggleBtn) return;
+          popover.hidden = !open;
+          toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+
+        if (toggleBtn) {
+          toggleBtn.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            setOpen(popover.hidden);
+          });
+        }
+        boxes.forEach(function (b) {
+          b.addEventListener('change', updateCompliance);
+        });
+        if (allBtn) {
+          allBtn.addEventListener('click', function () {
+            boxes.forEach(function (b) { b.checked = true; });
+            updateCompliance();
+          });
+        }
+        if (clearBtn) {
+          clearBtn.addEventListener('click', function () {
+            boxes.forEach(function (b) { b.checked = false; });
+            updateCompliance();
+          });
+        }
+        document.addEventListener('click', function (ev) {
+          if (popover && !popover.hidden && !card.contains(ev.target)) {
+            setOpen(false);
+          }
+        });
+        document.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Escape' && popover && !popover.hidden) {
+            setOpen(false);
+          }
         });
       })();
     </script>

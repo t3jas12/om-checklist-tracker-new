@@ -1662,8 +1662,8 @@ textarea:focus,
 }
 
 .container {
-    max-width: 1260px;
-    padding: 34px 24px 80px
+    max-width: 100%;
+    padding: 34px 20px 80px
 }
 
 .brand {
@@ -1858,6 +1858,297 @@ textarea:focus,
 .pulse-card small {
     font-size: 11px;
     color: #7a8983
+}
+
+.pulse-card-compliance {
+    position: relative;
+    overflow: visible
+}
+
+.pulse-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px
+}
+
+.pulse-card-head>span {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .04em
+}
+
+.pulse-site-filter {
+    position: relative;
+    flex: 0 0 auto
+}
+
+.pulse-filter-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 145px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    font: 600 10.5px/1.2 'DM Sans', sans-serif;
+    cursor: pointer;
+    transition: border-color .15s ease
+}
+
+.pulse-filter-btn:hover {
+    border-color: var(--green)
+}
+
+.pulse-filter-btn>span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap
+}
+
+.pulse-filter-popover {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    width: 245px;
+    z-index: 45;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--white);
+    box-shadow: 0 12px 30px rgba(15, 35, 29, .18);
+    padding: 8px
+}
+
+.pulse-filter-popover[hidden] {
+    display: none
+}
+
+.pulse-filter-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--line)
+}
+
+.pulse-filter-actions button {
+    border: 0;
+    background: transparent;
+    color: var(--green);
+    font: 700 10.5px/1 'DM Sans', sans-serif;
+    cursor: pointer;
+    padding: 2px 4px
+}
+
+.pulse-filter-list {
+    display: grid;
+    gap: 3px;
+    max-height: 200px;
+    overflow-y: auto
+}
+
+.pulse-filter-option {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 5px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    color: var(--ink);
+    cursor: pointer
+}
+
+.pulse-filter-option:hover {
+    background: rgba(16, 185, 129, .08)
+}
+
+.pulse-filter-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap
+}
+
+.pulse-filter-option small {
+    font-size: 10px;
+    color: var(--muted);
+    flex: 0 0 auto
+}
+
+/* Inverter PV Matrix Table UI */
+.matrix-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px
+}
+
+.matrix-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 12px
+}
+
+.matrix-table th,
+.matrix-table td {
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    padding: 7px 8px;
+    text-align: center;
+    vertical-align: middle
+}
+
+.matrix-table thead th {
+    background: var(--bg);
+    font-weight: 800;
+    font-size: 11.5px;
+    color: var(--ink);
+    position: sticky;
+    top: 0;
+    z-index: 3
+}
+
+.matrix-sticky-col {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    min-width: 110px;
+    background: var(--white);
+    font-weight: 700;
+    color: var(--ink);
+    text-align: left !important;
+    box-shadow: 2px 0 6px rgba(15, 35, 29, .05)
+}
+
+thead th.matrix-sticky-col {
+    z-index: 4;
+    background: var(--bg)
+}
+
+.matrix-col-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 145px
+}
+
+.matrix-col-ok-btn {
+    border: 1px solid rgba(16, 185, 129, .35);
+    background: rgba(16, 185, 129, .1);
+    color: var(--green);
+    font: 700 10px/1 'DM Sans', sans-serif;
+    padding: 4px 7px;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap
+}
+
+.matrix-col-ok-btn:hover {
+    background: var(--green);
+    color: #fff
+}
+
+.matrix-cell-na {
+    background: var(--bg);
+    color: var(--muted);
+    font-weight: 600
+}
+
+.matrix-cell-spare {
+    background: rgba(245, 158, 11, .08)
+}
+
+.matrix-spare-pill {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: #fef3c7;
+    color: #92400e;
+    font-weight: 700;
+    font-size: 11px
+}
+
+.matrix-cell-active.is-ok,
+.matrix-cell-review.is-ok {
+    background: rgba(16, 185, 129, .08)
+}
+
+.matrix-cell-active.is-fault,
+.matrix-cell-review.is-fault {
+    background: rgba(220, 38, 38, .08)
+}
+
+.matrix-cell-ctrl {
+    display: flex;
+    align-items: center;
+    gap: 4px
+}
+
+.matrix-cell-ctrl select {
+    flex: 1 1 auto;
+    min-width: 110px;
+    padding: 5px 6px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--white);
+    color: var(--ink);
+    font-size: 11.5px;
+    font-weight: 600
+}
+
+.matrix-cell-active.is-ok select {
+    border-color: rgba(16, 185, 129, .55);
+    color: #047857
+}
+
+.matrix-cell-active.is-fault select {
+    border-color: rgba(220, 38, 38, .55);
+    color: #b91c1c
+}
+
+html[data-theme="dark"] .matrix-cell-active.is-ok select {
+    color: #34d399
+}
+
+html[data-theme="dark"] .matrix-cell-active.is-fault select {
+    color: #f87171
+}
+
+.matrix-note-btn {
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--muted);
+    border-radius: 6px;
+    padding: 4px 6px;
+    font-size: 11px;
+    cursor: pointer
+}
+
+.matrix-note-btn.has-note {
+    border-color: #f59e0b;
+    color: #b45309
+}
+
+.matrix-note-input {
+    margin-top: 5px;
+    width: 100%;
+    padding: 4px 7px;
+    font-size: 11px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--white);
+    color: var(--ink)
+}
+
+.matrix-note-input.is-hidden {
+    display: none
 }
 
 /* Clean Unified Filter Panel */
@@ -3164,10 +3455,10 @@ a.shift-cal-cell:hover {
 
 /* Floating Clear Liquid-Glass Pill Navbar & ReUI Hover Dropdowns */
 .topbar {
-    position: sticky;
-    top: 12px;
+    position: relative;
+    top: auto;
     z-index: 60;
-    width: min(1260px, calc(100% - 32px));
+    width: calc(100% - 32px);
     margin: 14px auto 0;
     height: 62px;
     padding: 0 12px 0 20px;
@@ -3181,7 +3472,7 @@ a.shift-cal-cell:hover {
 }
 
 .container {
-    padding: 26px 24px 80px
+    padding: 26px 20px 80px
 }
 
 .topbar nav {
@@ -4337,7 +4628,7 @@ img{max-width:100%}
 
 @media(max-width:768px){
   .container{padding:18px 12px 56px;min-height:calc(100dvh - 110px)}
-  .topbar{position:sticky;top:8px;width:calc(100% - 20px);margin:10px auto 0;height:auto;border-radius:18px;padding:10px 12px;gap:8px 10px;flex-wrap:wrap;justify-content:space-between}
+  .topbar{position:relative;top:auto;width:calc(100% - 20px);margin:10px auto 0;height:auto;border-radius:18px;padding:10px 12px;gap:8px 10px;flex-wrap:wrap;justify-content:space-between}
   .brand{flex:1 1 auto;min-width:0;font-size:14.5px;gap:9px;white-space:normal}
   .brand-logo{width:34px;height:34px}
   .brand small{font-size:9.5px;margin-top:2px}

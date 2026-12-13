@@ -184,11 +184,20 @@ def resolve_equipment_label(site, template, site_category=None):
 
 
 class ChecklistTemplate(models.Model):
+    class TemplateKind(models.TextChoices):
+        STANDARD = "standard", "Standard Checklist"
+        HEALTHINESS = "healthiness", "Healthiness Check"
+        INVERTER_MATRIX = "inverter_matrix", "Inverter PV Matrix"
+
     name = models.CharField(max_length=160)
     category = models.CharField(max_length=60, blank=True, default="")
     document_number = models.CharField(max_length=120, blank=True)
     company = models.CharField(max_length=200, blank=True)
     equipment_name = models.CharField(max_length=200, blank=True)
+    template_kind = models.CharField(
+        max_length=24, choices=TemplateKind.choices, default=TemplateKind.STANDARD
+    )
+    matrix_spec = models.JSONField(default=dict, blank=True)
     version = models.PositiveIntegerField(default=1)
     active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -199,6 +208,10 @@ class ChecklistTemplate(models.Model):
 
     def resolved_category(self):
         return (self.category or "").strip() or infer_checklist_category(self.name, self.equipment_name, self.document_number)
+
+    @property
+    def active_items_count(self):
+        return self.items.filter(active=True).count()
 
     def __str__(self):
         return f"{self.name} v{self.version}"
@@ -224,6 +237,7 @@ class ChecklistItem(models.Model):
     choices = models.CharField(max_length=500, blank=True)
     unit = models.CharField(max_length=40, blank=True)
     required = models.BooleanField(default=True)
+    active = models.BooleanField(default=True)
     position = models.PositiveIntegerField(default=0)
 
     def get_choices_list(self):
