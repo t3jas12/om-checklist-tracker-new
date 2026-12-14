@@ -38,12 +38,12 @@ def _split_section(section_text):
 
 
 def _status_fill(value):
-    low = (value or "").strip().lower()
+    low = (value or "").strip().lower().replace("-", " ")
     if low in {"yes", "ok", "operational", "pass", "true", "clean", "done", "working", "healthy"}:
         return PatternFill("solid", fgColor="E8F5EF")
     if low in {"no", "not ok", "non operational", "fail", "false", "not clean", "dirty", "faulty", "abnormal", "damaged"}:
         return PatternFill("solid", fgColor="FEE2E2")
-    if low in {"spare", "n/a", "na", "pending"}:
+    if "alarm" in low or "fault" in low or low in {"spare", "n/a", "na", "pending"}:
         return PatternFill("solid", fgColor="FEF3C7")
     return None
 

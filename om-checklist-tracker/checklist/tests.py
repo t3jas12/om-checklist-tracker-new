@@ -1312,12 +1312,18 @@ class ChecklistSiteFilterAndEditTests(TestCase):
     def test_manage_checklists_requires_site_selection_and_filters_by_site(self):
         self.client.force_login(self.admin)
 
-        # Default load: no checklists displayed until a site is selected
+        # Default load: no checklists displayed until a site is selected, and replace modal starts hidden
         resp_default = self.client.get("/manage/checklists/")
         self.assertEqual(resp_default.status_code, 200)
         self.assertContains(resp_default, "Select a site to view its checklists")
+        self.assertContains(resp_default, 'id="matrix-replace-modal" class="upload-popup-backdrop" hidden style="display:none;"')
         self.assertNotContains(resp_default, "Alpha Trafo")
         self.assertNotContains(resp_default, "Beta Inverter")
+
+        resp_rep = self.client.get("/manage/checklists/?replaceable=1")
+        self.assertEqual(resp_rep.status_code, 200)
+        rep_names = [t["name"] for t in resp_rep.json()["templates"]]
+        self.assertIn("Alpha Trafo", rep_names)
 
         # Selecting Alpha Solar shows only Alpha Trafo and Edit link
         resp_a = self.client.get(f"/manage/checklists/?site={self.site_a.pk}")
@@ -2469,7 +2475,7 @@ class NavAndFloatPrecisionTests(TestCase):
         # Theme toggle replaces role chip in account header and syncs om-site-theme
         self.assertIn('data-site-theme-toggle', html)
         self.assertIn('om-site-theme', html)
-        self.assertIn('app.css?v=42', html)
+        self.assertIn('app.css?v=43', html)
         self.assertIn('theme-transition', html)
 
         # Map settings uses DC Capacity (MWp) instead of Generation (MWh)
@@ -3346,6 +3352,15 @@ class InverterMatrixChecklistWorkflowTests(TestCase):
         for idx in range(1, num_inverters + 1):
             hws.append([f"Inverter {idx}", 140, 0.55, 77.0, None, None, None])
 
+        from openpyxl.worksheet.datavalidation import DataValidation
+        dv_health = DataValidation(
+            type="list",
+            formula1='"Healthy,Non-Operational,Operational with Alarms/Faults"',
+            allow_blank=True,
+        )
+        hws.add_data_validation(dv_health)
+        dv_health.add(f"E4:E{3 + num_inverters}")
+
         out = BytesIO()
         wb.save(out)
         return out.getvalue()
@@ -3384,6 +3399,12 @@ class InverterMatrixChecklistWorkflowTests(TestCase):
             name="Dhansa Inverter Matrix - Healthiness Check",
             template_kind=ChecklistTemplate.TemplateKind.HEALTHINESS,
         )
+        status_item = health_tmpl.items.filter(description__endswith="Status").first()
+        self.assertIsNotNone(status_item)
+        self.assertEqual(
+            status_item.get_choices_list(),
+            ["Healthy", "Non-Operational", "Operational with Alarms/Faults"],
+        )
         sc_health = SiteChecklist.objects.get(site=self.site, template=health_tmpl)
         sc_matrix = SiteChecklist.objects.get(site=self.site, template=matrix_tmpl)
         self.assertLess(sc_health.position, sc_matrix.position)
@@ -3392,7 +3413,17 @@ class InverterMatrixChecklistWorkflowTests(TestCase):
         settings_resp = self.client.get(reverse("admin-settings"))
         self.assertContains(settings_resp, "Dhansa Inverter Matrix")
 
-        # 2. Admin edits Matrix: increase PVs on Inverter 1 & explicitly toggle PV1 on Inverter 1 to Spare
+        # 2. Admin editor page seeds matrix-spec-seed as a JSON object (not double-encoded string)
+        edit_get = self.client.get(reverse("edit-checklist-template", args=[matrix_tmpl.pk]))
+        self.assertEqual(edit_get.status_code, 200)
+        edit_html = edit_get.content.decode()
+        seed_start = edit_html.index('<script id="matrix-spec-seed" type="application/json">') + len('<script id="matrix-spec-seed" type="application/json">')
+        seed_end = edit_html.index("</script>", seed_start)
+        seeded_obj = json.loads(edit_html[seed_start:seed_end])
+        self.assertIsInstance(seeded_obj, dict)
+        self.assertEqual(len(seeded_obj["inverters"]), 8)
+
+        # Admin edits Matrix: increase PVs on Inverter 1 & explicitly toggle PV1 on Inverter 1 to Spare
         spec = dict(matrix_tmpl.matrix_spec)
         spec["inverters"][0]["rows"][0]["is_spare"] = True
         spec["inverters"][0]["rows"].append({
@@ -3430,11 +3461,11 @@ class InverterMatrixChecklistWorkflowTests(TestCase):
         blocked_resp = self.client.get(f"{reverse('checklist-form')}?template_id={matrix_tmpl.pk}", follow=True)
         self.assertContains(blocked_resp, "not currently available")
 
-        # Submit Healthiness Check #1
+        # Submit Healthiness Check #1 using exact extracted dropdown choice
         h_post = {"template_id": str(health_tmpl.pk), "remarks": "Healthiness verified"}
         for item in health_tmpl.items.filter(active=True):
             if item.answer_type == ChecklistItem.AnswerType.CHOICES:
-                h_post[f"item_{item.id}"] = "Operational"
+                h_post[f"item_{item.id}"] = item.get_choices_list()[0]
             elif item.answer_type == ChecklistItem.AnswerType.NUMBER:
                 h_post[f"item_{item.id}"] = "0"
             else:

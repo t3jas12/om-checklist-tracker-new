@@ -3084,16 +3084,20 @@ def _clone_sibling_checklists_on_upload(base_template, template_name, sibling_co
         return created, resolved_cat
 
 
+def _replaceable_templates_queryset():
+    return (
+        ChecklistTemplate.objects.filter(superseded_by__isnull=True)
+        .exclude(template_kind=ChecklistTemplate.TemplateKind.HEALTHINESS)
+        .prefetch_related("site_checklists__site")
+        .order_by("name", "-version")
+    )
+
+
 @login_required
 @user_passes_test(is_admin)
 def manage_checklists(request):
     if request.GET.get("replaceable") == "1":
-        rt_qs = (
-            ChecklistTemplate.objects.filter(superseded_by__isnull=True)
-            .exclude(template_kind=ChecklistTemplate.TemplateKind.HEALTHINESS)
-            .prefetch_related("site_checklists__site")
-            .order_by("name", "-version")
-        )
+        rt_qs = _replaceable_templates_queryset()
         return JsonResponse({
             "templates": [
                 {
@@ -3588,7 +3592,7 @@ def _edit_inverter_matrix_template(request, template, selected_site):
 
     return render(request, "checklist/edit_inverter_matrix.html", {
         "template": template,
-        "matrix_spec_json": json.dumps(template.matrix_spec or {"inverters": []}),
+        "matrix_spec_data": template.matrix_spec or {"inverters": []},
         "healthiness_template": healthiness_template,
         "site_checklists": site_checklists,
         "unassigned_sites": unassigned_sites,

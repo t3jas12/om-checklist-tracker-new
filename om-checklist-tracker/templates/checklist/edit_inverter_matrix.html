@@ -105,7 +105,7 @@
     </div>
   </div>
 
-  <div id="edit-matrix-replace-modal" class="upload-popup-backdrop" hidden>
+  <div id="edit-matrix-replace-modal" class="upload-popup-backdrop" hidden style="display:none;">
     <div class="upload-popup-card" role="dialog" aria-modal="true" aria-labelledby="edit-replace-title">
       <h3 id="edit-replace-title" style="margin:0 0 6px;">Replace Previously Uploaded Checklists</h3>
       <p class="muted small" style="margin:0 0 12px;">Select one or more previously uploaded checklists to replace with this updated Inverter Matrix. Historical submissions stay safely saved in the database.</p>
@@ -130,12 +130,16 @@
   </div>
 </form>
 
-{{ matrix_spec_json|json_script:"matrix-spec-seed" }}
+{{ matrix_spec_data|json_script:"matrix-spec-seed" }}
 <script>
 (function () {
   var seedEl = document.getElementById('matrix-spec-seed');
   if (!seedEl) return;
   var spec = JSON.parse(seedEl.textContent || '{}');
+  if (typeof spec === 'string') {
+    spec = JSON.parse(spec || '{}');
+  }
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) spec = {};
   if (!Array.isArray(spec.inverters)) spec.inverters = [];
 
   var tabsBar = document.getElementById('inverter-tabs-bar');
@@ -475,10 +479,15 @@
   var openBot = document.getElementById('btn-open-edit-replace-bottom');
   var cancelEdit = document.getElementById('btn-cancel-edit-replace');
   if (editModal) {
-    if (openTop) openTop.addEventListener('click', function () { editModal.hidden = false; });
-    if (openBot) openBot.addEventListener('click', function () { editModal.hidden = false; });
-    if (cancelEdit) cancelEdit.addEventListener('click', function () { editModal.hidden = true; });
-    editModal.addEventListener('click', function (ev) { if (ev.target === editModal) editModal.hidden = true; });
+    function openEditModal() { editModal.hidden = false; editModal.style.display = 'flex'; }
+    function closeEditModal() { editModal.hidden = true; editModal.style.display = 'none'; }
+    if (openTop) openTop.addEventListener('click', openEditModal);
+    if (openBot) openBot.addEventListener('click', openEditModal);
+    if (cancelEdit) cancelEdit.addEventListener('click', closeEditModal);
+    editModal.addEventListener('click', function (ev) { if (ev.target === editModal) closeEditModal(); });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && !editModal.hidden) closeEditModal();
+    });
   }
 })();
 </script>

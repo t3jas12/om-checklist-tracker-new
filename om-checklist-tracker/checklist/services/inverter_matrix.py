@@ -14,6 +14,22 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from checklist.models import ChecklistItem, ChecklistTemplate, SiteChecklist
+from checklist.services.workbook_import import _extract_dropdown_info
+
+
+def _lookup_col_dropdown(dv_ranges, col_options, row_idx_1b: int, col_0b: int | None) -> str:
+    """Return the most specific Excel list DataValidation options string for (row_idx_1b, col_0b)."""
+    if col_0b is None:
+        return ""
+    matches = [
+        (max_r - min_r, opts)
+        for min_r, max_r, min_c, max_c, opts in dv_ranges
+        if min_r <= row_idx_1b <= max_r and min_c <= col_0b <= max_c
+    ]
+    if matches:
+        matches.sort(key=lambda pair: pair[0])
+        return matches[0][1]
+    return col_options.get(col_0b, "")
 
 
 def _clean_text(val) -> str:
@@ -151,6 +167,20 @@ def parse_inverter_matrix_workbook(file_or_path) -> dict:
                 if "inverter no" in _clean_text(ws_val.cell(r, 1).value).lower():
                     hdr_r = r
                     break
+            col_options, dv_ranges = _extract_dropdown_info(ws_raw, wb_vals, ws_raw)
+            status_col_0b = None
+            fault_col_0b = None
+            freq_col_0b = None
+            for c in range(1, ws_val.max_column + 1):
+                ht = _clean_text(ws_val.cell(hdr_r, c).value).lower()
+                if "status" in ht and status_col_0b is None:
+                    status_col_0b = c - 1
+                elif "freq" in ht and freq_col_0b is None:
+                    freq_col_0b = c - 1
+                elif ("fault" in ht or "remark" in ht) and fault_col_0b is None:
+                    fault_col_0b = c - 1
+            if status_col_0b is None:
+                status_col_0b = 4
             for r in range(hdr_r + 1, ws_val.max_row + 1):
                 inv_label = _clean_text(ws_val.cell(r, 1).value)
                 if not inv_label:
@@ -160,11 +190,23 @@ def parse_inverter_matrix_workbook(file_or_path) -> dict:
                 conn_kw = _parse_float(ws_val.cell(r, 4).value, ws_raw.cell(r, 4).value)
                 if conn_kw is None and mods is not None and mod_kw is not None:
                     conn_kw = round(float(mods) * float(mod_kw), 4)
+                status_choices = _lookup_col_dropdown(dv_ranges, col_options, r, status_col_0b)
+                if not status_choices:
+                    reserved = {c for c in (fault_col_0b, freq_col_0b) if c is not None}
+                    for col_idx, opts in col_options.items():
+                        if col_idx >= 4 and col_idx not in reserved and opts:
+                            status_choices = opts
+                            break
+                fault_choices = _lookup_col_dropdown(dv_ranges, col_options, r, fault_col_0b)
+                freq_choices = _lookup_col_dropdown(dv_ranges, col_options, r, freq_col_0b)
                 healthiness_rows.append({
                     "inverter_no": inv_label,
                     "modules": mods or 0,
                     "module_kw": mod_kw if mod_kw is not None else 0.55,
                     "connected_kw": conn_kw if conn_kw is not None else 0.0,
+                    "status_choices": status_choices,
+                    "fault_choices": fault_choices,
+                    "freq_choices": freq_choices,
                 })
             continue
 
@@ -308,6 +350,7 @@ def _create_healthiness_template(base_name: str, parsed: dict) -> ChecklistTempl
             f"Module kW: {_fmt_num_text(h_row.get('module_kw'))} | "
             f"Connected Capacity: {_fmt_num_text(h_row.get('connected_kw'))} kW"
         )
+        status_choices = (h_row.get("status_choices") or "Operational,Non Operational").strip()
         ChecklistItem.objects.create(
             template=h_tmpl,
             section=inv_lbl,
@@ -317,12 +360,13 @@ def _create_healthiness_template(base_name: str, parsed: dict) -> ChecklistTempl
             method="SCADA / Visual",
             frequency="Daily",
             answer_type=ChecklistItem.AnswerType.CHOICES,
-            choices="Operational,Non Operational",
+            choices=status_choices,
             required=True,
             position=cp_no,
             active=True,
         )
         cp_no += 1
+        fault_choices = (h_row.get("fault_choices") or "").strip()
         ChecklistItem.objects.create(
             template=h_tmpl,
             section=inv_lbl,
@@ -331,12 +375,14 @@ def _create_healthiness_template(base_name: str, parsed: dict) -> ChecklistTempl
             standard="Leave blank if no fault",
             method="SCADA / Visual",
             frequency="Daily",
-            answer_type=ChecklistItem.AnswerType.TEXT,
+            answer_type=ChecklistItem.AnswerType.CHOICES if fault_choices else ChecklistItem.AnswerType.TEXT,
+            choices=fault_choices,
             required=False,
             position=cp_no,
             active=True,
         )
         cp_no += 1
+        freq_choices = (h_row.get("freq_choices") or "").strip()
         ChecklistItem.objects.create(
             template=h_tmpl,
             section=inv_lbl,
@@ -345,8 +391,9 @@ def _create_healthiness_template(base_name: str, parsed: dict) -> ChecklistTempl
             standard="Numeric count if faults occurred",
             method="SCADA Log",
             frequency="Daily",
-            answer_type=ChecklistItem.AnswerType.NUMBER,
-            unit="times/day",
+            answer_type=ChecklistItem.AnswerType.CHOICES if freq_choices else ChecklistItem.AnswerType.NUMBER,
+            choices=freq_choices,
+            unit="" if freq_choices else "times/day",
             required=False,
             position=cp_no,
             active=True,

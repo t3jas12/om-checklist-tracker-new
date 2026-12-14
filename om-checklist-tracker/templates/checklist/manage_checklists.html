@@ -206,7 +206,7 @@
           <button class="button secondary" type="button" id="open-matrix-replace-modal">Replace &amp; Save…</button>
         </div>
 
-        <div id="matrix-replace-modal" class="upload-popup-backdrop" hidden>
+        <div id="matrix-replace-modal" class="upload-popup-backdrop" hidden style="display:none;">
           <div class="upload-popup-card" role="dialog" aria-modal="true" aria-labelledby="matrix-replace-title">
             <h3 id="matrix-replace-title" style="margin:0 0 6px;">Replace Previously Uploaded Checklists</h3>
             <p class="muted small" style="margin:0 0 12px;">Select one or more existing checklists to replace with this new workbook. All past submissions and answers stay preserved in the database for Old Version monthly exports.</p>
@@ -349,12 +349,30 @@
   var cancelBtn = document.getElementById('cancel-matrix-replace');
   if (!openBtn || !modal) return;
   var loaded = false;
+  var loading = false;
+  function closeModal() {
+    modal.hidden = true;
+    modal.style.display = 'none';
+  }
   openBtn.addEventListener('click', function () {
+    var form = openBtn.closest('form');
+    if (form && typeof form.reportValidity === 'function' && !form.reportValidity()) return;
     modal.hidden = false;
-    if (loaded || !listEl) return;
-    fetch('{% url "manage-checklists" %}?replaceable=1', { credentials: 'same-origin' })
-      .then(function (r) { return r.json(); })
+    modal.style.display = 'flex';
+    if (loaded || loading || !listEl) return;
+    loading = true;
+    listEl.innerHTML = '<span class="muted small">Loading available checklists…</span>';
+    fetch('{% url "manage-checklists" %}?replaceable=1', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
       .then(function (data) {
+        loading = false;
         loaded = true;
         var items = (data && data.templates) || [];
         listEl.replaceChildren();
@@ -392,10 +410,20 @@
           listEl.appendChild(lbl);
         });
       })
-      .catch(function () {});
+      .catch(function () {
+        loading = false;
+        listEl.replaceChildren();
+        var err = document.createElement('span');
+        err.className = 'muted small';
+        err.textContent = 'Could not load checklists right now. Please click Cancel and try again.';
+        listEl.appendChild(err);
+      });
   });
-  if (cancelBtn) cancelBtn.addEventListener('click', function () { modal.hidden = true; });
-  modal.addEventListener('click', function (ev) { if (ev.target === modal) modal.hidden = true; });
+  if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+  modal.addEventListener('click', function (ev) { if (ev.target === modal) closeModal(); });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && !modal.hidden) closeModal();
+  });
 })();
 </script>
 {% endblock %}
