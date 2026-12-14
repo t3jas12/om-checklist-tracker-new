@@ -20,6 +20,14 @@
       <div class="progress-bar-fill" style="width:{{ shift_calendar.compliance_pct }}%;"></div>
     </div>
 
+    {% if active_checklist_grants or active_dgpr_grants_count > 0 or shift_calendar.unlocked_days_count > 0 %}
+      <p class="shift-cal-unlock-note">
+        Admin unlocked
+        {% if active_checklist_grants and active_dgpr_grants_count > 0 %}Checklists &amp; DPGR{% elif active_dgpr_grants_count > 0 %}DPGR{% else %}Checklists{% endif %}
+        backfill{% if deadline %} until {{ deadline|time:'H:i' }} IST{% endif %} — highlighted amber dates are open to fill.
+      </p>
+    {% endif %}
+
     <div class="shift-cal-weekdays">
       <span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span>
     </div>
@@ -64,7 +72,7 @@
     <div class="shift-cal-legend">
       <span><i class="legend-swatch complete"></i>Done</span>
       <span><i class="legend-swatch partial"></i>Part</span>
-      <span><i class="legend-swatch unlocked"></i>★ Open</span>
+      <span><i class="legend-swatch unlocked"></i>★ Open to fill</span>
       <span><i class="legend-swatch missed"></i>Miss</span>
     </div>
   </section>

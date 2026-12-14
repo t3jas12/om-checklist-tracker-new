@@ -1782,8 +1782,10 @@ class PreviewBackAndDeleteUserTests(TestCase):
         ):
             op_dash = self.client.get("/?date=2026-11-28")
             self.assertEqual(op_dash.status_code, 200)
-            self.assertContains(op_dash, "Unlocked Missed / Refill Checklist Dates")
-            self.assertContains(op_dash, "26 Nov 2026")
+            self.assertNotContains(op_dash, "Unlocked Missed / Refill Checklist Dates")
+            self.assertContains(op_dash, "highlighted amber dates are open to fill.")
+            self.assertContains(op_dash, "date=2026-11-26")
+            self.assertContains(op_dash, "is-unlocked")
             self.assertContains(op_dash, "Refill")
 
             # Fill missed date 2026-11-26
@@ -2475,7 +2477,7 @@ class NavAndFloatPrecisionTests(TestCase):
         # Theme toggle replaces role chip in account header and syncs om-site-theme
         self.assertIn('data-site-theme-toggle', html)
         self.assertIn('om-site-theme', html)
-        self.assertIn('app.css?v=43', html)
+        self.assertIn('app.css?v=44', html)
         self.assertIn('theme-transition', html)
 
         # Map settings uses DC Capacity (MWp) instead of Generation (MWh)

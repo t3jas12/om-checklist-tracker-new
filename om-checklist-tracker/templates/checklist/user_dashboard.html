@@ -119,11 +119,6 @@
         <h2 style="margin:6px 0 4px;">Log today's inverter &amp; cleaning readings</h2>
         <p class="muted small" style="margin:0;">Enter daily generation (kWh), modules cleaned, irradiation, and net billed for {{ site.name }}.</p>
       {% endif %}
-      {% if active_dgpr_grants_count > 0 %}
-        <div style="margin-top:8px;">
-          <span class="badge warn">{{ active_dgpr_grants_count }} missed-date permission{{ active_dgpr_grants_count|pluralize }} unlocked by admin</span>
-        </div>
-      {% endif %}
     </div>
     <div>
       <a class="button {% if today_dgpr %}secondary{% else %}primary{% endif %}" href="{% url 'dgpr:dashboard' %}">
@@ -147,39 +142,6 @@
 
 <div class="operator-main-layout">
   <div class="operator-main-col">
-{% if active_checklist_grants %}
-<section class="panel" style="padding:14px 18px;margin-bottom:16px;background:#fffbeb;border:1px solid #fde68a;">
-  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-    <div>
-      <strong style="font-size:13px;color:#92400e;">Unlocked Missed / Refill Checklist Dates</strong>
-      <small style="display:block;font-size:11px;color:#92400e;">
-        Admin granted temporary access until {{ deadline|time:'H:i' }} IST. Select an unlocked date to fill or refill its checklists.
-      </small>
-    </div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-      {% if is_backfill_date %}
-        <a class="button secondary" style="padding:5px 10px;font-size:11px;" href="{% url 'dashboard' %}">← Return to Today</a>
-      {% endif %}
-      {% if has_all_past_checklist_grant %}
-        <form method="get" style="display:flex;gap:6px;align-items:center;margin:0;">
-          <input type="date" name="date" max="{{ today|date:'Y-m-d' }}" value="{{ selected_date|date:'Y-m-d' }}" style="padding:4px 8px;border:1px solid #d97706;border-radius:6px;font-size:11px;background:#fff;">
-          <button class="button primary" style="padding:5px 10px;font-size:11px;" type="submit">Open date</button>
-        </form>
-      {% endif %}
-    </div>
-  </div>
-  {% if unlocked_date_pills %}
-    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">
-      {% for u_dt in unlocked_date_pills %}
-        <a href="?date={{ u_dt|date:'Y-m-d' }}" class="badge" style="{% if u_dt == selected_date %}background:#08785e;color:#fff;{% else %}background:#fef3c7;color:#92400e;border:1px solid #fcd34d;{% endif %}">
-          {{ u_dt|date:'d M Y' }}
-        </a>
-      {% endfor %}
-    </div>
-  {% endif %}
-</section>
-{% endif %}
-
 <!-- Selected Date Checklists Grouped by Equipment Category -->
 <section class="panel">
   <div class="panel-head">
@@ -187,7 +149,12 @@
       <h2>{% if is_backfill_date %}Checklists for {{ selected_date|date:'d M Y' }}{% else %}Today's checklists{% endif %}</h2>
       <p>{% if is_backfill_date %}Unlocked missed / refill date view. Fill missing checklists or refill existing entries before cutoff.{% else %}Grouped by equipment section. Complete unsequenced checks in any order; numbered checks follow the admin sequence.{% endif %}</p>
     </div>
-    <span class="date-label">{{ selected_date|date:'d M Y' }}</span>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      {% if is_backfill_date %}
+        <a class="button secondary" style="padding:5px 10px;font-size:11px;" href="{% url 'dashboard' %}">← Return to Today</a>
+      {% endif %}
+      <span class="date-label">{{ selected_date|date:'d M Y' }}</span>
+    </div>
   </div>
 
   {% if grouped_checklists %}
