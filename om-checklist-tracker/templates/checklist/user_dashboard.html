@@ -264,13 +264,24 @@
   </div>
   {% for item in checklist_status_list %}
     {% if item.submission %}
-      <div class="activity-row">
-        <span class="activity-dot"></span>
-        <div>
-          <strong>{{ item.template.name }} submitted</strong>
-          <small>{{ today|date:'d M Y' }} · {{ item.submission.submitted_at|date:'H:i' }} IST · {{ site.name }}</small>
+      <div class="activity-row" style="justify-content:space-between;gap:0.75rem;">
+        <div style="display:flex;align-items:center;gap:0.75rem;min-width:0;">
+          <span class="activity-dot"></span>
+          <div>
+            <strong>{{ item.template.name }}</strong>
+            <small>Submitted · {{ today|date:'d M Y' }} · {{ item.submission.submitted_at|date:'H:i' }} IST</small>
+          </div>
         </div>
-        <span class="badge success">Complete</span>
+        {% if item.filler_name or item.filler_avatar %}
+          <div class="incharge-cell" style="flex-shrink:0;" title="{{ item.filler_name }}">
+            {% if item.filler_avatar %}
+              <img src="{{ item.filler_avatar }}" alt="{{ item.filler_name }}" class="incharge-avatar xs">
+            {% else %}
+              <span class="incharge-avatar xs fallback">{{ item.filler_initials }}</span>
+            {% endif %}
+            <span style="font-size:12px;font-weight:600;color:var(--ink);">{{ item.filler_name }}</span>
+          </div>
+        {% endif %}
       </div>
     {% endif %}
   {% empty %}

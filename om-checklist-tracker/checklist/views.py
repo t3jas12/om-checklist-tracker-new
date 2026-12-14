@@ -1277,9 +1277,20 @@ def dashboard(request):
     checklist_status_list = _checklist_options_for_site(
         site, selected_date, allow_refill=has_checklist_perm_for_date, prefetch_answers=True
     )
+    by_site_incharges, by_key_incharges = build_incharge_lookup([site])
     for item in checklist_status_list:
         sub = item.get("submission")
         item["choice_summary"] = summarize_submission_choices(sub, list(sub.answers.all())) if sub else None
+        if sub:
+            f_name = (
+                (sub.signer_name or "").strip()
+                or (sub.submitted_by.get_full_name() if sub.submitted_by else "")
+                or (sub.submitted_by.username if sub.submitted_by else "")
+            ).strip()
+            f_av, _, f_init = resolve_incharge_avatar(site.id, f_name, by_site_incharges, by_key_incharges)
+            item["filler_name"] = f_name
+            item["filler_avatar"] = f_av
+            item["filler_initials"] = f_init
     assigned_pairs = [(item["template"], item["position"]) for item in checklist_status_list]
     req_ids = {item["template"].pk for item in checklist_status_list}
     grouped_checklists = _group_checklist_items(checklist_status_list)
