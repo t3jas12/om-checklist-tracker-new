@@ -1014,7 +1014,7 @@ def append_inverter_monthly_sheets(
     BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
     CENTER = Alignment(horizontal="center", vertical="center", wrap_text=True)
     BODY_FONT = Font(size=9, color="19352F")
-    day_headers = [d.strftime("%d %b") for d in days]
+    day_headers = [f"{d:%b}-{d.day}" for d in days]
 
     for idx, inv in enumerate(spec.get("inverters") or [], start=1):
         base_sheet = inv.get("sheet_name") or f"INVERTER {idx}"

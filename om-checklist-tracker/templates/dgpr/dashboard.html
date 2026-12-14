@@ -277,9 +277,9 @@
             {% with row=report.daily|get_item:d %}
             <tr {% if d == selected_date %}style="background:#f2faf7;"{% endif %}>
               <td><strong>{{ d|date:"d M Y" }}</strong></td>
-              <td>{% if row.plant_total is not None %}{{ row.plant_total|floatformat:1 }}{% else %}—{% endif %}</td>
-              <td>{% if row.irradiation is not None %}{{ row.irradiation|floatformat:3 }}{% else %}—{% endif %}</td>
-              <td><strong>{% if row.net_billed is not None %}{{ row.net_billed|floatformat:1 }}{% else %}—{% endif %}</strong></td>
+              <td>{% if row.plant_total is not None %}{{ row.plant_total|floatformat:1 }} kWh{% else %}—{% endif %}</td>
+              <td>{% if row.irradiation is not None %}{{ row.irradiation|floatformat:3 }} kWh/m²{% else %}—{% endif %}</td>
+              <td><strong>{% if row.net_billed is not None %}{{ row.net_billed|floatformat:1 }} kWh{% else %}—{% endif %}</strong></td>
               <td>{{ row.net_diff|as_pct }}</td>
               <td>{{ row.net_pr|as_pct }}</td>
               <td>{{ row.filled_by|default:'—' }}</td>
@@ -578,9 +578,9 @@
     <table>
       <thead>
         <tr>
-          <th>S.R.</th><th>Inverter No.</th><th>AC (KW)</th><th>Modules</th><th>DC Cap</th>
-          {% for d in report.all_dates %}<th>{{ d|date:"d" }}</th>{% endfor %}
-          <th>Total</th>
+          <th>S.R.</th><th>Inverter No.</th><th>AC (kW)</th><th>Modules (nos)</th><th>DC Cap (kWp)</th>
+          {% for d in report.all_dates %}<th>{{ d|date:"M-j" }}</th>{% endfor %}
+          <th>Total (kWh)</th>
         </tr>
       </thead>
       <tbody>
@@ -588,28 +588,28 @@
         <tr>
           <td>{{ inv.sr_no }}</td>
           <td><strong>{{ inv.name }}</strong></td>
-          <td>{{ inv.inverter_capacity_kw|floatformat:0 }}</td>
-          <td>{{ inv.total_modules }}</td>
-          <td>{{ inv.dc_capacity|floatformat:1 }}</td>
+          <td>{{ inv.inverter_capacity_kw|floatformat:0 }} kW</td>
+          <td>{{ inv.total_modules }} nos</td>
+          <td>{{ inv.dc_capacity|floatformat:1 }} kWp</td>
           {% for d in report.all_dates %}
             {% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}
-            <td>{% if cell.gen is not None %}{{ cell.gen|floatformat:1 }}{% else %}—{% endif %}</td>
+            <td>{% if cell.gen is not None %}{{ cell.gen|floatformat:1 }} kWh{% else %}—{% endif %}</td>
             {% endwith %}
           {% endfor %}
           {% with tot=report.inv_totals|get_item:inv.id %}
-          <td><strong>{% if tot.gen_total is not None %}{{ tot.gen_total|floatformat:1 }}{% else %}—{% endif %}</strong></td>
+          <td><strong>{% if tot.gen_total is not None %}{{ tot.gen_total|floatformat:1 }} kWh{% else %}—{% endif %}</strong></td>
           {% endwith %}
         </tr>
         {% endfor %}
         <tr style="background:#eef4f0;font-weight:700;">
-          <td></td><td>Total</td><td></td><td>{{ report.total_modules }}</td><td>{{ report.total_dc_capacity|floatformat:1 }}</td>
-          {% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{% if dr.plant_total is not None %}{{ dr.plant_total|floatformat:1 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
-          <td>{% if report.total_plant_gen is not None %}{{ report.total_plant_gen|floatformat:1 }}{% else %}—{% endif %}</td>
+          <td></td><td>Total</td><td></td><td>{{ report.total_modules }} nos</td><td>{{ report.total_dc_capacity|floatformat:1 }} kWp</td>
+          {% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{% if dr.plant_total is not None %}{{ dr.plant_total|floatformat:1 }} kWh{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
+          <td>{% if report.total_plant_gen is not None %}{{ report.total_plant_gen|floatformat:1 }} kWh{% else %}—{% endif %}</td>
         </tr>
         <tr>
-          <td colspan="5"><strong>Irradiation</strong></td>
-          {% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{% if dr.irradiation is not None %}{{ dr.irradiation|floatformat:3 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
-          <td><strong>{% if report.total_irradiation is not None %}{{ report.total_irradiation|floatformat:3 }}{% else %}—{% endif %}</strong></td>
+          <td colspan="5"><strong>Irradiation (kWh/m²)</strong></td>
+          {% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{% if dr.irradiation is not None %}{{ dr.irradiation|floatformat:3 }} kWh/m²{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
+          <td><strong>{% if report.total_irradiation is not None %}{{ report.total_irradiation|floatformat:3 }} kWh/m²{% else %}—{% endif %}</strong></td>
         </tr>
         {% for inv in report.inverters %}
         <tr>
@@ -625,9 +625,9 @@
         </tr>
         {% endfor %}
         <tr>
-          <td colspan="5"><strong>Net Billed</strong></td>
-          {% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{% if dr.net_billed is not None %}{{ dr.net_billed|floatformat:1 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
-          <td><strong>{% if report.total_net_billed is not None %}{{ report.total_net_billed|floatformat:1 }}{% else %}—{% endif %}</strong></td>
+          <td colspan="5"><strong>Net Billed (kWh)</strong></td>
+          {% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{% if dr.net_billed is not None %}{{ dr.net_billed|floatformat:1 }} kWh{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
+          <td><strong>{% if report.total_net_billed is not None %}{{ report.total_net_billed|floatformat:1 }} kWh{% else %}—{% endif %}</strong></td>
         </tr>
         <tr style="background:#eef4f0;font-weight:700;">
           <td colspan="5">Net Billed Vs Inverter Gen Diff</td>
@@ -649,16 +649,16 @@
   <div class="panel-head"><div><h2>Sheet 3: KWH-KWPDC ({{ month_name }})</h2><p>Daily Specific Yield (`Gen / DC Capacity`), Plant Average, and Days Max</p></div></div>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>S.R.</th><th>Inverter No.</th><th>AC (KW)</th><th>DC Cap</th>{% for d in report.all_dates %}<th>{{ d|date:"d" }}</th>{% endfor %}</tr></thead>
+      <thead><tr><th>S.R.</th><th>Inverter No.</th><th>AC (kW)</th><th>DC Cap (kWp)</th>{% for d in report.all_dates %}<th>{{ d|date:"M-j" }}</th>{% endfor %}</tr></thead>
       <tbody>
         {% for inv in report.inverters %}
         <tr>
-          <td>{{ inv.sr_no }}</td><td><strong>{{ inv.name }}</strong></td><td>{{ inv.inverter_capacity_kw|floatformat:0 }}</td><td>{{ inv.dc_capacity|floatformat:1 }}</td>
-          {% for d in report.all_dates %}{% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}<td>{% if cell.sy is not None %}{{ cell.sy|floatformat:3 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
+          <td>{{ inv.sr_no }}</td><td><strong>{{ inv.name }}</strong></td><td>{{ inv.inverter_capacity_kw|floatformat:0 }} kW</td><td>{{ inv.dc_capacity|floatformat:1 }} kWp</td>
+          {% for d in report.all_dates %}{% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}<td>{% if cell.sy is not None %}{{ cell.sy|floatformat:3 }} kWh/kWp{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
         </tr>
         {% endfor %}
-        <tr style="background:#eef4f0;font-weight:700;"><td colspan="3">Plant Avg</td><td>{{ report.total_dc_capacity|floatformat:1 }}</td>{% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{% if dr.plant_avg_sy is not None %}{{ dr.plant_avg_sy|floatformat:3 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}</tr>
-        <tr style="background:#e8f5ef;font-weight:700;"><td colspan="4">Days Max</td>{% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{% if dr.days_max_sy is not None %}{{ dr.days_max_sy|floatformat:3 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}</tr>
+        <tr style="background:#eef4f0;font-weight:700;"><td colspan="3">Plant Avg</td><td>{{ report.total_dc_capacity|floatformat:1 }} kWp</td>{% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{% if dr.plant_avg_sy is not None %}{{ dr.plant_avg_sy|floatformat:3 }} kWh/kWp{% else %}—{% endif %}</td>{% endwith %}{% endfor %}</tr>
+        <tr style="background:#e8f5ef;font-weight:700;"><td colspan="4">Days Max</td>{% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{% if dr.days_max_sy is not None %}{{ dr.days_max_sy|floatformat:3 }} kWh/kWp{% else %}—{% endif %}</td>{% endwith %}{% endfor %}</tr>
       </tbody>
     </table>
   </div>
@@ -669,11 +669,11 @@
   <div class="panel-head"><div><h2>Sheet 2: Difference Vs Average ({{ month_name }})</h2><p>(Inverter kWh/kWp − Plant Avg kWh/kWp) / Plant Avg kWh/kWp</p></div></div>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>S.R.</th><th>Inverter No.</th><th>AC (KW)</th><th>DC Cap</th>{% for d in report.all_dates %}<th>{{ d|date:"d" }}</th>{% endfor %}</tr></thead>
+      <thead><tr><th>S.R.</th><th>Inverter No.</th><th>AC (kW)</th><th>DC Cap (kWp)</th>{% for d in report.all_dates %}<th>{{ d|date:"M-j" }}</th>{% endfor %}</tr></thead>
       <tbody>
         {% for inv in report.inverters %}
         <tr>
-          <td>{{ inv.sr_no }}</td><td><strong>{{ inv.name }}</strong></td><td>{{ inv.inverter_capacity_kw|floatformat:0 }}</td><td>{{ inv.dc_capacity|floatformat:1 }}</td>
+          <td>{{ inv.sr_no }}</td><td><strong>{{ inv.name }}</strong></td><td>{{ inv.inverter_capacity_kw|floatformat:0 }} kW</td><td>{{ inv.dc_capacity|floatformat:1 }} kWp</td>
           {% for d in report.all_dates %}{% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}<td>{{ cell.diff_vs_avg_pct|as_pct }}</td>{% endwith %}{% endfor %}
         </tr>
         {% endfor %}
@@ -689,20 +689,20 @@
     <table>
       <thead>
         <tr>
-          <th>S.R.</th><th>Inverter No.</th><th>DC Cap</th>
-          {% for d in report.all_dates %}<th>{{ d|date:"d" }}</th>{% endfor %}
-          <th>Kwh Lost</th><th>Revenue Lost INR</th><th>Daily</th><th>Revenue Loss Daily</th>
+          <th>S.R.</th><th>Inverter No.</th><th>DC Cap (kWp)</th>
+          {% for d in report.all_dates %}<th>{{ d|date:"M-j" }}</th>{% endfor %}
+          <th>kWh Lost</th><th>Revenue Lost (INR)</th><th>Daily (kWh/day)</th><th>Revenue Loss Daily (INR/day)</th>
         </tr>
       </thead>
       <tbody>
         {% for inv in report.inverters %}
         <tr>
-          <td>{{ inv.sr_no }}</td><td><strong>{{ inv.name }}</strong></td><td>{{ inv.dc_capacity|floatformat:1 }}</td>
-          {% for d in report.all_dates %}{% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}<td>{% if cell.loss_vs_avg_kwh is not None %}{{ cell.loss_vs_avg_kwh|floatformat:2 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
+          <td>{{ inv.sr_no }}</td><td><strong>{{ inv.name }}</strong></td><td>{{ inv.dc_capacity|floatformat:1 }} kWp</td>
+          {% for d in report.all_dates %}{% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}<td>{% if cell.loss_vs_avg_kwh is not None %}{{ cell.loss_vs_avg_kwh|floatformat:2 }} kWh{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
           {% with tot=report.inv_totals|get_item:inv.id %}
-          <td><strong>{% if tot.loss_vs_avg_kwh is not None %}{{ tot.loss_vs_avg_kwh|floatformat:2 }}{% else %}—{% endif %}</strong></td>
+          <td><strong>{% if tot.loss_vs_avg_kwh is not None %}{{ tot.loss_vs_avg_kwh|floatformat:2 }} kWh{% else %}—{% endif %}</strong></td>
           <td>{% if report.tariff is not None and tot.loss_vs_avg_rev is not None %}₹{{ tot.loss_vs_avg_rev|floatformat:2 }}{% else %}N/A{% endif %}</td>
-          <td>{% if tot.loss_vs_avg_daily is not None %}{{ tot.loss_vs_avg_daily|floatformat:2 }}{% else %}—{% endif %}</td>
+          <td>{% if tot.loss_vs_avg_daily is not None %}{{ tot.loss_vs_avg_daily|floatformat:2 }} kWh/day{% else %}—{% endif %}</td>
           <td>{% if report.tariff is not None and tot.loss_vs_avg_rev_daily is not None %}₹{{ tot.loss_vs_avg_rev_daily|floatformat:2 }}{% else %}N/A{% endif %}</td>
           {% endwith %}
         </tr>
@@ -717,14 +717,14 @@
   <div class="panel-head"><div><h2>Sheet 5: Gen. Loss Vs Top Performing Inv ({{ month_name }})</h2><p>Generation &amp; Revenue gap vs. Day's Max Specific Yield {% if report.tariff is None %}(Tariff not set — showing N/A){% endif %}</p></div></div>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>S.R.</th><th>Inverter No.</th><th>DC Cap</th>{% for d in report.all_dates %}<th>{{ d|date:"d" }}</th>{% endfor %}<th>Kwh Lost</th><th>Revenue Lost INR</th></tr></thead>
+      <thead><tr><th>S.R.</th><th>Inverter No.</th><th>DC Cap (kWp)</th>{% for d in report.all_dates %}<th>{{ d|date:"M-j" }}</th>{% endfor %}<th>kWh Lost</th><th>Revenue Lost (INR)</th></tr></thead>
       <tbody>
         {% for inv in report.inverters %}
         <tr>
-          <td>{{ inv.sr_no }}</td><td><strong>{{ inv.name }}</strong></td><td>{{ inv.dc_capacity|floatformat:1 }}</td>
-          {% for d in report.all_dates %}{% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}<td>{% if cell.loss_vs_top_kwh is not None %}{{ cell.loss_vs_top_kwh|floatformat:2 }}{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
+          <td>{{ inv.sr_no }}</td><td><strong>{{ inv.name }}</strong></td><td>{{ inv.dc_capacity|floatformat:1 }} kWp</td>
+          {% for d in report.all_dates %}{% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}<td>{% if cell.loss_vs_top_kwh is not None %}{{ cell.loss_vs_top_kwh|floatformat:2 }} kWh{% else %}—{% endif %}</td>{% endwith %}{% endfor %}
           {% with tot=report.inv_totals|get_item:inv.id %}
-          <td><strong>{% if tot.loss_vs_top_kwh is not None %}{{ tot.loss_vs_top_kwh|floatformat:2 }}{% else %}—{% endif %}</strong></td>
+          <td><strong>{% if tot.loss_vs_top_kwh is not None %}{{ tot.loss_vs_top_kwh|floatformat:2 }} kWh{% else %}—{% endif %}</strong></td>
           <td>{% if report.tariff is not None and tot.loss_vs_top_rev is not None %}₹{{ tot.loss_vs_top_rev|floatformat:2 }}{% else %}N/A{% endif %}</td>
           {% endwith %}
         </tr>
@@ -739,11 +739,11 @@
   <div class="panel-head"><div><h2>Sheet 6: Daily CUF ({{ month_name }})</h2><p>Formula: Generation / (DC Capacity × 24)</p></div></div>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>S.R.</th><th>Inverter No.</th><th>AC (KW)</th><th>DC Cap</th>{% for d in report.all_dates %}<th>{{ d|date:"d" }}</th>{% endfor %}</tr></thead>
+      <thead><tr><th>S.R.</th><th>Inverter No.</th><th>AC (kW)</th><th>DC Cap (kWp)</th>{% for d in report.all_dates %}<th>{{ d|date:"M-j" }}</th>{% endfor %}</tr></thead>
       <tbody>
         {% for inv in report.inverters %}
         <tr>
-          <td>{{ inv.sr_no }}</td><td><strong>{{ inv.name }}</strong></td><td>{{ inv.inverter_capacity_kw|floatformat:0 }}</td><td>{{ inv.dc_capacity|floatformat:1 }}</td>
+          <td>{{ inv.sr_no }}</td><td><strong>{{ inv.name }}</strong></td><td>{{ inv.inverter_capacity_kw|floatformat:0 }} kW</td><td>{{ inv.dc_capacity|floatformat:1 }} kWp</td>
           {% for d in report.all_dates %}{% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}<td>{{ cell.cuf|as_pct }}</td>{% endwith %}{% endfor %}
         </tr>
         {% endfor %}
@@ -764,9 +764,9 @@
     <table>
       <thead>
         <tr>
-          <th>S.R.</th><th>Inverter No.</th><th>AC (KW)</th><th>Modules</th><th>DC Cap</th>
-          {% for d in report.all_dates %}<th>{{ d|date:"d" }}</th>{% endfor %}
-          <th>Total</th><th>Cycles Completed</th>
+          <th>S.R.</th><th>Inverter No.</th><th>AC (kW)</th><th>Modules (nos)</th><th>DC Cap (kWp)</th>
+          {% for d in report.all_dates %}<th>{{ d|date:"M-j" }}</th>{% endfor %}
+          <th>Total (nos)</th><th>Cycles Completed (cycles)</th>
         </tr>
       </thead>
       <tbody>
@@ -774,25 +774,25 @@
         <tr>
           <td>{{ inv.sr_no }}</td>
           <td><strong>{{ inv.name }}</strong></td>
-          <td>{{ inv.inverter_capacity_kw|floatformat:0 }}</td>
-          <td>{{ inv.total_modules }}</td>
-          <td>{{ inv.dc_capacity|floatformat:1 }}</td>
+          <td>{{ inv.inverter_capacity_kw|floatformat:0 }} kW</td>
+          <td>{{ inv.total_modules }} nos</td>
+          <td>{{ inv.dc_capacity|floatformat:1 }} kWp</td>
           {% for d in report.all_dates %}
             {% with cell=report.daily|get_item:d|get_item:"inverters"|get_item:inv.id %}
-            <td>{% if cell.cleaned is not None %}{{ cell.cleaned }}{% else %}—{% endif %}</td>
+            <td>{% if cell.cleaned is not None %}{{ cell.cleaned }} nos{% else %}—{% endif %}</td>
             {% endwith %}
           {% endfor %}
           {% with tot=report.inv_totals|get_item:inv.id %}
-          <td><strong>{{ tot.cleaned_total }}</strong></td>
-          <td><strong>{% if tot.cycles_completed is not None %}{{ tot.cycles_completed|floatformat:2 }}{% else %}—{% endif %}</strong></td>
+          <td><strong>{{ tot.cleaned_total }} nos</strong></td>
+          <td><strong>{% if tot.cycles_completed is not None %}{{ tot.cycles_completed|floatformat:2 }} cycles{% else %}—{% endif %}</strong></td>
           {% endwith %}
         </tr>
         {% endfor %}
         <tr style="background:#e8f5ef;font-weight:700;">
-          <td></td><td>Total</td><td></td><td>{{ report.total_modules }}</td><td>{{ report.total_dc_capacity|floatformat:1 }}</td>
-          {% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{{ dr.cleaned_total }}</td>{% endwith %}{% endfor %}
-          <td>{{ report.total_cleaned_modules }}</td>
-          <td>{% if report.total_cleaning_cycles is not None %}{{ report.total_cleaning_cycles|floatformat:2 }}{% else %}—{% endif %}</td>
+          <td></td><td>Total</td><td></td><td>{{ report.total_modules }} nos</td><td>{{ report.total_dc_capacity|floatformat:1 }} kWp</td>
+          {% for d in report.all_dates %}{% with dr=report.daily|get_item:d %}<td>{{ dr.cleaned_total }} nos</td>{% endwith %}{% endfor %}
+          <td>{{ report.total_cleaned_modules }} nos</td>
+          <td>{% if report.total_cleaning_cycles is not None %}{{ report.total_cleaning_cycles|floatformat:2 }} cycles{% else %}—{% endif %}</td>
         </tr>
       </tbody>
     </table>
@@ -921,17 +921,17 @@
         <tr style="background:#eefaf5;">
           <td><strong>Maximum Generation Day</strong></td>
           <td><strong>{{ report.max_gen_day.date|date:"d M Y" }}</strong></td>
-          <td><strong>{% if report.max_gen_day.plant_total is not None %}{{ report.max_gen_day.plant_total|floatformat:1 }}{% else %}—{% endif %}</strong></td>
-          <td>{% if report.max_gen_day.net_billed is not None %}{{ report.max_gen_day.net_billed|floatformat:1 }}{% else %}—{% endif %}</td>
-          <td>{% if report.max_gen_day.irradiation is not None %}{{ report.max_gen_day.irradiation|floatformat:3 }}{% else %}—{% endif %}</td>
+          <td><strong>{% if report.max_gen_day.plant_total is not None %}{{ report.max_gen_day.plant_total|floatformat:1 }} kWh{% else %}—{% endif %}</strong></td>
+          <td>{% if report.max_gen_day.net_billed is not None %}{{ report.max_gen_day.net_billed|floatformat:1 }} kWh{% else %}—{% endif %}</td>
+          <td>{% if report.max_gen_day.irradiation is not None %}{{ report.max_gen_day.irradiation|floatformat:3 }} kWh/m²{% else %}—{% endif %}</td>
           <td>{{ report.max_gen_day.net_pr|as_pct }}</td>
         </tr>
         <tr style="background:#fef2f2;">
           <td><strong>Minimum Generation Day</strong></td>
           <td><strong>{{ report.min_gen_day.date|date:"d M Y" }}</strong></td>
-          <td><strong>{% if report.min_gen_day.plant_total is not None %}{{ report.min_gen_day.plant_total|floatformat:1 }}{% else %}—{% endif %}</strong></td>
-          <td>{% if report.min_gen_day.net_billed is not None %}{{ report.min_gen_day.net_billed|floatformat:1 }}{% else %}—{% endif %}</td>
-          <td>{% if report.min_gen_day.irradiation is not None %}{{ report.min_gen_day.irradiation|floatformat:3 }}{% else %}—{% endif %}</td>
+          <td><strong>{% if report.min_gen_day.plant_total is not None %}{{ report.min_gen_day.plant_total|floatformat:1 }} kWh{% else %}—{% endif %}</strong></td>
+          <td>{% if report.min_gen_day.net_billed is not None %}{{ report.min_gen_day.net_billed|floatformat:1 }} kWh{% else %}—{% endif %}</td>
+          <td>{% if report.min_gen_day.irradiation is not None %}{{ report.min_gen_day.irradiation|floatformat:3 }} kWh/m²{% else %}—{% endif %}</td>
           <td>{{ report.min_gen_day.net_pr|as_pct }}</td>
         </tr>
         {% else %}
@@ -949,7 +949,7 @@
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Rank</th><th>S.R.</th><th>Inverter No.</th><th>AC (KW)</th><th>DC Cap</th><th>Inverter Gen (kWh)</th><th>Avg CUF</th><th>Avg PR</th><th>Status</th></tr>
+        <tr><th>Rank</th><th>S.R.</th><th>Inverter No.</th><th>AC (kW)</th><th>DC Cap (kWp)</th><th>Inverter Gen (kWh)</th><th>Avg CUF</th><th>Avg PR</th><th>Status</th></tr>
       </thead>
       <tbody>
         {% for item in report.inv_cuf_ranking %}
@@ -957,9 +957,9 @@
           <td><strong>#{{ item.rank }}</strong></td>
           <td>{{ item.inverter.sr_no }}</td>
           <td><strong>{{ item.inverter.name }}</strong></td>
-          <td>{{ item.inverter.inverter_capacity_kw|floatformat:0 }}</td>
-          <td>{{ item.inverter.dc_capacity|floatformat:1 }}</td>
-          <td>{{ item.gen_total|floatformat:1 }}</td>
+          <td>{{ item.inverter.inverter_capacity_kw|floatformat:0 }} kW</td>
+          <td>{{ item.inverter.dc_capacity|floatformat:1 }} kWp</td>
+          <td>{{ item.gen_total|floatformat:1 }} kWh</td>
           <td><strong>{{ item.cuf_mtd|as_pct }}</strong></td>
           <td>{{ item.pr_total|as_pct }}</td>
           <td>

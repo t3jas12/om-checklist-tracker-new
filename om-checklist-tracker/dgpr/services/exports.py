@@ -291,7 +291,7 @@ def build_dgpr_excel_bytes(site, year, month):
     _style_meta_headers(
         ws1,
         1,
-        ["S.R. No.", "Inverter No.", "Inverter Capacity (KW)", "Total Modules", "DC Capacity"],
+        ["S.R. No.", "Inverter No.", "Inverter Capacity (kW)", "Total Modules (nos)", "DC Capacity (kWp)"],
         row_height=28,
     )
     for di, d in enumerate(dates):
@@ -500,7 +500,7 @@ def build_dgpr_excel_bytes(site, year, month):
         _style_meta_headers(
             ws,
             1,
-            ["S.R. No.", "Inverter No.", "Inverter Capacity (KW)", "DC Capacity"],
+            ["S.R. No.", "Inverter No.", "Inverter Capacity (kW)", "DC Capacity (kWp)"],
             row_height=34,
         )
         for di in range(n_days):
@@ -1270,7 +1270,7 @@ def build_dgpr_excel_bytes(site, year, month):
     _style_meta_headers(
         ws8,
         1,
-        ["S.R. No.", "Inverter No.", "Inverter Capacity (KW)", "Total Modules", "DC Capacity"],
+        ["S.R. No.", "Inverter No.", "Inverter Capacity (kW)", "Total Modules (nos)", "DC Capacity (kWp)"],
         row_height=28,
     )
     for di in range(n_days):
@@ -1287,7 +1287,7 @@ def build_dgpr_excel_bytes(site, year, month):
     c_tot_hdr.alignment = _CENTER
     c_tot_hdr.border = _GRID
 
-    c_cyc_hdr = ws8.cell(1, cycles_col, "Cycles Completed")
+    c_cyc_hdr = ws8.cell(1, cycles_col, "Cycles Completed (cycles)")
     c_cyc_hdr.font = _DATE_HDR_FONT
     c_cyc_hdr.alignment = _CENTER
     c_cyc_hdr.border = _GRID
