@@ -506,8 +506,8 @@
       // Monthly / Multi-Year comparison
       const cmpData = this.data.comparison || {
         mode: 'year',
-        title: `Monthly Generation (${this.data.year})`,
-        subtitle: `Jan – Dec ${this.data.year}`,
+        title: 'Generation Comparison',
+        subtitle: `Monthly (Full Year) · Jan – Dec ${this.data.year}`,
         bars: (this.data.monthly || []).map((m) => ({
           label: m.label || m.month,
           total_mwh: m.total_mwh || 0,
@@ -711,6 +711,18 @@
       `;
       })();
 
+      const targetVarianceHtml = s.target_mwh > 0
+        ? (() => {
+            const diff = Number(s.net_billed_mwh || 0) - Number(s.target_mwh || 0);
+            const diffPct = s.target_diff_pct !== null && s.target_diff_pct !== undefined
+              ? s.target_diff_pct
+              : ((diff / s.target_mwh) * 100);
+            const sign = diff > 0 ? '+' : '';
+            const cls = diff >= 0 ? 'good' : 'bad';
+            return `<span class="ixd-delta ${cls}">${sign}${fmtNum(diffPct, 1)}% <span class="vs">(${sign}${fmtNum(diff, 1)} MWh vs target)</span></span>`;
+          })()
+        : `<span class="ixd-delta"><span class="vs">No logged target baseline</span></span>`;
+
       this.viewEl.innerHTML = `
         ${this._rangeToolbarHtml('Solar Assets Overview', 'Live DPGR generation, irradiation, and compliance across sites')}
         <div class="ixd-stack">
@@ -810,7 +822,7 @@
               <div class="ixd-card-head">
                 <div>
                   <h2>Target Achievement</h2>
-                  <p class="sub">${fmtNum(s.gen_mwh, 2)} MWh vs ${fmtNum(s.target_mwh, 2)} MWh target</p>
+                  <p class="sub">${fmtNum(s.net_billed_mwh, 2)} MWh vs ${fmtNum(s.target_mwh, 2)} MWh target${s.target_days_label ? ` (${s.target_days_label})` : ''}</p>
                 </div>
               </div>
               <div class="ixd-ring-box">
@@ -822,11 +834,11 @@
                 </svg>
                 <div class="center">
                   <strong>${fmtNum(pct, 0)}%</strong>
-                  <small>${fmtNum(s.gen_mwh, 1)} MWh</small>
+                  <small>${fmtNum(s.net_billed_mwh, 1)} MWh</small>
                 </div>
               </div>
               <div class="ixd-v-note">
-                ${deltaBadge(s.gen_mwh, s.prev_gen_mwh, 'MWh')}
+                ${targetVarianceHtml}
                 <small>DC Capacity: ${fmtPowerKpi(s.total_dc_kwp, 'kWp', 1)} • ${s.active_inverters} Inverters</small>
               </div>
             </article>

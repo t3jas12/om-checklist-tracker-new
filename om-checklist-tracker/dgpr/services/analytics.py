@@ -1,3 +1,4 @@
+from calendar import monthrange
 from collections import defaultdict
 from datetime import timedelta
 
@@ -93,28 +94,30 @@ def build_monthly_comparison(
             )
         return {
             "mode": mode,
-            "title": f"Monthly Generation ({anchor_year})",
-            "subtitle": f"Jan – Dec {anchor_year} across selected sites",
+            "title": "Generation Comparison",
+            "subtitle": f"Monthly (Full Year) · Jan – Dec {anchor_year} across selected sites",
             "bars": bars,
         }
 
     # Multi-year modes
+    static_title = "Generation Comparison"
+    yr_start = anchor_year - years_back + 1
     if mode == "month_yoy":
         target_months = [month]
-        title = f"{MONTH_ABBR[month - 1]} Comparison (Last {years_back} Years)"
-        subtitle = f"Every {MONTH_ABBR[month - 1]} from {anchor_year - years_back + 1} to {anchor_year}"
+        title = static_title
+        subtitle = f"Same Month Across Years · Every {MONTH_ABBR[month - 1]} ({yr_start}–{anchor_year}, Last {years_back} Years)"
         prefix = MONTH_ABBR[month - 1]
     elif mode == "quarter_yoy":
         q_start = (quarter - 1) * 3 + 1
         target_months = [q_start, q_start + 1, q_start + 2]
-        title = f"Q{quarter} Comparison (Last {years_back} Years)"
-        subtitle = f"Q{quarter} ({MONTH_ABBR[q_start - 1]}–{MONTH_ABBR[q_start + 1]}) across {years_back} years"
+        title = static_title
+        subtitle = f"Quarter Across Years · Q{quarter} ({MONTH_ABBR[q_start - 1]}–{MONTH_ABBR[q_start + 1]}) across {years_back} years ({yr_start}–{anchor_year})"
         prefix = f"Q{quarter}"
     elif mode == "half_yoy":
         target_months = list(range(1, 7)) if half == 1 else list(range(7, 13))
         h_span = "Jan–Jun" if half == 1 else "Jul–Dec"
-        title = f"H{half} ({h_span}) Comparison (Last {years_back} Years)"
-        subtitle = f"Half-year {h_span} generation across {years_back} years"
+        title = static_title
+        subtitle = f"Half-Year Across Years · H{half} ({h_span}) across {years_back} years ({yr_start}–{anchor_year})"
         prefix = f"H{half}"
     else:  # custom_yoy
         if from_month <= to_month:
@@ -122,8 +125,8 @@ def build_monthly_comparison(
         else:
             target_months = list(range(from_month, 13)) + list(range(1, to_month + 1))
         span_lbl = f"{MONTH_ABBR[from_month - 1]}–{MONTH_ABBR[to_month - 1]}"
-        title = f"{span_lbl} Comparison (Last {years_back} Years)"
-        subtitle = f"Custom {span_lbl} window across {years_back} years"
+        title = static_title
+        subtitle = f"Custom Range Across Years · {span_lbl} across {years_back} years ({yr_start}–{anchor_year})"
         prefix = span_lbl
 
     target_years = list(range(anchor_year - years_back + 1, anchor_year + 1))
@@ -369,18 +372,51 @@ def build_solar_analytics_payload(
     cur_tot = _totals_from_daily(cur_daily_map, sub_counts["cur"])
     prev_tot = _totals_from_daily(prev_daily_map, sub_counts["prev"])
 
-    # Target MWh across sites for the anchor month (scaled by range_days / 30)
-    target_kwh = (
-        DgprMonthlyTarget.objects.filter(
-            site_id__in=site_ids, year=end_date.year, month=end_date.month
-        ).aggregate(total=Sum("projected_generation_kwh"))["total"]
-        or 0.0
+    # Dynamic Target MWh across sites: sum (monthly_target / days_in_month) for each
+    # site and each actually logged DPGR date within [start_date, end_date].
+    site_logged_pairs = list(
+        DgprDailyRecord.objects.filter(site_id__in=site_ids, date__range=(start_date, end_date))
+        .values_list("site_id", "date")
+        .distinct()
     )
-    scaled_target_mwh = round((target_kwh / 1000.0) * (effective_days / 30.0), 2)
-    if scaled_target_mwh <= 0:
-        # Fallback nominal benchmark: 4.2 kWh/kWp/day
-        total_dc = sum(site_dc_kwp.values())
-        scaled_target_mwh = round((total_dc * 4.2 * effective_days) / 1000.0, 2)
+    all_logged_dates = {dt for _, dt in site_logged_pairs}
+    logged_days = len(all_logged_dates)
+
+    target_map = {}
+    if all_logged_dates:
+        ym_q = Q()
+        for yr, mo in {(dt.year, dt.month) for dt in all_logged_dates}:
+            ym_q |= Q(year=yr, month=mo)
+        for row in DgprMonthlyTarget.objects.filter(ym_q, site_id__in=site_ids).values(
+            "site_id", "year", "month", "projected_generation_kwh"
+        ):
+            if row["projected_generation_kwh"] is not None:
+                target_map[(row["site_id"], row["year"], row["month"])] = float(
+                    row["projected_generation_kwh"]
+                )
+
+    dynamic_target_kwh = 0.0
+    for sid, dt in site_logged_pairs:
+        proj_kwh = target_map.get((sid, dt.year, dt.month))
+        if proj_kwh is not None and proj_kwh > 0:
+            dynamic_target_kwh += proj_kwh / monthrange(dt.year, dt.month)[1]
+        else:
+            # Fallback nominal benchmark: 4.2 kWh/kWp/day
+            dynamic_target_kwh += site_dc_kwp.get(sid, 0.0) * 4.2
+
+    scaled_target_mwh = round(dynamic_target_kwh / 1000.0, 2)
+    logged_yms = {(dt.year, dt.month) for dt in all_logged_dates}
+    if len(logged_yms) == 1:
+        yr, mo = next(iter(logged_yms))
+        target_days_label = f"{logged_days}/{monthrange(yr, mo)[1]} days"
+    else:
+        target_days_label = f"{logged_days} logged day{'s' if logged_days != 1 else ''}"
+    target_diff_mwh = round(cur_tot["net_billed_mwh"] - scaled_target_mwh, 2) if scaled_target_mwh > 0 else 0.0
+    target_diff_pct = (
+        round(((cur_tot["net_billed_mwh"] - scaled_target_mwh) / scaled_target_mwh) * 100.0, 1)
+        if scaled_target_mwh > 0
+        else None
+    )
 
     daily = []
     for i in range(effective_days):
@@ -862,7 +898,11 @@ def build_solar_analytics_payload(
             "prev_avg_irr": prev_tot["avg_irr"],
             "prev_modules_cleaned": prev_tot["modules_cleaned"],
             "target_mwh": scaled_target_mwh,
-            "target_pct": _safe_pct(cur_tot["gen_mwh"], scaled_target_mwh),
+            "target_pct": _safe_pct(cur_tot["net_billed_mwh"], scaled_target_mwh),
+            "target_diff_mwh": target_diff_mwh,
+            "target_diff_pct": target_diff_pct,
+            "logged_days": logged_days,
+            "target_days_label": target_days_label,
             "on_time_dgpr_pct": _safe_pct(cur_tot["on_time_dgpr"], cur_tot["total_dgpr"]),
             "total_dc_kwp": round(sum(site_dc_kwp.values()), 1),
             "total_ac_kw": round(sum(site_ac_kw.values()), 1),

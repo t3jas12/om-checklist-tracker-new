@@ -1023,4 +1023,57 @@ class DgprSystemTests(TestCase):
         self.assertEqual(self.client.get("/dgpr/?month=2026-10&tab=export").status_code, 200)
         self.assertEqual(self.client.get("/dgpr/?month=2026-10&tab=remarks").status_code, 200)
 
+    def test_analytics_dynamic_target_uses_logged_days_and_net_billed(self):
+        self.client.force_login(self.admin)
+        DgprMonthlyTarget.objects.create(
+            site=self.dhansa,
+            year=2026,
+            month=12,
+            projected_generation_kwh=31000.0,  # 1,000 kWh/day across 31 days in Dec
+        )
+        inv = DgprInverter.objects.create(
+            site=self.dhansa,
+            name="INV-1",
+            sr_no=1,
+            inverter_capacity_kw=500.0,
+            total_modules=1000,
+            module_wp_kw=0.55,
+            is_active=True,
+        )
+        for day_num in (1, 2):
+            rec = DgprDailyRecord.objects.create(
+                site=self.dhansa,
+                date=date(2026, 12, day_num),
+                net_billed=1200.0,
+                irradiation=4.5,
+            )
+            DgprInverterGeneration.objects.create(
+                daily_record=rec,
+                inverter=inv,
+                generation_kwh=1500.0,
+            )
+
+        resp = self.client.get(f"/api/analytics/?range=30&site={self.dhansa.pk}")
+        self.assertEqual(resp.status_code, 200)
+        summary = resp.json()["summary"]
+        self.assertEqual(summary["logged_days"], 2)
+        self.assertEqual(summary["target_days_label"], "2/31 days")
+        self.assertEqual(summary["net_billed_mwh"], 2.4)
+        self.assertEqual(summary["target_mwh"], 2.0)
+        self.assertEqual(summary["target_pct"], 120.0)
+        self.assertEqual(summary["target_diff_mwh"], 0.4)
+        self.assertEqual(summary["target_diff_pct"], 20.0)
+
+        # Static comparison chart title with dynamic filter subtitle across modes
+        for params, expected_sub_part in (
+            ("cmp_mode=year&cmp_year=2026", "Monthly (Full Year)"),
+            ("cmp_mode=month_yoy&cmp_month=9&cmp_years=5", "Same Month Across Years · Every Sep"),
+            ("cmp_mode=quarter_yoy&cmp_quarter=4&cmp_years=5", "Quarter Across Years · Q4"),
+        ):
+            cmp_resp = self.client.get(f"/api/analytics/?range=30&site={self.dhansa.pk}&{params}")
+            self.assertEqual(cmp_resp.status_code, 200)
+            cmp_obj = cmp_resp.json()["comparison"]
+            self.assertEqual(cmp_obj["title"], "Generation Comparison")
+            self.assertIn(expected_sub_part, cmp_obj["subtitle"])
+
 
