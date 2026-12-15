@@ -1,4 +1,5 @@
 import math
+import re
 from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
@@ -20,6 +21,27 @@ from .summary import (
     summarize_submission_choices,
     supports_choice_summary,
 )
+
+
+def _format_checklist_value(value, item) -> str:
+    """Return answer text with item.unit appended for numeric items when not already present."""
+    raw = (value or "").strip()
+    if not raw:
+        return ""
+    unit = (getattr(item, "unit", "") or "").strip()
+    if unit and getattr(item, "answer_type", "") == "number" and unit.lower() not in raw.lower():
+        return f"{raw} {unit}"
+    return raw
+
+
+def _format_pdf_status(value: str) -> str:
+    """Normalize status spacing so multi-word statuses wrap cleanly between words in PDF tables."""
+    text = re.sub(r"\s+", " ", (value or "").strip())
+    if not text:
+        return "—"
+    if "non-" in text.lower():
+        text = re.sub(r"\bnon-", lambda m: m.group(0)[:-1] + " ", text, flags=re.IGNORECASE)
+    return text
 
 
 def _equipment_label(submission):
@@ -288,7 +310,7 @@ def excel_response(submission):
     review = workbook.create_sheet("Submission review")
     review.append(["Checkpoint", "Observation", "Reading / choice", "Comment"])
     for answer in submission.answers.select_related("item").order_by("item__position", "item__checkpoint_no"):
-        review.append([answer.item.checkpoint_no, answer.item.description, answer.value, answer.comment])
+        review.append([answer.item.checkpoint_no, answer.item.description, _format_checklist_value(answer.value, answer.item), answer.comment])
     review.append([])
     review.append(["Overall remarks", submission.remarks])
     review.append(["Submitted by", submission.signer_name or submission.submitted_by.get_full_name() or submission.submitted_by.username])
@@ -319,7 +341,8 @@ def pdf_response(submission):
     data = [["#", "Section", "Observation", "Standard", "Reading / Status", "Comment"]]
     for answer in submission.answers.select_related("item").order_by("item__position"):
         item = answer.item
-        data.append([str(item.checkpoint_no), item.section, Paragraph(item.description, styles["BodyText"]), Paragraph(item.standard or "—", styles["BodyText"]), answer.value or "—", Paragraph(answer.comment or "—", styles["BodyText"])])
+        formatted_val = _format_pdf_status(_format_checklist_value(answer.value, item))
+        data.append([str(item.checkpoint_no), item.section, Paragraph(item.description, styles["BodyText"]), Paragraph(item.standard or "—", styles["BodyText"]), formatted_val, Paragraph(answer.comment or "—", styles["BodyText"])])
     table = Table(data, colWidths=[28, 90, 220, 170, 100, 150], repeatRows=1)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#123b32")),
@@ -499,12 +522,12 @@ def _build_range_excel(submissions, site, start_date, end_date, *, version_label
 
         for di, day in enumerate(days):
             ci = n_meta + 1 + di
-            day_label = f"{day:%d %b}" if multi_month else day.day
+            day_label = f"{day:%b}-{day.day}"
             d_cell = ws.cell(5, ci, day_label)
             d_cell.fill = SUB_HDR_FILL
             d_cell.font = HDR_FONT
             d_cell.alignment = CENTER
-            ws.column_dimensions[get_column_letter(ci)].width = 7 if not multi_month else 9
+            ws.column_dimensions[get_column_letter(ci)].width = 9
 
         ws.row_dimensions[4].height = 22
         ws.row_dimensions[5].height = 22
@@ -582,14 +605,15 @@ def _build_range_excel(submissions, site, start_date, end_date, *, version_label
             for di, day in enumerate(days):
                 ci = n_meta + 1 + di
                 ans = day_answers.get(day, {}).get(item.id)
-                val = ans.value if ans else ""
+                raw_val = (ans.value or "").strip() if ans else ""
+                val = _format_checklist_value(raw_val, item) if raw_val else ""
                 cell = ws.cell(row_idx, ci, val)
                 cell.alignment = CENTER
                 cell.border = _GRID_BORDER
                 cell.font = BODY_FONT
                 is_exceeded = (
-                    check_numeric_standard(val, item.standard)[0]
-                    if item.answer_type == "number" and val
+                    check_numeric_standard(raw_val, item.standard)[0]
+                    if item.answer_type == "number" and raw_val
                     else False
                 )
                 cell.fill = (
@@ -840,7 +864,7 @@ def _build_range_pdf(submissions, site, start_date, end_date, *, version_label: 
         doc.build(story)
         return output.getvalue()
 
-    MAX_DAYS_PER_TABLE = 16
+    MAX_DAYS_PER_TABLE = 11
     day_chunks = [days[i:i + MAX_DAYS_PER_TABLE] for i in range(0, len(days), MAX_DAYS_PER_TABLE)]
     USABLE_WIDTH = 802.0  # landscape A4 (842pt) - 40pt horizontal margins
 
@@ -892,8 +916,8 @@ def _build_range_pdf(submissions, site, start_date, end_date, *, version_label: 
                 ))
                 story.append(Spacer(1, 4))
 
-            # Allocate column widths cleanly to fill USABLE_WIDTH (802pt)
-            day_col_w = min(38.0, max(26.0, (USABLE_WIDTH - 338.0) / len(chunk)))
+            # Allocate column widths cleanly so sequential dates and status words fit without mid-word breaks
+            day_col_w = min(44.0, max(38.0, (USABLE_WIDTH - 330.0) / len(chunk)))
             days_total_w = day_col_w * len(chunk)
             meta_budget = USABLE_WIDTH - days_total_w
             cp_w = 20.0
@@ -907,7 +931,7 @@ def _build_range_pdf(submissions, site, start_date, end_date, *, version_label: 
                 Paragraph("Job Description", hdr_style),
                 Paragraph("Standard", hdr_style),
             ] + [
-                Paragraph(f"{d.day}<br/>{d:%b}" if multi_month else str(d.day), day_hdr_style)
+                Paragraph(f"{d:%b}-{d.day}", day_hdr_style)
                 for d in chunk
             ]
             rows_data = [header_row]
@@ -932,13 +956,14 @@ def _build_range_pdf(submissions, site, start_date, end_date, *, version_label: 
                 ]
                 for di, d in enumerate(chunk):
                     ans = day_answers.get(d, {}).get(item.id)
-                    val = ans.value if ans else ""
-                    low = val.strip().lower()
-                    if low in {"no", "not ok", "non operational", "fail", "false", "not clean", "dirty", "faulty", "abnormal", "damaged"}:
+                    raw_val = (ans.value or "").strip() if ans else ""
+                    val = _format_pdf_status(_format_checklist_value(raw_val, item))
+                    low = val.strip().lower().replace("-", " ")
+                    if low in {"no", "not ok", "non operational", "non functional", "fail", "false", "not clean", "dirty", "faulty", "abnormal", "damaged"}:
                         style_cmds.append(("BACKGROUND", (4 + di, ri), (4 + di, ri), colors.HexColor("#fee2e2")))
-                    elif low in {"spare", "n/a", "na", "pending"}:
+                    elif low in {"spare", "n/a", "na", "pending"} or "alarm" in low or "fault" in low:
                         style_cmds.append(("BACKGROUND", (4 + di, ri), (4 + di, ri), colors.HexColor("#fef3c7")))
-                    row.append(Paragraph(val or "—", day_cell_style))
+                    row.append(Paragraph(val, day_cell_style))
                 rows_data.append(row)
 
             table = Table(rows_data, colWidths=[cp_w, sec_w, desc_w, std_w] + [day_col_w] * len(chunk), repeatRows=1)
@@ -1060,19 +1085,20 @@ def build_monthly_workbook_preview(submissions, site, start_date, end_date):
             day_cells = []
             for day in days:
                 ans = day_answers.get(day, {}).get(item.id)
-                val = (ans.value or "").strip() if ans else ""
+                raw_val = (ans.value or "").strip() if ans else ""
+                val = _format_checklist_value(raw_val, item) if raw_val else ""
                 comment = (ans.comment or "").strip() if ans else ""
                 kind = ""
-                if val:
-                    low = val.lower()
+                if raw_val:
+                    low = raw_val.lower().replace("-", " ")
                     if low in {"yes", "ok", "operational", "pass", "true", "clean", "done", "working", "healthy"}:
                         kind = "ok"
-                    elif low in {"no", "not ok", "non operational", "fail", "false", "not clean", "dirty", "faulty", "abnormal", "damaged"}:
+                    elif low in {"no", "not ok", "non operational", "non functional", "fail", "false", "not clean", "dirty", "faulty", "abnormal", "damaged"}:
                         kind = "fault"
                     elif low in {"spare", "n/a", "na", "pending"}:
                         kind = "spare"
                     elif item.answer_type == "number":
-                        is_ex, _ = check_numeric_standard(val, item.standard)
+                        is_ex, _ = check_numeric_standard(raw_val, item.standard)
                         if is_ex:
                             kind = "warn"
                 day_cells.append({"val": val, "kind": kind, "comment": comment})
@@ -1119,7 +1145,7 @@ def build_monthly_workbook_preview(submissions, site, start_date, end_date):
             "doc_no": template.document_number or "—",
             "equipment": _equipment_label(first_sub) or "—",
             "period": period_str,
-            "day_headers": [d.strftime("%d %b") if multi_month else str(d.day) for d in days],
+            "day_headers": [f"{d:%b}-{d.day}" for d in days],
             "rows": matrix_rows,
             "choice_summary_rows": choice_summary_rows,
         })

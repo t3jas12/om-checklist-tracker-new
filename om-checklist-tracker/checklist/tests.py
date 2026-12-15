@@ -578,9 +578,9 @@ Legends,,,,Signature,Checked & done by,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 
         ws = wb["11 KV Equipment"]
         # Row 5 has day numbers starting at col 8 (H) because 7 metadata cols exist (Section + Sub-section + 5)
-        self.assertEqual(ws.cell(5, 8).value, 1)
-        self.assertEqual(ws.cell(5, 22).value, 15)
-        self.assertEqual(ws.cell(5, 37).value, 30)
+        self.assertEqual(ws.cell(5, 8).value, "Nov-1")
+        self.assertEqual(ws.cell(5, 22).value, "Nov-15")
+        self.assertEqual(ws.cell(5, 37).value, "Nov-30")
         # Row 6 = CP 1, Row 7 = CP 2
         self.assertEqual(ws.cell(6, 8).value, "YES")
         self.assertEqual(ws.cell(6, 37).value, "NO")
@@ -3263,15 +3263,22 @@ class PerformanceOptimizationTests(TestCase):
             )
             Answer.objects.create(submission=sub, item=item, value="NO")
 
+        first_dt_str = (today - timedelta(days=2)).strftime("%d %b %Y")
         self.client.force_login(self.admin)
         admin_resp = self.client.get("/")
         self.assertEqual(admin_resp.status_code, 200)
-        self.assertContains(admin_resp, "3 days")
+        self.assertContains(admin_resp, "3 days in a row")
+        self.assertContains(admin_resp, f"Checklist: <strong style=\"color:var(--ink);\">{self.tmpl.name}</strong>")
+        self.assertContains(admin_resp, "Flagging: Non-Op / Abnormal: NO")
+        self.assertContains(admin_resp, f"First flagged: {first_dt_str}")
 
         self.client.force_login(self.op)
         op_resp = self.client.get("/")
         self.assertEqual(op_resp.status_code, 200)
-        self.assertContains(op_resp, "3 days")
+        self.assertContains(op_resp, "3 days in a row")
+        self.assertContains(op_resp, f"Checklist: <strong style=\"color:var(--ink);\">{self.tmpl.name}</strong>")
+        self.assertContains(op_resp, "Flagging: Non-Op / Abnormal: NO")
+        self.assertContains(op_resp, f"First flagged: {first_dt_str}")
 
         toggle_resp = self.client.post(
             "/alerts/toggle/",
@@ -3662,6 +3669,60 @@ class InverterMatrixChecklistWorkflowTests(TestCase):
         self.assertEqual(len(new_wb.sheetnames), 3)
         self.assertIn("New Version", str(new_wb["INVERTER1"]["A3"].value))
         self.assertEqual(new_wb["INVERTER1"].cell(5, 7 + (today.day - 1)).value, "Non Operational")
+
+    def test_monthly_exports_sequential_dates_units_and_pdf_status_spacing(self):
+        from checklist.services.exports import (
+            _format_checklist_value,
+            _format_pdf_status,
+            build_monthly_workbook_preview,
+        )
+
+        self.assertEqual(_format_pdf_status("Non-Functional"), "Non Functional")
+        self.assertEqual(_format_pdf_status("Non-Operational"), "Non Operational")
+
+        std_tmpl = ChecklistTemplate.objects.create(name="Trafo Daily", category="Transformers", version=1)
+        num_item = ChecklistItem.objects.create(
+            template=std_tmpl,
+            section="Winding",
+            checkpoint_no=1,
+            description="Winding Temp",
+            standard="Max 85 °C",
+            answer_type=ChecklistItem.AnswerType.NUMBER,
+            unit="°C",
+            position=1,
+        )
+        st_item = ChecklistItem.objects.create(
+            template=std_tmpl,
+            section="Cooling",
+            checkpoint_no=2,
+            description="Fan Status",
+            answer_type=ChecklistItem.AnswerType.CHOICES,
+            choices="Operational,Non-Functional",
+            position=2,
+        )
+        self.assertEqual(_format_checklist_value("72", num_item), "72 °C")
+
+        sub = Submission.objects.create(
+            site=self.site,
+            template=std_tmpl,
+            submitted_by=self.op,
+            checklist_date=date(2026, 12, 1),
+            is_on_time=True,
+        )
+        Answer.objects.create(submission=sub, item=num_item, value="72")
+        Answer.objects.create(submission=sub, item=st_item, value="Non-Functional")
+
+        preview = build_monthly_workbook_preview([sub], self.site, date(2026, 12, 1), date(2026, 12, 3))
+        sheet = preview["sheets"][0]
+        self.assertEqual(sheet["day_headers"], ["Dec-1", "Dec-2", "Dec-3"])
+        self.assertEqual(sheet["rows"][0]["cells"][0]["val"], "72 °C")
+
+        self.client.force_login(self.admin)
+        pdf_resp = self.client.get(
+            f"{reverse('export-monthly', args=['pdf'])}?site={self.site.pk}&month=2026-12"
+        )
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertTrue(pdf_resp.content.startswith(b"%PDF"))
 
 
 

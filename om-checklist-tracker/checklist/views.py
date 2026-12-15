@@ -4188,6 +4188,17 @@ def _get_repeated_issue_alerts(today, site_id=None):
                 if ent.get("severity") not in ("fault", "warn"):
                     continue
                 item_label = (ent.get("label") or ent.get("item_label") or ent.get("observation") or "").strip()[:255]
+                issue_type = (ent.get("issue_type") or "Issue").strip()
+                val_txt = (ent.get("value") or "—").strip()
+                exceed_txt = (ent.get("exceed_reason") or "").strip()
+                comment_txt = (ent.get("comment") or "").strip()
+                flag_detail = f"{issue_type}: {val_txt}"
+                if exceed_txt:
+                    flag_detail += f" ({exceed_txt})"
+                if comment_txt:
+                    flag_detail += f" — {comment_txt}"
+                flag_detail = flag_detail[:180]
+
                 key = (ent["site_id"], ent["site"], ent["template"], item_label)
                 b = issue_buckets.setdefault(
                     key,
@@ -4198,15 +4209,25 @@ def _get_repeated_issue_alerts(today, site_id=None):
                         "item_label": item_label,
                         "severity": ent["severity"],
                         "dates": set(),
+                        "latest_date": ent["date"],
+                        "flag_detail": flag_detail,
                     },
                 )
                 b["dates"].add(ent["date"])
+                if ent["date"] >= b["latest_date"]:
+                    b["latest_date"] = ent["date"]
+                    b["flag_detail"] = flag_detail
                 if ent["severity"] == "fault":
                     b["severity"] = "fault"
         alerts = []
         for b in issue_buckets.values():
             if len(b["dates"]) > 2:
                 sorted_dates = sorted(b["dates"])
+                consecutive = 1
+                idx_d = len(sorted_dates) - 2
+                while idx_d >= 0 and sorted_dates[idx_d] == sorted_dates[idx_d + 1] - timedelta(days=1):
+                    consecutive += 1
+                    idx_d -= 1
                 is_res = res_map.get((b["site_id"], b["template_name"], b["item_label"]), False)
                 alerts.append(
                     {
@@ -4214,13 +4235,24 @@ def _get_repeated_issue_alerts(today, site_id=None):
                         "site_name": b["site_name"],
                         "template_name": b["template_name"],
                         "item_label": b["item_label"],
+                        "flag_detail": b["flag_detail"],
                         "severity": b["severity"],
                         "days_count": len(sorted_dates),
+                        "consecutive_days": consecutive,
+                        "first_date": sorted_dates[0],
                         "last_date": sorted_dates[-1],
                         "is_resolved": is_res,
                     }
                 )
-        alerts.sort(key=lambda x: (x["is_resolved"], -x["days_count"], x["site_name"], x["item_label"]))
+        alerts.sort(
+            key=lambda x: (
+                x["is_resolved"],
+                -x["consecutive_days"],
+                -x["days_count"],
+                x["site_name"],
+                x["item_label"],
+            )
+        )
         return alerts
     except Exception:
         return []

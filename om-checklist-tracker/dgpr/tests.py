@@ -626,7 +626,7 @@ class DgprSystemTests(TestCase):
         self.assertIn("Cleaning Register", wb.sheetnames)
         ws_clean = wb["Cleaning Register"]
         self.assertIn("Cleaning Register", str(ws_clean["A1"].value))
-        self.assertEqual(ws_clean["AK2"].value, "Cycles Completed")
+        self.assertEqual(ws_clean["AK2"].value, "Cycles Completed (cycles)")
         self.assertEqual(ws_clean["F4"].value, 400)  # Inverter 2 on Sep 1
         self.assertEqual(ws_clean["F5"].value, 100)  # Inverter 3 on Sep 1
         self.assertEqual(ws_clean["AJ3"].value, "=SUM(F3:AI3)")
