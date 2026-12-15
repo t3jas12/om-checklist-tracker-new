@@ -678,7 +678,7 @@
                     : '';
                 const deltaTitle =
                   delta !== null && delta !== undefined ? ` (${delta >= 0 ? '+' : ''}${fmtNum(delta, 1)}% vs last month)` : '';
-                const hPct = Math.max(4, Math.round((val / cmpMaxVal) * 100));
+                const hPct = val > 0 ? Math.max(4, Math.round((val / cmpMaxVal) * 82)) : 2;
                 return `<div class="ixd-b-col ${this.selectedSiteIdx === idx ? 'on' : ''}" data-site-idx="${idx}" title="${site.name}: ${fmtNum(val, 2)} ${metricLabels[this.barMetric].unit}${deltaTitle}" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;">
                             <span style="font:600 11px Manrope,sans-serif;color:var(--text);margin-bottom:4px;white-space:nowrap;">${fmtNum(val, 1)}${deltaHtml}</span>
                             <div class="ixd-b-bar" style="height:${hPct}%; background: linear-gradient(180deg, var(--cat-1), color-mix(in srgb, var(--cat-1) 40%, transparent));"></div>

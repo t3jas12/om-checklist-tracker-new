@@ -14,13 +14,84 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from checklist.models import ChecklistTemplate, resolve_equipment_label
+from checklist.models import ChecklistTemplate, SiteChecklist, resolve_equipment_label
 from .summary import (
     check_numeric_standard,
     collect_issues_register_rows,
     summarize_submission_choices,
     supports_choice_summary,
 )
+
+
+def get_site_snapshot_text(site) -> str:
+    """Return a concise site snapshot string (DC kWp | Inverters | Modules) from active matrix/DGPR data."""
+    if not site:
+        return ""
+    dc_kwp = 0.0
+    inv_count = 0
+    mod_total = 0
+
+    sc_links = list(
+        SiteChecklist.objects.filter(
+            site=site,
+            active=True,
+            template__active=True,
+            template__template_kind__in=[
+                ChecklistTemplate.TemplateKind.INVERTER_MATRIX,
+                ChecklistTemplate.TemplateKind.HEALTHINESS,
+            ],
+        )
+        .select_related("template")
+    )
+    sc_links.sort(
+        key=lambda sc: (
+            0 if sc.template.template_kind == ChecklistTemplate.TemplateKind.INVERTER_MATRIX else 1,
+            -(sc.template_id or 0),
+        )
+    )
+    for sc in sc_links:
+        spec = sc.template.matrix_spec or {}
+        if sc.template.template_kind == ChecklistTemplate.TemplateKind.INVERTER_MATRIX:
+            invs = spec.get("inverters") or []
+            c_inv = len(invs)
+            rows = [r for inv in invs for r in (inv.get("rows") or [])]
+        else:
+            rows = spec.get("rows") or []
+            c_inv = len(rows)
+        c_mod = sum(int(float(r.get("modules") or 0)) for r in rows)
+        c_kw = round(sum(float(r.get("connected_kw") or 0) for r in rows), 1)
+        if c_inv > 0 and c_mod > 0:
+            inv_count = c_inv
+            mod_total = c_mod
+            dc_kwp = c_kw
+            break
+
+    if inv_count == 0 or mod_total == 0:
+        from dgpr.models import DgprInverter
+
+        invs = list(DgprInverter.objects.filter(site=site, is_active=True))
+        if invs:
+            inv_count = inv_count or len(invs)
+            mod_total = mod_total or sum(inv.total_modules for inv in invs)
+            if dc_kwp <= 0:
+                dc_kwp = round(sum(inv.dc_capacity for inv in invs), 1)
+
+    parts = []
+    if dc_kwp > 0:
+        parts.append(f"{dc_kwp:g} kWp DC")
+    if inv_count > 0:
+        parts.append(f"{inv_count} Inverter{'s' if inv_count != 1 else ''}")
+    if mod_total > 0:
+        parts.append(f"{mod_total} Modules")
+    return " | ".join(parts)
+
+
+def site_label_with_snapshot(site) -> str:
+    """Return 'Site Name (DC kWp | Inverters | Modules)' when snapshot metrics exist."""
+    if not site:
+        return ""
+    snap = get_site_snapshot_text(site)
+    return f"{site.name} ({snap})" if snap else site.name
 
 
 def _format_checklist_value(value, item) -> str:
@@ -207,7 +278,7 @@ def excel_response(submission):
 
         sheet["A1"] = f"Document No. {submission.template.document_number}" if submission.template.document_number else submission.template.name
         sheet["A1"].font = BOLD_FONT
-        sheet["D1"] = submission.site.company or submission.template.company or submission.site.name
+        sheet["D1"] = site_label_with_snapshot(submission.site)
         sheet["D1"].font = BOLD_FONT
         sheet["A2"] = f"Equipment Name : {_equipment_label(submission) or '—'}"
         sheet["A2"].font = BOLD_FONT
@@ -328,7 +399,7 @@ def pdf_response(submission):
     doc = SimpleDocTemplate(output, pagesize=landscape(A4), rightMargin=28, leftMargin=28, topMargin=28, bottomMargin=28)
     styles = getSampleStyleSheet()
     story = [Paragraph("O and M Checklist Tracker", styles["Title"]), Spacer(1, 8)]
-    story.append(Paragraph(f"{submission.site.name} — {submission.checklist_date:%d %B %Y}", styles["Heading2"]))
+    story.append(Paragraph(f"{site_label_with_snapshot(submission.site)} — {submission.checklist_date:%d %B %Y}", styles["Heading2"]))
     doc_part = f"Doc No.: {submission.template.document_number} | " if submission.template.document_number else ""
     story.append(Paragraph(f"{doc_part}Equipment: {_equipment_label(submission)} | Submitted by: {submission.signer_name or submission.submitted_by.username} | Submitted: {submission.submitted_at:%H:%M IST}", styles["Normal"]))
     choice_summary = summarize_submission_choices(submission)
@@ -487,7 +558,7 @@ def _build_range_excel(submissions, site, start_date, end_date, *, version_label
         left_end = 3 if n_meta >= 5 else 2
 
         for r_num, blocks in (
-            (2, [(1, left_end, f"Document No. : {doc_no}"), (left_end + 1, mid_end, f"Company : {comp}"), (right_start, last_col, f"Site : {sub_site.name}")]),
+            (2, [(1, left_end, f"Document No. : {doc_no}"), (left_end + 1, mid_end, f"Company : {comp}"), (right_start, last_col, f"Site : {site_label_with_snapshot(sub_site)}")]),
             (3, [(1, left_end, f"Period : {period_str}"), (left_end + 1, mid_end, f"Equipment Name : {equip}"), (right_start, last_col, "Approved By :")]),
         ):
             ws.row_dimensions[r_num].height = 22
@@ -884,7 +955,7 @@ def _build_range_pdf(submissions, site, start_date, end_date, *, version_label: 
         story.append(Paragraph(f"O&amp;M Monthly Checklist — {template.name}{ver_tag}", styles["Heading2"]))
         doc_part = f"Doc No.: {template.document_number}  |  " if template.document_number else ""
         story.append(Paragraph(
-            f"<b>Site:</b> {sub_site.name} ({comp})  |  {doc_part}<b>Equipment:</b> {equip}  |  "
+            f"<b>Site:</b> {site_label_with_snapshot(sub_site)} ({comp})  |  {doc_part}<b>Equipment:</b> {equip}  |  "
             f"<b>Period:</b> {period_str}  |  <b>Submitted days:</b> {len(subs)}/{len(days)}",
             styles["Normal"],
         ))
