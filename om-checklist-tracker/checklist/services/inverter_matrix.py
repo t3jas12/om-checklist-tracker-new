@@ -91,7 +91,7 @@ def _merged_value_lookup(ws) -> dict[tuple[int, int], str]:
 def _find_header_row(ws, max_scan: int = 10) -> int | None:
     for r in range(1, min(ws.max_row, max_scan) + 1):
         row_text = " ".join(_clean_text(ws.cell(r, c).value).lower() for c in range(1, min(ws.max_column, 8) + 1))
-        if "inverter input" in row_text or ("mppt" in row_text and "module" in row_text):
+        if "inverter input" in row_text or ("mppt" in row_text and "module" in row_text) or ("pv" in row_text and "module" in row_text):
             return r
     return None
 
@@ -154,9 +154,11 @@ def parse_inverter_matrix_workbook(file_or_path) -> dict:
     for idx, sheet_name in enumerate(wb_vals.sheetnames, start=1):
         ws_val = wb_vals[sheet_name]
         ws_raw = wb_raw[sheet_name]
-        low_name = sheet_name.strip().lower()
+        sheet_clean = sheet_name.strip()
+        low_name = sheet_clean.lower()
+        inv_hdr_row = _find_header_row(ws_val)
 
-        if "healthiness" in low_name:
+        if "healthiness" in low_name or (idx == 1 and inv_hdr_row is None):
             has_healthiness_sheet = True
             if not site_banner:
                 site_banner = _clean_text(ws_val.cell(1, 1).value)
@@ -210,11 +212,8 @@ def parse_inverter_matrix_workbook(file_or_path) -> dict:
                 })
             continue
 
-        if "inverter" not in low_name and not re.match(r"^inv[\s_-]*\d+", low_name):
-            continue
-
         merged_vals = _merged_value_lookup(ws_val)
-        hdr_row = _find_header_row(ws_val) or 4
+        hdr_row = inv_hdr_row or 4
         banner_1 = _clean_text(ws_val.cell(1, 1).value)
         banner_2 = _clean_text(ws_val.cell(2, 1).value)
         inv_title = _clean_text(ws_val.cell(3, 1).value) if hdr_row >= 4 else ""
@@ -222,9 +221,15 @@ def parse_inverter_matrix_workbook(file_or_path) -> dict:
             site_banner = banner_1
         if banner_2 and not plant_type:
             plant_type = banner_2
-        if not inv_title or "inverter input" in inv_title.lower():
-            inv_num_m = re.search(r"(\d+)", sheet_name)
-            inv_title = f"Inverter No.{inv_num_m.group(1)}" if inv_num_m else sheet_name.strip()
+        if (
+            not inv_title
+            or "inverter input" in inv_title.lower()
+            or (
+                re.fullmatch(r"inverter\s*(?:no\.?)?\s*\d+", inv_title.lower())
+                and not re.fullmatch(r"(?:inv|inverter)[\s_-]*\d+", low_name)
+            )
+        ):
+            inv_title = sheet_clean
 
         rows = []
         last_mppt = ""
@@ -289,7 +294,7 @@ def parse_inverter_matrix_workbook(file_or_path) -> dict:
 
     if not inverters:
         raise ValueError(
-            "No inverter worksheets found. Include sheets named INVERTER1, INVERTER 2, etc. (plus optional Healthiness Check)."
+            "No inverter worksheets found. Put the Inverter Healthiness sheet first, followed by one or more inverter sheets."
         )
 
     if not healthiness_rows:
@@ -298,7 +303,7 @@ def parse_inverter_matrix_workbook(file_or_path) -> dict:
             tot_kw = round(sum(float(r["connected_kw"] or 0) for r in inv["rows"]), 2)
             first_mkw = next((r["module_kw"] for r in inv["rows"] if (r["module_kw"] or 0) > 0), 0.55)
             healthiness_rows.append({
-                "inverter_no": f"Inverter {idx}",
+                "inverter_no": inv.get("title") or inv.get("sheet_name") or f"Inverter {idx}",
                 "modules": int(round(tot_mods)) if abs(tot_mods - round(tot_mods)) < 1e-6 else round(tot_mods, 2),
                 "module_kw": first_mkw,
                 "connected_kw": tot_kw,

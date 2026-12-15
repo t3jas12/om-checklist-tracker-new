@@ -62,6 +62,22 @@ class SiteIncharge(models.Model):
         return f"{self.name} ({self.site.name})"
 
 
+class SiteGalleryPhoto(models.Model):
+    """Site-specific gallery photo uploaded by Admin for the user dashboard hero slideshow."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="gallery_photos")
+    caption = models.CharField(max_length=120, blank=True)
+    photo_data_uri = models.TextField()
+    position = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["site__name", "position", "-created_at"]
+
+    def __str__(self):
+        return f"{self.site.name} gallery #{self.pk}"
+
+
 class TeamMember(models.Model):
     """Organogram team member node with photo, name, role, and location."""
 

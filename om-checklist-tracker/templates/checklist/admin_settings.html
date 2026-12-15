@@ -568,4 +568,88 @@
     </table>
   </div>
 </section>
+
+<!-- Site Gallery Settings -->
+<section class="panel reward-config-panel" style="margin-top: 20px;" id="site-gallery-settings">
+  <div class="panel-head">
+    <div>
+      <h2>Site Gallery</h2>
+      <p>Upload site-specific plant photos shown as a rotating 3-photo slideshow on the user dashboard hero bar.</p>
+    </div>
+    <span class="badge neutral">{{ gallery_photos|length }} photo{{ gallery_photos|length|pluralize }}</span>
+  </div>
+
+  <form method="post" enctype="multipart/form-data" style="display:grid; gap:14px; margin-bottom:18px; padding:14px; border:1px solid var(--line); border-radius:12px; background:var(--bg);">
+    {% csrf_token %}
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:12px; align-items:end;">
+      <div>
+        <label for="id_gallery_site" style="display:block; font-weight:700; font-size:11px; color:var(--ink-2); margin-bottom:5px;">Select Solar Site *</label>
+        <select id="id_gallery_site" name="gallery_site" required>
+          <option value="">Choose site…</option>
+          {% for gs in gallery_sites %}
+            <option value="{{ gs.id }}">{{ gs.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="id_gallery_photos" style="display:block; font-weight:700; font-size:11px; color:var(--ink-2); margin-bottom:5px;">Upload Photos (Multiple allowed, max 2 MB each) *</label>
+        <input id="id_gallery_photos" type="file" name="gallery_photos" accept="image/png,image/jpeg,image/webp,image/gif" multiple required>
+      </div>
+      <div>
+        <label for="id_gallery_caption" style="display:block; font-weight:700; font-size:11px; color:var(--ink-2); margin-bottom:5px;">Caption (optional)</label>
+        <input id="id_gallery_caption" type="text" name="gallery_caption" maxlength="120" placeholder="e.g. Main Inverter Room">
+      </div>
+    </div>
+    <div>
+      <button class="button primary" type="submit" name="upload_gallery_photos">+ Upload Gallery Photos</button>
+    </div>
+  </form>
+
+  {% if gallery_photos %}
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap;">
+      <strong style="font-size:12.5px; color:var(--ink);">Uploaded Gallery Photos</strong>
+      <select id="gallery-filter-site" style="width:auto; min-width:190px; font-size:12px; padding:5px 10px;">
+        <option value="all">All Sites ({{ gallery_photos|length }})</option>
+        {% for gs in gallery_sites %}
+          <option value="{{ gs.id }}">{{ gs.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div id="admin-gallery-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(175px, 1fr)); gap:12px;">
+      {% for gp in gallery_photos %}
+        <div class="gallery-admin-card" data-site-id="{{ gp.site_id }}" style="border:1px solid var(--line); border-radius:10px; overflow:hidden; background:var(--white); display:flex; flex-direction:column;">
+          <div style="aspect-ratio:16/10; background:#0f172a; overflow:hidden;">
+            <img src="{{ gp.photo_data_uri }}" alt="{{ gp.caption|default:gp.site.name }}" style="width:100%; height:100%; object-fit:cover; display:block;">
+          </div>
+          <div style="padding:8px 10px; display:flex; flex-direction:column; gap:5px; flex:1;">
+            <span class="site-tag" style="align-self:flex-start; font-size:10.5px;">{{ gp.site.name }}</span>
+            {% if gp.caption %}
+              <div style="font-size:11.5px; color:var(--ink-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="{{ gp.caption }}">{{ gp.caption }}</div>
+            {% endif %}
+            <form method="post" style="margin-top:auto; padding-top:4px;">
+              {% csrf_token %}
+              <input type="hidden" name="gallery_photo_id" value="{{ gp.id }}">
+              <button type="submit" name="delete_gallery_photo" class="link-button danger-link" style="font-size:11px;">Remove</button>
+            </form>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+    <script>
+      (function () {
+        const sel = document.getElementById('gallery-filter-site');
+        const cards = document.querySelectorAll('#admin-gallery-grid .gallery-admin-card');
+        if (!sel || !cards.length) return;
+        sel.addEventListener('change', function () {
+          const val = sel.value;
+          cards.forEach(function (card) {
+            card.style.display = (val === 'all' || card.dataset.siteId === val) ? 'flex' : 'none';
+          });
+        });
+      })();
+    </script>
+  {% else %}
+    <div class="empty" style="padding:18px; text-align:center;">No site gallery photos uploaded yet. Select a site above to upload photos.</div>
+  {% endif %}
+</section>
 {% endblock %}

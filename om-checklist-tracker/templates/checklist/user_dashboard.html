@@ -38,7 +38,142 @@
       {% endif %}
     </div>
   </div>
+  {% if site_gallery_photos %}
+  <div class="hero-gallery-wrap" id="hero-site-gallery">
+    <div class="hero-gallery-viewport">
+      <div class="hero-gallery-track" id="hero-gallery-track">
+        {% for gp in site_gallery_photos %}
+        <div class="hero-gallery-slide" data-idx="{{ forloop.counter0 }}">
+          <img src="{{ gp.photo_data_uri }}" alt="{{ gp.caption|default:site.name }}" loading="lazy">
+          {% if gp.caption %}
+            <span class="hero-gallery-cap">{{ gp.caption }}</span>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% if site_gallery_photos|length > 3 %}
+    <div class="hero-gallery-meta">
+      <button type="button" class="hero-gallery-nav" id="hero-gal-prev" aria-label="Previous photos">‹</button>
+      <span class="hero-gallery-counter" id="hero-gal-counter">1–3 / {{ site_gallery_photos|length }}</span>
+      <button type="button" class="hero-gallery-nav" id="hero-gal-next" aria-label="Next photos">›</button>
+    </div>
+    {% endif %}
+  </div>
+  <script>
+    (function () {
+      const wrap = document.getElementById('hero-site-gallery');
+      const track = document.getElementById('hero-gallery-track');
+      if (!wrap || !track) return;
+      const origSlides = Array.from(track.querySelectorAll('.hero-gallery-slide'));
+      const total = origSlides.length;
+      if (total <= 3) return;
+
+      // Clone first 3 slides so infinite forward/backward sliding is seamless.
+      for (let i = 0; i < 3; i++) {
+        const clone = origSlides[i].cloneNode(true);
+        clone.setAttribute('aria-hidden', 'true');
+        track.appendChild(clone);
+      }
+
+      let index = 0;
+      let timer = null;
+      let isAnimating = false;
+      const counter = document.getElementById('hero-gal-counter');
+      const TRANSITION = 'transform 0.75s cubic-bezier(0.22, 1, 0.36, 1)';
+
+      function getStepPx() {
+        const first = track.querySelector('.hero-gallery-slide');
+        if (!first) return 0;
+        const style = window.getComputedStyle(track);
+        const gap = parseFloat(style.columnGap || style.gap || '12') || 12;
+        return first.getBoundingClientRect().width + gap;
+      }
+
+      function updateCounter(logicalIdx) {
+        if (!counter) return;
+        const norm = ((logicalIdx % total) + total) % total;
+        const a = norm + 1;
+        const b = ((norm + 2) % total) + 1;
+        counter.textContent = a + '–' + b + ' / ' + total;
+      }
+
+      function applyTransform(idx, animate) {
+        const px = idx * getStepPx();
+        track.style.transition = animate ? TRANSITION : 'none';
+        track.style.transform = 'translate3d(-' + px + 'px, 0, 0)';
+      }
+
+      function slideNext() {
+        if (isAnimating) return;
+        isAnimating = true;
+        index += 1;
+        applyTransform(index, true);
+        updateCounter(index);
+        if (index >= total) {
+          window.setTimeout(function () {
+            index = 0;
+            applyTransform(0, false);
+            void track.offsetWidth;
+            isAnimating = false;
+          }, 770);
+        } else {
+          window.setTimeout(function () {
+            isAnimating = false;
+          }, 770);
+        }
+      }
+
+      function slidePrev() {
+        if (isAnimating) return;
+        isAnimating = true;
+        if (index <= 0) {
+          index = total;
+          applyTransform(index, false);
+          void track.offsetWidth;
+        }
+        index -= 1;
+        applyTransform(index, true);
+        updateCounter(index);
+        window.setTimeout(function () {
+          isAnimating = false;
+        }, 770);
+      }
+
+      function startAuto() {
+        stopAuto();
+        timer = window.setInterval(slideNext, 5000);
+      }
+
+      function stopAuto() {
+        if (timer) {
+          window.clearInterval(timer);
+          timer = null;
+        }
+      }
+
+      document.getElementById('hero-gal-prev')?.addEventListener('click', function () {
+        slidePrev();
+        startAuto();
+      });
+      document.getElementById('hero-gal-next')?.addEventListener('click', function () {
+        slideNext();
+        startAuto();
+      });
+      wrap.addEventListener('mouseenter', stopAuto);
+      wrap.addEventListener('mouseleave', startAuto);
+      window.addEventListener('resize', function () {
+        applyTransform(index, false);
+      });
+
+      updateCounter(0);
+      applyTransform(0, false);
+      startAuto();
+    })();
+  </script>
+  {% else %}
   <div class="sun-icon">☼</div>
+  {% endif %}
 </section>
 
 <div class="operator-hub-grid">

@@ -10,7 +10,7 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, models, transaction
-from django.db.models import Count, ProtectedError, Q
+from django.db.models import Count, Max, ProtectedError, Q
 from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -33,6 +33,7 @@ from .forms import (
     StakeholderAccountForm,
     UserEditForm,
     UserProvisionForm,
+    _detect_image_mime,
 )
 from .models import (
     CATEGORY_CHOICES,
@@ -47,6 +48,7 @@ from .models import (
     Site,
     SiteChecklist,
     SiteEquipment,
+    SiteGalleryPhoto,
     SiteIncharge,
     StakeholderAccount,
     Submission,
@@ -1310,7 +1312,41 @@ def dashboard(request):
 
     site_invs = list(DgprInverter.objects.filter(site=site, is_active=True))
     site_dc_kwp = round(sum(inv.dc_capacity for inv in site_invs), 1)
+    site_inverter_count = len(site_invs)
     site_total_modules = sum(inv.total_modules for inv in site_invs)
+
+    # Prefer live totals from an active assigned Inverter Matrix or Healthiness template when available.
+    matrix_templates = [
+        item["template"]
+        for item in checklist_status_list
+        if item.get("template") and item["template"].template_kind in (
+            ChecklistTemplate.TemplateKind.INVERTER_MATRIX,
+            ChecklistTemplate.TemplateKind.HEALTHINESS,
+        )
+    ]
+    matrix_templates.sort(
+        key=lambda t: (
+            0 if t.template_kind == ChecklistTemplate.TemplateKind.INVERTER_MATRIX else 1,
+            -(t.id or 0),
+        )
+    )
+    for tpl in matrix_templates:
+        spec = tpl.matrix_spec or {}
+        if tpl.template_kind == ChecklistTemplate.TemplateKind.INVERTER_MATRIX:
+            inverters = spec.get("inverters") or []
+            inv_count = len(inverters)
+            rows = [r for inv in inverters for r in (inv.get("rows") or [])]
+        else:
+            rows = spec.get("rows") or []
+            inv_count = len(rows)
+        mod_total = sum(int(float(r.get("modules") or 0)) for r in rows)
+        kw_total = round(sum(float(r.get("connected_kw") or 0) for r in rows), 1)
+        if inv_count > 0 and mod_total > 0:
+            site_inverter_count = inv_count
+            site_total_modules = mod_total
+            if kw_total > 0:
+                site_dc_kwp = kw_total
+            break
     today_dgpr_rec = DgprDailyRecord.objects.filter(site=site, date=today).prefetch_related("inverter_generations").first()
     today_dgpr = None
     if today_dgpr_rec:
@@ -1396,8 +1432,9 @@ def dashboard(request):
         "checklist_submitted_count": checklist_submitted_count,
         "checklist_progress_pct": checklist_progress_pct,
         "site_dc_kwp": site_dc_kwp,
-        "site_inverter_count": len(site_invs),
+        "site_inverter_count": site_inverter_count,
         "site_total_modules": site_total_modules,
+        "site_gallery_photos": list(SiteGalleryPhoto.objects.filter(site=site).order_by("position", "-created_at")) if site else [],
         "today_dgpr": today_dgpr,
         "has_dgpr_access": has_dgpr_access,
         "active_dgpr_grants_count": len(active_dgpr_grants),
@@ -2401,6 +2438,51 @@ def admin_settings(request):
                     linked_user.delete()
             messages.success(request, f"Removed portfolio account '{acc_uname}'.")
             return redirect(f"{reverse('admin-settings')}#stakeholder-settings")
+        elif "upload_gallery_photos" in request.POST:
+            import base64
+
+            gallery_site_id = request.POST.get("gallery_site")
+            gallery_site = Site.objects.filter(pk=gallery_site_id).first() if gallery_site_id else None
+            caption = (request.POST.get("gallery_caption") or "").strip()[:120]
+            files = request.FILES.getlist("gallery_photos")
+            if not gallery_site:
+                messages.error(request, "Please select a site before uploading gallery photos.")
+            elif not files:
+                messages.error(request, "Please choose at least one image file to upload.")
+            else:
+                next_pos = (SiteGalleryPhoto.objects.filter(site=gallery_site).aggregate(Max("position"))["position__max"] or 0) + 1
+                saved_count = 0
+                skipped = []
+                for f in files:
+                    if f.size > 2 * 1024 * 1024:
+                        skipped.append(f"{f.name} (> 2 MB)")
+                        continue
+                    raw = f.read()
+                    mime = _detect_image_mime(raw)
+                    if not mime:
+                        skipped.append(f"{f.name} (invalid image)")
+                        continue
+                    data_uri = f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+                    SiteGalleryPhoto.objects.create(
+                        site=gallery_site,
+                        caption=caption,
+                        photo_data_uri=data_uri,
+                        position=next_pos,
+                    )
+                    next_pos += 1
+                    saved_count += 1
+                if saved_count:
+                    messages.success(request, f"Uploaded {saved_count} gallery photo(s) for {gallery_site.name}.")
+                if skipped:
+                    messages.warning(request, f"Skipped: {', '.join(skipped)}.")
+                return redirect(f"{reverse('admin-settings')}#site-gallery-settings")
+        elif "delete_gallery_photo" in request.POST:
+            photo_id = request.POST.get("gallery_photo_id")
+            photo_obj = get_object_or_404(SiteGalleryPhoto, pk=photo_id)
+            site_label = photo_obj.site.name
+            photo_obj.delete()
+            messages.success(request, f"Removed gallery photo from {site_label}.")
+            return redirect(f"{reverse('admin-settings')}#site-gallery-settings")
         elif "change_credentials" in request.POST:
             credential_form = AdminCredentialChangeForm(request.POST, user=target_admin)
             if credential_form.is_valid():
@@ -2450,6 +2532,8 @@ def admin_settings(request):
         "settings_obj": settings_obj,
         "daily_max_with_dgpr": daily_max_with_dgpr,
         "matrix_templates": matrix_templates,
+        "gallery_sites": Site.objects.filter(active=True).order_by("name"),
+        "gallery_photos": list(SiteGalleryPhoto.objects.select_related("site").order_by("site__name", "position", "-created_at")),
     })
 
 
