@@ -8,6 +8,7 @@ from openpyxl.formatting.rule import FormulaRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from checklist.services.exports import site_label_with_snapshot
 from .calculations import compute_monthly_dgpr
 
 
@@ -799,7 +800,7 @@ def build_dgpr_excel_bytes(site, year, month):
     # Row 1: Report Title Banner (A1:H1)
     ws7.merge_cells("A1:H1")
     ws7.row_dimensions[1].height = 30
-    banner = ws7.cell(1, 1, f"{site.name} — Monthly DGPR Summary ({data['month_name']})")
+    banner = ws7.cell(1, 1, f"{site_label_with_snapshot(site)} — Monthly DGPR Summary ({data['month_name']})")
     banner.font = _TITLE_FONT
     banner.fill = _TITLE_FILL
     banner.alignment = _CENTER
@@ -1379,7 +1380,7 @@ def build_dgpr_excel_bytes(site, year, month):
     ws8.column_dimensions[cycles_cl].width = 18
     ws8.freeze_panes = "F2"
 
-    _prepend_dgpr_row1_titles(wb, site.name, data["month_name"])
+    _prepend_dgpr_row1_titles(wb, site_label_with_snapshot(site), data["month_name"])
 
     out = BytesIO()
     wb.save(out)
