@@ -51,7 +51,7 @@
             <div class="site-metrics-row">
               <div class="site-metric">
                 <span>DC Capacity</span>
-                <strong>{% if card.dc_kwp %}{{ card.dc_kwp|fmt_power_kpi:"kWp,1" }}{% else %}—{% endif %}</strong>
+                <strong>{% if card.dc_kwp %}{{ card.dc_kwp|fmt_power_kpi:"kW DC,1" }}{% else %}—{% endif %}</strong>
               </div>
               <div class="site-metric">
                 <span>Inverters</span>

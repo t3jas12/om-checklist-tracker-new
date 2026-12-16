@@ -106,7 +106,7 @@
       {% endif %}
     </p>
     <div class="plant-hero-meta">
-      <span class="hero-stat-pill">⚡ {{ overview.total_dc_kwp|fmt_power_kpi:"kWp,1" }} DC Capacity</span>
+      <span class="hero-stat-pill">⚡ {{ overview.total_dc_kwp|fmt_power_kpi:"kW,1" }} DC Capacity</span>
       <span class="hero-stat-pill">{{ overview.total_inverters }} Active Inverter{{ overview.total_inverters|pluralize }}</span>
       <span class="hero-stat-pill">{{ overview.total_modules }} Solar Modules</span>
       <span class="hero-stat-pill">✓ {{ overview.availability_pct }}% Availability</span>
@@ -377,7 +377,7 @@
               {% if r.site.location %}<div class="muted" style="font-size:11px;">{{ r.site.location }}</div>{% endif %}
             </td>
             <td>
-              <strong>{{ r.dc_kwp|fmt_power_kpi:"kWp,1" }}</strong>
+              <strong>{{ r.dc_kwp|fmt_power_kpi:"kW DC,1" }}</strong>
               <div class="muted" style="font-size:11px;">{{ r.inverters_count }} inv · {{ r.modules_count }} mod</div>
             </td>
             <td><strong>{{ r.gen_kwh|fmt_power_kpi:"kWh,1" }}</strong></td>
