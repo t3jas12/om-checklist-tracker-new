@@ -1094,6 +1094,13 @@ def dashboard(request):
                 filler_desc = ""
                 filler_initials = "?"
 
+            checklist_status_items = [
+                {
+                    "name": sc.template.name,
+                    "filled": sc.template_id in submitted_template_ids,
+                }
+                for sc in assigned_checklists
+            ]
             rows.append({
                 "site": site,
                 "submissions": subs,
@@ -1107,6 +1114,8 @@ def dashboard(request):
                 "group_progress": group_progress,
                 "completed_count": completed_count,
                 "total_required": total_req,
+                "remaining_count": max(0, total_req - completed_count),
+                "checklist_status_items": checklist_status_items,
                 "is_complete": is_complete,
                 "choice_subs": choice_subs,
                 "alert_choice_subs": alert_choice_subs,

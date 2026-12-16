@@ -1,6 +1,137 @@
 {% extends 'base.html' %}
 {% load checklist_tags %}
-{% block title %}Admin dashboard · O&amp;M{% endblock %}
+{% block title %}Admin dashboard · O&amp;M<style>
+  .checklist-hover-wrap {
+    position: relative;
+    display: inline-block;
+  }
+  .checklist-hover-popover {
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(4px);
+    transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 9999;
+    width: 270px;
+    background: var(--white);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 0.75rem 0.85rem;
+    box-shadow: var(--shadow), 0 12px 28px rgba(0, 0, 0, 0.18);
+    pointer-events: none;
+  }
+  .checklist-hover-wrap:hover .checklist-hover-popover {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+  .checklist-hover-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.55rem;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px solid var(--line);
+  }
+  .checklist-hover-title {
+    font-weight: 700;
+    font-size: 0.78rem;
+    letter-spacing: 0.01em;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .checklist-hover-count {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
+    background: var(--paper);
+    color: var(--muted);
+    border: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .checklist-hover-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  .checklist-hover-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3rem 0.45rem;
+    border-radius: 7px;
+    font-size: 0.77rem;
+    line-height: 1.25;
+    background: var(--paper);
+    border: 1px solid var(--line);
+  }
+  .checklist-hover-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .checklist-hover-item.is-filled .checklist-hover-dot {
+    background: var(--green);
+  }
+  .checklist-hover-item.is-pending .checklist-hover-dot {
+    background: var(--sun);
+  }
+  .checklist-hover-name {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .checklist-hover-state {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    flex-shrink: 0;
+  }
+  .checklist-hover-item.is-filled .checklist-hover-state {
+    color: var(--green);
+  }
+  .checklist-hover-item.is-pending .checklist-hover-state {
+    color: var(--sun);
+  }
+</style>
+<script>
+  document.querySelectorAll('.checklist-hover-wrap').forEach(function (wrap) {
+    var pop = wrap.querySelector('.checklist-hover-popover');
+    if (!pop) return;
+    wrap.addEventListener('mouseenter', function () {
+      var rect = wrap.getBoundingClientRect();
+      var popH = pop.offsetHeight || 180;
+      var popW = pop.offsetWidth || 270;
+      var spaceBelow = window.innerHeight - rect.bottom;
+      var top = (spaceBelow < popH + 16 && rect.top > popH + 16)
+        ? (rect.top - popH - 8)
+        : (rect.bottom + 8);
+      var left = Math.min(rect.left, window.innerWidth - popW - 12);
+      pop.style.top = Math.max(8, top) + 'px';
+      pop.style.left = Math.max(8, left) + 'px';
+    });
+  });
+</script>
+{% endblock %}
 {% block content %}
 <div class="page-heading">
   <div>
@@ -304,7 +435,7 @@
                 <strong>{{ row.site.name }}</strong>
                 <small>
                   {% if row.dgpr_dc_kwp %}
-                    <strong>{{ row.dgpr_dc_kwp|fmt_power_kpi:"kWp,1" }}</strong> · {{ row.dgpr_inverter_count }} inverter{{ row.dgpr_inverter_count|pluralize }}
+                    <strong>{{ row.dgpr_dc_kwp|fmt_power_kpi:"kW DC,1" }}</strong> · {{ row.dgpr_inverter_count }} inverter{{ row.dgpr_inverter_count|pluralize }}
                     {% if row.site.equipment.all %} · {% endif %}
                   {% endif %}
                   {% for equipment in row.site.equipment.all %}
@@ -364,36 +495,37 @@
                 {% endif %}
               </td>
               <td>
-                <div style="display:flex;gap:0.35rem;flex-wrap:wrap;align-items:center;">
-                  {% if row.is_complete %}
-                    <span class="badge success">● Submitted ({{ row.completed_count }}/{{ row.total_required }})</span>
-                  {% elif row.completed_count > 0 %}
-                    <span class="badge pending">● In progress ({{ row.completed_count }}/{{ row.total_required }})</span>
-                  {% else %}
-                    <span class="badge pending">● Pending (0/{{ row.total_required }})</span>
-                  {% endif %}
+                <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+                  <div class="checklist-hover-wrap">
+                    {% if row.remaining_count == 0 %}
+                      <span class="badge success" style="cursor:pointer;">● 0 remaining</span>
+                    {% else %}
+                      <span class="badge pending" style="cursor:pointer;">● {{ row.remaining_count }} remaining</span>
+                    {% endif %}
+                    {% if row.checklist_status_items %}
+                      <div class="checklist-hover-popover">
+                        <div class="checklist-hover-header">
+                          <span class="checklist-hover-title">{{ row.site.name }}</span>
+                          <span class="checklist-hover-count">{{ row.completed_count }}/{{ row.total_required }}</span>
+                        </div>
+                        <ul class="checklist-hover-list">
+                          {% for item in row.checklist_status_items %}
+                            <li class="checklist-hover-item {% if item.filled %}is-filled{% else %}is-pending{% endif %}">
+                              <span class="checklist-hover-dot"></span>
+                              <span class="checklist-hover-name">{{ item.name }}</span>
+                              <span class="checklist-hover-state">{% if item.filled %}Done{% else %}Pending{% endif %}</span>
+                            </li>
+                          {% endfor %}
+                        </ul>
+                      </div>
+                    {% endif %}
+                  </div>
                   {% if row.dgpr_today_rec %}
                     <span class="badge success">DPGR: {{ row.dgpr_today_gen|fmt_power_kpi:"kWh,0" }}{% if row.dgpr_today_pr_pct %} · PR {{ row.dgpr_today_pr_pct }}%{% endif %}</span>
-                  {% elif row.dgpr_inverter_count > 0 %}
+                  {% else %}
                     <span class="badge neutral">DPGR pending</span>
                   {% endif %}
                 </div>
-                {% if row.group_progress %}
-                  <div style="display:flex;gap:0.35rem;flex-wrap:wrap;margin-top:0.3rem;">
-                    {% for gp in row.group_progress %}
-                      <span class="site-tag">{{ gp.category }}: {{ gp.submitted }}/{{ gp.total }}</span>
-                    {% endfor %}
-                  </div>
-                {% endif %}
-                {% if row.alert_choice_subs %}
-                  <div style="display:flex;gap:0.35rem;flex-wrap:wrap;margin-top:0.3rem;">
-                    {% for cs in row.alert_choice_subs %}
-                      <a href="?tab=review&site={{ row.site.id }}&template={{ cs.template.id }}&start_date={{ today|date:'Y-m-d' }}&end_date={{ today|date:'Y-m-d' }}" class="badge fault">
-                        ⚠ {{ cs.template.name }}: {{ cs.choice_summary.non_operational_count }} Non-Op / {{ cs.choice_summary.total_items }}
-                      </a>
-                    {% endfor %}
-                  </div>
-                {% endif %}
               </td>
               <td>
                 {% if row.first_submission %}
@@ -598,4 +730,135 @@
 </aside>
 </div>
 {% endif %}
+<style>
+  .checklist-hover-wrap {
+    position: relative;
+    display: inline-block;
+  }
+  .checklist-hover-popover {
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(4px);
+    transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 9999;
+    width: 270px;
+    background: var(--white);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 0.75rem 0.85rem;
+    box-shadow: var(--shadow), 0 12px 28px rgba(0, 0, 0, 0.18);
+    pointer-events: none;
+  }
+  .checklist-hover-wrap:hover .checklist-hover-popover {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+  .checklist-hover-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.55rem;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px solid var(--line);
+  }
+  .checklist-hover-title {
+    font-weight: 700;
+    font-size: 0.78rem;
+    letter-spacing: 0.01em;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .checklist-hover-count {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
+    background: var(--paper);
+    color: var(--muted);
+    border: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .checklist-hover-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  .checklist-hover-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3rem 0.45rem;
+    border-radius: 7px;
+    font-size: 0.77rem;
+    line-height: 1.25;
+    background: var(--paper);
+    border: 1px solid var(--line);
+  }
+  .checklist-hover-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .checklist-hover-item.is-filled .checklist-hover-dot {
+    background: var(--green);
+  }
+  .checklist-hover-item.is-pending .checklist-hover-dot {
+    background: var(--sun);
+  }
+  .checklist-hover-name {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .checklist-hover-state {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    flex-shrink: 0;
+  }
+  .checklist-hover-item.is-filled .checklist-hover-state {
+    color: var(--green);
+  }
+  .checklist-hover-item.is-pending .checklist-hover-state {
+    color: var(--sun);
+  }
+</style>
+<script>
+  document.querySelectorAll('.checklist-hover-wrap').forEach(function (wrap) {
+    var pop = wrap.querySelector('.checklist-hover-popover');
+    if (!pop) return;
+    wrap.addEventListener('mouseenter', function () {
+      var rect = wrap.getBoundingClientRect();
+      var popH = pop.offsetHeight || 180;
+      var popW = pop.offsetWidth || 270;
+      var spaceBelow = window.innerHeight - rect.bottom;
+      var top = (spaceBelow < popH + 16 && rect.top > popH + 16)
+        ? (rect.top - popH - 8)
+        : (rect.bottom + 8);
+      var left = Math.min(rect.left, window.innerWidth - popW - 12);
+      pop.style.top = Math.max(8, top) + 'px';
+      pop.style.left = Math.max(8, left) + 'px';
+    });
+  });
+</script>
 {% endblock %}
