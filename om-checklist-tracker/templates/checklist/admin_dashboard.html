@@ -498,7 +498,13 @@
                 <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
                   <div class="checklist-hover-wrap">
                     {% if row.remaining_count == 0 %}
-                      <span class="badge success" style="cursor:pointer;">● 0 remaining</span>
+                      <span class="badge success" style="cursor:pointer;display:inline-flex;align-items:center;gap:0.35rem;">
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex-shrink:0;">
+                          <circle cx="8" cy="8" r="7" fill="currentColor" fill-opacity="0.18"/>
+                          <path d="M5 8.2L7 10.2L11.2 5.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        <span style="font-size:0.75rem;font-weight:600;letter-spacing:0.01em;">completed</span>
+                      </span>
                     {% else %}
                       <span class="badge pending" style="cursor:pointer;">● {{ row.remaining_count }} remaining</span>
                     {% endif %}
