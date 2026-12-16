@@ -353,13 +353,21 @@
 
         var tdCfg = document.createElement('td');
         var selCfg = document.createElement('select');
+        var blankOpt = document.createElement('option');
+        blankOpt.value = '';
+        blankOpt.textContent = '';
+        selCfg.appendChild(blankOpt);
         ['Series', 'Parallel'].forEach(function (opt) {
           var o = document.createElement('option');
           o.value = opt;
           o.textContent = opt;
-          if ((row.string_config || 'Series') === opt) o.selected = true;
+          if (!row.is_spare && (row.string_config || 'Series') === opt) o.selected = true;
           selCfg.appendChild(o);
         });
+        if (row.is_spare) {
+          selCfg.value = '';
+          selCfg.disabled = true;
+        }
         selCfg.addEventListener('change', function () { row.string_config = selCfg.value; });
         tdCfg.appendChild(selCfg);
 
@@ -381,6 +389,17 @@
             cbSpare.checked = true;
           }
           row.is_spare = cbSpare.checked;
+          if (row.is_spare) {
+            selCfg.value = '';
+            selCfg.disabled = true;
+            row.string_config = '';
+          } else {
+            selCfg.disabled = false;
+            if (!row.string_config) {
+              row.string_config = 'Series';
+              selCfg.value = 'Series';
+            }
+          }
           spareTxt.className = 'badge ' + (row.is_spare ? 'warn' : 'success');
           spareTxt.textContent = row.is_spare ? 'Spare' : 'Active';
         });

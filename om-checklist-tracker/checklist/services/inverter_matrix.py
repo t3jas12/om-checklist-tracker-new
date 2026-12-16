@@ -897,7 +897,7 @@ def _write_inverter_sheet_base(
         c3 = ws.cell(idx, 3, mods if (mods is not None and mods > 0) else None)
         c4 = ws.cell(idx, 4, mod_kw if mod_kw is not None else 0.55)
         c5 = ws.cell(idx, 5, f"=C{idx}*D{idx}" if (mods is not None and mods > 0) else 0)
-        c6 = ws.cell(idx, 6, row.get("string_config") or "Series")
+        c6 = ws.cell(idx, 6, "" if row.get("is_spare") else (row.get("string_config") or "Series"))
         for cell in (c1, c2, c3, c4, c5, c6):
             cell.font = BODY_FONT
             cell.alignment = CENTER
