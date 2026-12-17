@@ -194,18 +194,122 @@
           </div>
         </div>
 
+        <input type="hidden" name="replace_incharge_id" id="replaceInchargeIdInput">
+        <input type="hidden" name="replace_mode" id="replaceModeInput" value="deactivate">
         <div class="panel-foot" style="margin-bottom: 14px;">
           <span class="muted" style="font-size:11px;">Adding multiple users to one site automatically switches that site's checklist &amp; DPGR form to a user selector.</span>
-          <div style="display:flex;gap:8px;align-items:center;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             {% if editing_incharge %}
               <a class="button secondary" href="{% url 'admin-settings' %}#incharge-settings">Cancel</a>
               <button class="button primary" type="submit" name="save_incharge">Save user changes</button>
             {% else %}
+              <button class="button secondary" type="button" id="openReplaceInchargeBtn">Replace Existing User...</button>
               <button class="button primary" type="submit" name="add_incharge">+ Assign user to site</button>
             {% endif %}
           </div>
         </div>
       </form>
+
+      {% if not editing_incharge %}
+      <div id="replaceInchargeModal" class="upload-popup-backdrop" hidden style="display:none;" role="dialog" aria-modal="true" aria-labelledby="replaceInchargeTitle">
+        <div class="upload-popup-card" style="max-width:480px;text-align:left;">
+          <h3 id="replaceInchargeTitle" style="margin:0 0 6px;">Replace Existing Site Incharge</h3>
+          <p style="margin:0 0 12px;font-size:12.5px;color:var(--muted);">
+            Select the existing user to replace. All checklists and DPGR records filled by them on this site will be transferred to the new user.
+          </p>
+          <div style="margin-bottom:12px;">
+            <label for="replaceTargetSelect" style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">Existing User on Selected Site</label>
+            <select id="replaceTargetSelect" style="width:100%;">
+              {% for inc in site_incharges %}
+                <option value="{{ inc.id }}" data-site-id="{{ inc.site_id }}">{{ inc.name }} ({{ inc.site.name }})</option>
+              {% endfor %}
+            </select>
+            <small id="replaceNoUserHint" style="display:none;color:#dc2626;margin-top:4px;">No active site incharge exists for this site yet. Use "+ Assign user to site" instead.</small>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
+            <label class="checkbox-item" style="align-items:flex-start;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;cursor:pointer;">
+              <input type="radio" name="replace_mode_choice" value="deactivate" checked style="margin-top:3px;">
+              <span>
+                <strong style="display:block;font-size:12.5px;">Mark previous incharge as inactive</strong>
+                <small style="color:var(--muted);font-size:11.5px;">Keeps them marked inactive for future reference and transfers all past data to the new user.</small>
+              </span>
+            </label>
+            <label class="checkbox-item" style="align-items:flex-start;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;cursor:pointer;">
+              <input type="radio" name="replace_mode_choice" value="delete" style="margin-top:3px;">
+              <span>
+                <strong style="display:block;font-size:12.5px;">Remove previous incharge permanently</strong>
+                <small style="color:var(--muted);font-size:11.5px;">Deletes the previous incharge profile &amp; photo and transfers all past data to the new user.</small>
+              </span>
+            </label>
+          </div>
+          <div class="upload-popup-actions">
+            <button type="button" class="button secondary" id="cancelReplaceInchargeBtn">Cancel</button>
+            <button type="button" class="button primary" id="confirmReplaceInchargeBtn">Replace &amp; Transfer Data ✓</button>
+          </div>
+        </div>
+      </div>
+      <script>
+        (function () {
+          const openBtn = document.getElementById('openReplaceInchargeBtn');
+          const modal = document.getElementById('replaceInchargeModal');
+          const cancelBtn = document.getElementById('cancelReplaceInchargeBtn');
+          const confirmBtn = document.getElementById('confirmReplaceInchargeBtn');
+          const targetSel = document.getElementById('replaceTargetSelect');
+          const noUserHint = document.getElementById('replaceNoUserHint');
+          const form = document.querySelector('[data-incharge-upload-form]');
+          const siteField = form ? form.querySelector('select[name="site"]') : null;
+          const hiddenId = document.getElementById('replaceInchargeIdInput');
+          const hiddenMode = document.getElementById('replaceModeInput');
+          if (!openBtn || !modal || !form || !targetSel) return;
+
+          const allOpts = Array.from(targetSel.querySelectorAll('option'));
+
+          function populateForSite() {
+            const siteVal = siteField ? String(siteField.value || '') : '';
+            targetSel.innerHTML = '';
+            const matches = allOpts.filter((opt) => !siteVal || opt.getAttribute('data-site-id') === siteVal);
+            matches.forEach((opt) => targetSel.appendChild(opt));
+            const hasMatches = matches.length > 0;
+            targetSel.disabled = !hasMatches;
+            confirmBtn.disabled = !hasMatches;
+            if (noUserHint) noUserHint.style.display = hasMatches ? 'none' : 'block';
+          }
+
+          function closeModal() {
+            modal.hidden = true;
+            modal.style.display = 'none';
+          }
+
+          openBtn.addEventListener('click', function () {
+            if (!form.reportValidity()) return;
+            populateForSite();
+            modal.hidden = false;
+            modal.style.display = 'flex';
+          });
+
+          cancelBtn.addEventListener('click', closeModal);
+          modal.addEventListener('click', function (ev) { if (ev.target === modal) closeModal(); });
+          document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !modal.hidden) closeModal(); });
+
+          confirmBtn.addEventListener('click', function () {
+            if (!targetSel.value) return;
+            const checkedMode = modal.querySelector('input[name="replace_mode_choice"]:checked');
+            hiddenId.value = targetSel.value;
+            hiddenMode.value = checkedMode ? checkedMode.value : 'deactivate';
+            let actionInput = form.querySelector('input[name="replace_incharge"]');
+            if (!actionInput) {
+              actionInput = document.createElement('input');
+              actionInput.type = 'hidden';
+              actionInput.name = 'replace_incharge';
+              actionInput.value = '1';
+              form.appendChild(actionInput);
+            }
+            closeModal();
+            form.submit();
+          });
+        })();
+      </script>
+      {% endif %}
 
       <div class="table-wrap">
         <table>

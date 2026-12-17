@@ -593,6 +593,7 @@ Legends,,,,Signature,Checked & done by,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
         self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
         self.assertTrue(pdf_resp.content.startswith(b"%PDF"))
 
+
     def test_operator_can_export_own_site_monthly_but_not_other_site(self):
         other_site = Site.objects.create(name="Other Site")
         template = ChecklistTemplate.objects.create(name="11 KV Test", version=1)
@@ -3723,6 +3724,91 @@ class InverterMatrixChecklistWorkflowTests(TestCase):
         )
         self.assertEqual(pdf_resp.status_code, 200)
         self.assertTrue(pdf_resp.content.startswith(b"%PDF"))
+
+    def test_replace_site_incharge_transfers_data_and_deactivates_or_deletes(self):
+        from dgpr.models import DgprDailyRecord
+
+        self.client.force_login(self.admin)
+        settings_resp = self.client.get(reverse("admin-settings"))
+        self.assertEqual(settings_resp.status_code, 200)
+        self.assertContains(settings_resp, "openReplaceInchargeBtn")
+        self.assertContains(settings_resp, 'id="replaceInchargeModal"')
+
+        other_site = Site.objects.create(name="Other Plant", active=True)
+        tmpl = ChecklistTemplate.objects.create(name="Replace Incharge Test", version=1)
+        old_inc = SiteIncharge.objects.create(site=self.site, name="Old Incharge", active=True)
+        other_inc = SiteIncharge.objects.create(site=other_site, name="Old Incharge", active=True)
+
+        sub_site = Submission.objects.create(
+            site=self.site,
+            template=tmpl,
+            submitted_by=self.admin,
+            checklist_date=date(2026, 12, 10),
+            signer_name="Old Incharge",
+        )
+        sub_other = Submission.objects.create(
+            site=other_site,
+            template=tmpl,
+            submitted_by=self.admin,
+            checklist_date=date(2026, 12, 10),
+            signer_name="Old Incharge",
+        )
+        dgpr_site = DgprDailyRecord.objects.create(
+            site=self.site, date=date(2026, 12, 10), net_billed=100.0, filled_by="Old Incharge"
+        )
+        dgpr_other = DgprDailyRecord.objects.create(
+            site=other_site, date=date(2026, 12, 10), net_billed=100.0, filled_by="Old Incharge"
+        )
+
+        # 1. Replace & mark previous incharge as inactive
+        resp_deact = self.client.post(
+            reverse("admin-settings"),
+            {
+                "replace_incharge": "1",
+                "replace_incharge_id": str(old_inc.pk),
+                "replace_mode": "deactivate",
+                "site": str(self.site.pk),
+                "name": "New Incharge",
+                "site_description": "Day shift lead",
+            },
+        )
+        self.assertEqual(resp_deact.status_code, 302)
+        old_inc.refresh_from_db()
+        self.assertFalse(old_inc.active)
+        new_inc = SiteIncharge.objects.get(site=self.site, name="New Incharge")
+        self.assertTrue(new_inc.active)
+
+        sub_site.refresh_from_db()
+        dgpr_site.refresh_from_db()
+        sub_other.refresh_from_db()
+        dgpr_other.refresh_from_db()
+        self.assertEqual(sub_site.signer_name, "New Incharge")
+        self.assertEqual(dgpr_site.filled_by, "New Incharge")
+        # Other site untouched
+        self.assertEqual(sub_other.signer_name, "Old Incharge")
+        self.assertEqual(dgpr_other.filled_by, "Old Incharge")
+        self.assertTrue(SiteIncharge.objects.filter(pk=other_inc.pk, active=True).exists())
+
+        # 2. Replace & remove previous incharge permanently
+        resp_del = self.client.post(
+            reverse("admin-settings"),
+            {
+                "replace_incharge": "1",
+                "replace_incharge_id": str(new_inc.pk),
+                "replace_mode": "delete",
+                "site": str(self.site.pk),
+                "name": "Final Incharge",
+                "site_description": "",
+            },
+        )
+        self.assertEqual(resp_del.status_code, 302)
+        self.assertFalse(SiteIncharge.objects.filter(pk=new_inc.pk).exists())
+        self.assertTrue(SiteIncharge.objects.filter(site=self.site, name="Final Incharge", active=True).exists())
+        sub_site.refresh_from_db()
+        dgpr_site.refresh_from_db()
+        self.assertEqual(sub_site.signer_name, "Final Incharge")
+        self.assertEqual(dgpr_site.filled_by, "Final Incharge")
+
 
 
 

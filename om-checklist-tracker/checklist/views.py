@@ -2488,15 +2488,62 @@ def admin_settings(request):
             for field_errors in reward_form.errors.values():
                 for err in field_errors:
                     messages.error(request, err)
-        elif "add_incharge" in request.POST or "save_incharge" in request.POST:
+        elif "add_incharge" in request.POST or "save_incharge" in request.POST or "replace_incharge" in request.POST:
             incharge_id = request.POST.get("incharge_id")
             inc_instance = get_object_or_404(SiteIncharge, pk=incharge_id) if incharge_id else None
-            incharge_form = SiteInchargeForm(request.POST, request.FILES, instance=inc_instance)
-            if incharge_form.is_valid():
-                inc_obj = incharge_form.save()
-                action_word = "Updated" if inc_instance else "Assigned"
-                messages.success(request, f"{action_word} '{inc_obj.name}' for {inc_obj.site.name}.")
-                return redirect(f"{reverse('admin-settings')}#incharge-settings")
+            is_replace = "replace_incharge" in request.POST and inc_instance is None
+            replace_target_id = request.POST.get("replace_incharge_id")
+            replace_mode = request.POST.get("replace_mode", "deactivate")
+
+            if is_replace:
+                if not replace_target_id:
+                    messages.error(request, "Please select an existing site incharge to replace.")
+                    return redirect(f"{reverse('admin-settings')}#incharge-settings")
+                old_inc = get_object_or_404(SiteIncharge, pk=replace_target_id)
+                old_name = old_inc.name
+                old_site = old_inc.site
+                same_name = (request.POST.get("name") or "").strip().lower() == old_name.strip().lower() and str(
+                    request.POST.get("site") or ""
+                ) == str(old_site.pk)
+                incharge_form = SiteInchargeForm(
+                    request.POST,
+                    request.FILES,
+                    instance=old_inc if same_name else None,
+                )
+                if incharge_form.is_valid():
+                    with transaction.atomic():
+                        new_inc = incharge_form.save(commit=False)
+                        new_inc.active = True
+                        new_inc.save()
+                        sub_updated = Submission.objects.filter(
+                            site=old_site, signer_name__iexact=old_name
+                        ).update(signer_name=new_inc.name)
+                        dgpr_updated = DgprDailyRecord.objects.filter(
+                            site=old_site, filled_by__iexact=old_name
+                        ).update(filled_by=new_inc.name)
+                        if not same_name:
+                            if replace_mode == "delete":
+                                old_inc.delete()
+                                action_text = "previous incharge removed"
+                            else:
+                                old_inc.active = False
+                                old_inc.save(update_fields=["active"])
+                                action_text = "previous incharge marked inactive"
+                        else:
+                            action_text = "updated in place"
+                    messages.success(
+                        request,
+                        f"Replaced '{old_name}' with '{new_inc.name}' on {new_inc.site.name} "
+                        f"({action_text}; transferred {sub_updated} checklist(s) and {dgpr_updated} DPGR record(s)).",
+                    )
+                    return redirect(f"{reverse('admin-settings')}#incharge-settings")
+            else:
+                incharge_form = SiteInchargeForm(request.POST, request.FILES, instance=inc_instance)
+                if incharge_form.is_valid():
+                    inc_obj = incharge_form.save()
+                    action_word = "Updated" if inc_instance else "Assigned"
+                    messages.success(request, f"{action_word} '{inc_obj.name}' for {inc_obj.site.name}.")
+                    return redirect(f"{reverse('admin-settings')}#incharge-settings")
             editing_incharge = inc_instance
             for field_errors in incharge_form.errors.values():
                 for err in field_errors:
