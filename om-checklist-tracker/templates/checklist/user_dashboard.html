@@ -32,7 +32,7 @@
     </p>
     <div class="plant-hero-meta">
       {% if site_dc_kwp %}
-        <span class="hero-stat-pill">⚡ {{ site_dc_kwp|fmt_power_kpi:"kW,1" }} DC</span>
+        <span class="hero-stat-pill">⚡ {{ site_dc_kwp|fmt_power_kpi:"kW,2" }} DC</span>
         <span class="hero-stat-pill">{{ site_inverter_count }} Inverter{{ site_inverter_count|pluralize }}</span>
         <span class="hero-stat-pill">{{ site_total_modules }} Modules</span>
       {% endif %}

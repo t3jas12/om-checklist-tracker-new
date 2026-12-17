@@ -570,6 +570,53 @@ def _build_operator_shift_calendar(
     }
 
 
+def _resolve_site_dc_totals(site, active_invs=None, templates=None):
+    """Return (dc_kwp, inverter_count, total_modules) preferring assigned Inverter Matrix / Healthiness checklists."""
+    if active_invs is None:
+        active_invs = list(DgprInverter.objects.filter(site=site, is_active=True))
+    dc_kwp = round(sum(inv.dc_capacity for inv in active_invs), 2)
+    inv_count = len(active_invs)
+    mod_total = sum(inv.total_modules for inv in active_invs)
+
+    if templates is None:
+        templates = [
+            sc.template
+            for sc in site.checklists.filter(active=True, template__active=True).select_related("template")
+        ]
+    matrix_templates = [
+        t
+        for t in templates
+        if t and t.template_kind in (
+            ChecklistTemplate.TemplateKind.INVERTER_MATRIX,
+            ChecklistTemplate.TemplateKind.HEALTHINESS,
+        )
+    ]
+    matrix_templates.sort(
+        key=lambda t: (
+            0 if t.template_kind == ChecklistTemplate.TemplateKind.INVERTER_MATRIX else 1,
+            -(t.id or 0),
+        )
+    )
+    for tpl in matrix_templates:
+        spec = tpl.matrix_spec or {}
+        if tpl.template_kind == ChecklistTemplate.TemplateKind.INVERTER_MATRIX:
+            inverters = spec.get("inverters") or []
+            tpl_inv_count = len(inverters)
+            rows = [r for inv in inverters for r in (inv.get("rows") or [])]
+        else:
+            rows = spec.get("rows") or []
+            tpl_inv_count = len(rows)
+        tpl_mod_total = sum(int(float(r.get("modules") or 0)) for r in rows)
+        tpl_kw_total = round(sum(float(r.get("connected_kw") or 0) for r in rows), 2)
+        if tpl_inv_count > 0 and tpl_kw_total > 0:
+            dc_kwp = tpl_kw_total
+            inv_count = tpl_inv_count
+            if tpl_mod_total > 0:
+                mod_total = tpl_mod_total
+            break
+    return dc_kwp, inv_count, mod_total
+
+
 def _build_admin_shift_calendar(
     request,
     all_sites,
@@ -662,7 +709,7 @@ def _build_admin_shift_calendar(
 
     if selected_site is not None:
         active_invs = [inv for inv in selected_site.dgpr_inverters.all() if inv.is_active]
-        site_dc_kwp = round(sum(inv.dc_capacity for inv in active_invs), 1)
+        site_dc_kwp, _, _ = _resolve_site_dc_totals(selected_site, active_invs=active_invs)
         has_dgpr_access = len(active_invs) > 0
         active_cl_grants = active_checklist_permissions_for_site(selected_site, now=now_local)
         active_dg_grants = active_dgpr_permissions_for_site(selected_site, now=now_local) if active_invs else []
@@ -1042,7 +1089,11 @@ def dashboard(request):
             fleet_non_op_total += non_op_today
 
             active_invs = [inv for inv in site.dgpr_inverters.all() if inv.is_active]
-            site_dc_kwp = round(sum(inv.dc_capacity for inv in active_invs), 1)
+            site_dc_kwp, _, _ = _resolve_site_dc_totals(
+                site,
+                active_invs=active_invs,
+                templates=[sc.template for sc in assigned_checklists],
+            )
             fleet_dc_kwp += site_dc_kwp
             fleet_inverters += len(active_invs)
 
@@ -1430,42 +1481,11 @@ def dashboard(request):
     checklist_progress_pct = int(round((checklist_submitted_count / checklist_total_count) * 100)) if checklist_total_count else 0
 
     site_invs = list(DgprInverter.objects.filter(site=site, is_active=True))
-    site_dc_kwp = round(sum(inv.dc_capacity for inv in site_invs), 1)
-    site_inverter_count = len(site_invs)
-    site_total_modules = sum(inv.total_modules for inv in site_invs)
-
-    # Prefer live totals from an active assigned Inverter Matrix or Healthiness template when available.
-    matrix_templates = [
-        item["template"]
-        for item in checklist_status_list
-        if item.get("template") and item["template"].template_kind in (
-            ChecklistTemplate.TemplateKind.INVERTER_MATRIX,
-            ChecklistTemplate.TemplateKind.HEALTHINESS,
-        )
-    ]
-    matrix_templates.sort(
-        key=lambda t: (
-            0 if t.template_kind == ChecklistTemplate.TemplateKind.INVERTER_MATRIX else 1,
-            -(t.id or 0),
-        )
+    site_dc_kwp, site_inverter_count, site_total_modules = _resolve_site_dc_totals(
+        site,
+        active_invs=site_invs,
+        templates=[item["template"] for item in checklist_status_list if item.get("template")],
     )
-    for tpl in matrix_templates:
-        spec = tpl.matrix_spec or {}
-        if tpl.template_kind == ChecklistTemplate.TemplateKind.INVERTER_MATRIX:
-            inverters = spec.get("inverters") or []
-            inv_count = len(inverters)
-            rows = [r for inv in inverters for r in (inv.get("rows") or [])]
-        else:
-            rows = spec.get("rows") or []
-            inv_count = len(rows)
-        mod_total = sum(int(float(r.get("modules") or 0)) for r in rows)
-        kw_total = round(sum(float(r.get("connected_kw") or 0) for r in rows), 1)
-        if inv_count > 0 and mod_total > 0:
-            site_inverter_count = inv_count
-            site_total_modules = mod_total
-            if kw_total > 0:
-                site_dc_kwp = kw_total
-            break
     today_dgpr_rec = DgprDailyRecord.objects.filter(site=site, date=today).prefetch_related("inverter_generations").first()
     today_dgpr = None
     if today_dgpr_rec:
@@ -1580,7 +1600,7 @@ def operator_rewards(request):
     reward_settings = cutoff_info["settings_obj"]
 
     site_invs = list(DgprInverter.objects.filter(site=site, is_active=True))
-    site_dc_kwp = round(sum(inv.dc_capacity for inv in site_invs), 1)
+    site_dc_kwp, _, _ = _resolve_site_dc_totals(site, active_invs=site_invs)
     has_dgpr_access = bool(site.active and site_invs)
     active_checklist_grants = active_checklist_permissions_for_site(site, now=now_local)
     active_dgpr_grants = active_dgpr_permissions_for_site(site, now=now_local) if site_invs else []
