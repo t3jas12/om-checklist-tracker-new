@@ -1865,6 +1865,79 @@ textarea:focus,
     overflow: visible
 }
 
+.pulse-card-compliance.is-compact {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 8px 16px;
+    margin-bottom: 12px;
+    border-radius: 10px
+}
+
+.pulse-card-compliance.is-compact .pulse-compliance-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap
+}
+
+.pulse-card-compliance.is-compact .pulse-compliance-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .04em
+}
+
+.pulse-card-compliance.is-compact strong {
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.15
+}
+
+.pulse-card-compliance.is-compact small {
+    font-size: 11px
+}
+
+.pulse-card-compliance.is-compact .pulse-filter-btn {
+    padding: 3px 9px;
+    font-size: 11px
+}
+
+.solar-pulse-grid.is-kpi-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr))
+}
+
+@media (max-width: 900px) {
+    .solar-pulse-grid.is-kpi-3 {
+        grid-template-columns: 1fr
+    }
+}
+
+.pulse-kpi-delta {
+    display: inline-block;
+    font-weight: 700;
+    margin-left: 4px
+}
+
+.pulse-kpi-delta.good {
+    color: #059669
+}
+
+.pulse-kpi-delta.bad {
+    color: #dc2626
+}
+
+html[data-theme="dark"] .pulse-kpi-delta.good {
+    color: #34d399
+}
+
+html[data-theme="dark"] .pulse-kpi-delta.bad {
+    color: #f87171
+}
+
 .pulse-card-head {
     display: flex;
     align-items: center;

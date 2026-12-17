@@ -342,10 +342,36 @@
 
 .ixd-ring-box .center {
   position: absolute;
-  inset: 0;
+  inset: 18px;
+  border-radius: 999px;
   display: grid;
   place-content: center;
   text-align: center;
+  cursor: default;
+}
+
+.ixd-ring-hover-tip {
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  transform: translate(-50%, 6px);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: var(--ink);
+  color: var(--bg);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  z-index: 4;
+}
+
+.ixd-ring-box .center:hover .ixd-ring-hover-tip {
+  opacity: 1;
+  transform: translate(-50%, 0);
 }
 
 .ixd-ring-box strong {

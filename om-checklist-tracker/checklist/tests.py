@@ -1686,7 +1686,7 @@ class PreviewBackAndDeleteUserTests(TestCase):
         self.assertContains(admin_dash_ok, 'data-site-theme-toggle')
         self.assertContains(admin_dash_ok, 'data-theme-palette-btn')
         self.assertNotContains(admin_dash_ok, 'class="role-chip role-admin"')
-        self.assertContains(admin_dash_ok, "All Clear")
+        self.assertContains(admin_dash_ok, "Inverter Export vs Target (MTD)")
         self.assertNotContains(admin_dash_ok, "0 Non-Op /")
 
         # Admin Sites tab shows solar site telemetry cards
@@ -2477,7 +2477,7 @@ class NavAndFloatPrecisionTests(TestCase):
         # Theme toggle replaces role chip in account header and syncs om-site-theme
         self.assertIn('data-site-theme-toggle', html)
         self.assertIn('om-site-theme', html)
-        self.assertIn('app.css?v=44', html)
+        self.assertIn('app.css?v=45', html)
         self.assertIn('theme-transition', html)
 
         # Map settings uses DC Capacity (MWp) instead of Generation (MWh)

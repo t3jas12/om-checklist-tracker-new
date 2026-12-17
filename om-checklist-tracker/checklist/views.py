@@ -10,7 +10,7 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, models, transaction
-from django.db.models import Count, Max, ProtectedError, Q
+from django.db.models import Count, Max, ProtectedError, Q, Sum
 from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -1133,6 +1133,102 @@ def dashboard(request):
             max(0, r["total_required"] - r["completed_count"]) for r in rows
         )
 
+        # MTD Target-Relative KPIs (Option A: dynamic to logged DPGR days; Option B: no 4.2 fallback)
+        days_in_cur_month = calendar.monthrange(today.year, today.month)[1]
+        active_site_ids = [r["site"].id for r in rows]
+        site_dc_map = {r["site"].id: r["dgpr_dc_kwp"] for r in rows}
+        mtd_rows = list(
+            DgprDailyRecord.objects.filter(
+                site_id__in=active_site_ids,
+                date__year=today.year,
+                date__month=today.month,
+                date__lte=today,
+            )
+            .values("site_id")
+            .annotate(
+                logged_days=Count("date", distinct=True),
+                net_kwh=Sum("net_billed"),
+                irr_sum=Sum("irradiation"),
+            )
+        ) if active_site_ids else []
+        mtd_distinct_days = (
+            DgprDailyRecord.objects.filter(
+                site_id__in=active_site_ids,
+                date__year=today.year,
+                date__month=today.month,
+                date__lte=today,
+            )
+            .values("date")
+            .distinct()
+            .count()
+        ) if active_site_ids else 0
+        from dgpr.models import DgprMonthlyTarget as _DgprMonthlyTarget
+        target_by_site = {
+            t.site_id: t
+            for t in _DgprMonthlyTarget.objects.filter(
+                site_id__in=active_site_ids,
+                year=today.year,
+                month=today.month,
+            )
+        } if active_site_ids else {}
+
+        mtd_net_kwh = 0.0
+        mtd_target_kwh = 0.0
+        site_pr_values = []
+        proj_pr_values = []
+        site_irr_values = []
+        proj_gii_values = []
+
+        for mr in mtd_rows:
+            sid = mr["site_id"]
+            l_days = int(mr["logged_days"] or 0)
+            s_net = float(mr["net_kwh"] or 0.0)
+            s_irr = float(mr["irr_sum"] or 0.0)
+            mtd_net_kwh += s_net
+            if l_days > 0:
+                site_irr_values.append(s_irr)
+
+            dc = site_dc_map.get(sid, 0.0)
+            if dc > 0 and s_irr > 0:
+                site_pr_values.append((s_net / (dc * s_irr)) * 100.0)
+
+            t_obj = target_by_site.get(sid)
+            if t_obj and l_days > 0:
+                if t_obj.projected_generation_kwh and t_obj.projected_generation_kwh > 0:
+                    mtd_target_kwh += (float(t_obj.projected_generation_kwh) / days_in_cur_month) * l_days
+                if t_obj.projected_pr is not None and t_obj.projected_pr > 0:
+                    proj_pr_values.append(float(t_obj.projected_pr))
+                if t_obj.projected_gii is not None and t_obj.projected_gii > 0:
+                    proj_gii_values.append((float(t_obj.projected_gii) / days_in_cur_month) * l_days)
+
+        has_export_target = mtd_target_kwh > 0
+        export_target_pct = round((mtd_net_kwh / mtd_target_kwh) * 100.0, 1) if has_export_target else None
+        export_diff_kwh = round(mtd_net_kwh - mtd_target_kwh, 1) if has_export_target else None
+        export_diff_pct = (
+            round(((mtd_net_kwh - mtd_target_kwh) / mtd_target_kwh) * 100.0, 1)
+            if has_export_target
+            else None
+        )
+        mtd_pr_pct = round(sum(site_pr_values) / len(site_pr_values), 1) if site_pr_values else None
+        projected_pr_pct = round(sum(proj_pr_values) / len(proj_pr_values), 1) if proj_pr_values else None
+        pr_diff_pts = (
+            round(mtd_pr_pct - projected_pr_pct, 1)
+            if (mtd_pr_pct is not None and projected_pr_pct is not None)
+            else None
+        )
+        mtd_gii = round(sum(site_irr_values) / len(site_irr_values), 2) if site_irr_values else None
+        projected_gii = round(sum(proj_gii_values) / len(proj_gii_values), 2) if proj_gii_values else None
+        gii_diff = (
+            round(mtd_gii - projected_gii, 2)
+            if (mtd_gii is not None and projected_gii is not None)
+            else None
+        )
+        gii_diff_pct = (
+            round(((mtd_gii - projected_gii) / projected_gii) * 100.0, 1)
+            if (mtd_gii is not None and projected_gii is not None and projected_gii > 0)
+            else None
+        )
+
         fleet_summary = {
             "total_sites": len(rows),
             "completed_sites": completed_sites_count,
@@ -1147,6 +1243,20 @@ def dashboard(request):
             "avg_pr_pct": round(sum(fleet_pr_samples) / len(fleet_pr_samples), 1) if fleet_pr_samples else None,
             "dgpr_logged": fleet_dgpr_logged,
             "non_op_total": fleet_non_op_total,
+            "mtd_days": mtd_distinct_days,
+            "days_in_month": days_in_cur_month,
+            "mtd_net_kwh": round(mtd_net_kwh, 1),
+            "mtd_target_kwh": round(mtd_target_kwh, 1) if has_export_target else None,
+            "export_target_pct": export_target_pct,
+            "export_diff_kwh": export_diff_kwh,
+            "export_diff_pct": export_diff_pct,
+            "mtd_pr_pct": mtd_pr_pct,
+            "projected_pr_pct": projected_pr_pct,
+            "pr_diff_pts": pr_diff_pts,
+            "mtd_gii": mtd_gii,
+            "projected_gii": projected_gii,
+            "gii_diff": gii_diff,
+            "gii_diff_pct": gii_diff_pct,
         }
 
         # Inline review tab data (only queried when review tab is active)

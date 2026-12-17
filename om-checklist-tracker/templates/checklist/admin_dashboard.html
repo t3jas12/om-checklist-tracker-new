@@ -149,51 +149,88 @@
   </div>
 </div>
 
-<div class="solar-pulse-grid">
-  <article class="pulse-card pulse-card-compliance" data-compliance-card>
-    <div class="pulse-card-head">
-      <span>Checklist Compliance Today</span>
-      <div class="pulse-site-filter" data-compliance-filter>
-        <button type="button" class="pulse-filter-btn" data-compliance-toggle aria-expanded="false" aria-haspopup="true">
-          <span data-compliance-btn-label>All Sites ({{ rows|length }})</span>
-          <span aria-hidden="true">▾</span>
-        </button>
-        <div class="pulse-filter-popover" data-compliance-popover hidden>
-          <div class="pulse-filter-actions">
-            <button type="button" data-compliance-all>All Sites</button>
-            <button type="button" data-compliance-clear>Clear</button>
-          </div>
-          <div class="pulse-filter-list">
-            {% for row in rows %}
-              <label class="pulse-filter-option">
-                <input
-                  type="checkbox"
-                  value="{{ row.site.id }}"
-                  data-site-name="{{ row.site.name }}"
-                  data-total="{{ row.total_required }}"
-                  data-completed="{{ row.completed_count }}"
-                  checked
-                >
-                <span class="pulse-filter-name">{{ row.site.name }}</span>
-                <small>{{ row.completed_count }}/{{ row.total_required }}</small>
-              </label>
-            {% endfor %}
-          </div>
-        </div>
-      </div>
-    </div>
+<article class="pulse-card pulse-card-compliance is-compact" data-compliance-card>
+  <div class="pulse-compliance-left">
+    <span class="pulse-compliance-label">Checklist Compliance Today</span>
     <strong><span data-compliance-pending>{{ fleet_summary.pending_checklists }}</span> of <span data-compliance-total>{{ fleet_summary.total_checklists }}</span> pending</strong>
     <small data-compliance-sub>{{ fleet_summary.completed_checklists }} completed · All sites ({{ rows|length }})</small>
+  </div>
+  <div class="pulse-site-filter" data-compliance-filter>
+    <button type="button" class="pulse-filter-btn" data-compliance-toggle aria-expanded="false" aria-haspopup="true">
+      <span data-compliance-btn-label>All Sites ({{ rows|length }})</span>
+      <span aria-hidden="true">▾</span>
+    </button>
+    <div class="pulse-filter-popover" data-compliance-popover hidden>
+      <div class="pulse-filter-actions">
+        <button type="button" data-compliance-all>All Sites</button>
+        <button type="button" data-compliance-clear>Clear</button>
+      </div>
+      <div class="pulse-filter-list">
+        {% for row in rows %}
+          <label class="pulse-filter-option">
+            <input
+              type="checkbox"
+              value="{{ row.site.id }}"
+              data-site-name="{{ row.site.name }}"
+              data-total="{{ row.total_required }}"
+              data-completed="{{ row.completed_count }}"
+              checked
+            >
+            <span class="pulse-filter-name">{{ row.site.name }}</span>
+            <small>{{ row.completed_count }}/{{ row.total_required }}</small>
+          </label>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</article>
+
+<div class="solar-pulse-grid is-kpi-3">
+  <article class="pulse-card">
+    <span>Inverter Export vs Target (MTD)</span>
+    <strong>{{ fleet_summary.mtd_net_kwh|fmt_power_kpi:"kWh,1" }}</strong>
+    {% if fleet_summary.mtd_target_kwh %}
+      <small>
+        vs {{ fleet_summary.mtd_target_kwh|fmt_power_kpi:"kWh,1" }} target ({{ fleet_summary.export_target_pct }}% · {{ fleet_summary.mtd_days }}/{{ fleet_summary.days_in_month }} days)
+        <span class="pulse-kpi-delta {% if fleet_summary.export_diff_pct >= 0 %}good{% else %}bad{% endif %}">
+          {% if fleet_summary.export_diff_pct >= 0 %}+{% endif %}{{ fleet_summary.export_diff_pct }}%
+        </span>
+      </small>
+    {% else %}
+      <small>Target: N/A ({{ fleet_summary.mtd_days }}/{{ fleet_summary.days_in_month }} logged days · set in DPGR Settings)</small>
+    {% endif %}
   </article>
   <article class="pulse-card amber">
-    <span>Today's Solar Generation</span>
-    <strong>{{ fleet_summary.today_gen_kwh|fmt_power_kpi:"kWh,1" }}</strong>
-    <small>{{ fleet_summary.dgpr_logged }} / {{ rows|length }} DPGR filed{% if fleet_summary.avg_pr_pct %} · Avg Net PR {{ fleet_summary.avg_pr_pct }}%{% endif %}</small>
+    <span>PR Recorded vs Projected PR (MTD)</span>
+    <strong>{% if fleet_summary.mtd_pr_pct != None %}{{ fleet_summary.mtd_pr_pct }}%{% else %}N/A{% endif %}</strong>
+    {% if fleet_summary.projected_pr_pct != None and fleet_summary.mtd_pr_pct != None %}
+      <small>
+        vs {{ fleet_summary.projected_pr_pct }}% projected PR
+        <span class="pulse-kpi-delta {% if fleet_summary.pr_diff_pts >= 0 %}good{% else %}bad{% endif %}">
+          {% if fleet_summary.pr_diff_pts >= 0 %}+{% endif %}{{ fleet_summary.pr_diff_pts }}% pts
+        </span>
+      </small>
+    {% elif fleet_summary.projected_pr_pct != None %}
+      <small>Projected PR: {{ fleet_summary.projected_pr_pct }}% · No PR logged MTD</small>
+    {% else %}
+      <small>Target: N/A (Set Projected PR in DPGR Settings)</small>
+    {% endif %}
   </article>
-  <article class="pulse-card {% if fleet_summary.non_op_total > 0 %}fault{% endif %}">
-    <span>Inverter &amp; Asset Alerts</span>
-    <strong>{% if fleet_summary.non_op_total > 0 %}{{ fleet_summary.non_op_total }} Non-Op{% else %}All Clear{% endif %}</strong>
-    <small>{% if fleet_summary.non_op_total > 0 %}Requires maintenance review{% else %}Zero non-operational alerts today{% endif %}</small>
+  <article class="pulse-card">
+    <span>Irradiation (GII) vs Projected GII (MTD)</span>
+    <strong>{% if fleet_summary.mtd_gii != None %}{{ fleet_summary.mtd_gii }} kWh/m²{% else %}N/A{% endif %}</strong>
+    {% if fleet_summary.projected_gii != None and fleet_summary.mtd_gii != None %}
+      <small>
+        vs {{ fleet_summary.projected_gii }} kWh/m² projected
+        <span class="pulse-kpi-delta {% if fleet_summary.gii_diff_pct >= 0 %}good{% else %}bad{% endif %}">
+          {% if fleet_summary.gii_diff_pct >= 0 %}+{% endif %}{{ fleet_summary.gii_diff_pct }}%
+        </span>
+      </small>
+    {% elif fleet_summary.projected_gii != None %}
+      <small>Projected GII: {{ fleet_summary.projected_gii }} kWh/m² · No GII logged MTD</small>
+    {% else %}
+      <small>Target: N/A (Set Projected GII in DPGR Settings)</small>
+    {% endif %}
   </article>
 </div>
 

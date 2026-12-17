@@ -400,21 +400,22 @@ def build_solar_analytics_payload(
         proj_kwh = target_map.get((sid, dt.year, dt.month))
         if proj_kwh is not None and proj_kwh > 0:
             dynamic_target_kwh += proj_kwh / monthrange(dt.year, dt.month)[1]
-        else:
-            # Fallback nominal benchmark: 4.2 kWh/kWp/day
-            dynamic_target_kwh += site_dc_kwp.get(sid, 0.0) * 4.2
 
-    scaled_target_mwh = round(dynamic_target_kwh / 1000.0, 2)
+    scaled_target_mwh = round(dynamic_target_kwh / 1000.0, 2) if dynamic_target_kwh > 0 else None
     logged_yms = {(dt.year, dt.month) for dt in all_logged_dates}
     if len(logged_yms) == 1:
         yr, mo = next(iter(logged_yms))
         target_days_label = f"{logged_days}/{monthrange(yr, mo)[1]} days"
     else:
         target_days_label = f"{logged_days} logged day{'s' if logged_days != 1 else ''}"
-    target_diff_mwh = round(cur_tot["net_billed_mwh"] - scaled_target_mwh, 2) if scaled_target_mwh > 0 else 0.0
+    target_diff_mwh = (
+        round(cur_tot["net_billed_mwh"] - scaled_target_mwh, 2)
+        if scaled_target_mwh is not None and scaled_target_mwh > 0
+        else None
+    )
     target_diff_pct = (
         round(((cur_tot["net_billed_mwh"] - scaled_target_mwh) / scaled_target_mwh) * 100.0, 1)
-        if scaled_target_mwh > 0
+        if scaled_target_mwh is not None and scaled_target_mwh > 0
         else None
     )
 
@@ -898,7 +899,7 @@ def build_solar_analytics_payload(
             "prev_avg_irr": prev_tot["avg_irr"],
             "prev_modules_cleaned": prev_tot["modules_cleaned"],
             "target_mwh": scaled_target_mwh,
-            "target_pct": _safe_pct(cur_tot["net_billed_mwh"], scaled_target_mwh),
+            "target_pct": _safe_pct(cur_tot["net_billed_mwh"], scaled_target_mwh) if scaled_target_mwh else None,
             "target_diff_mwh": target_diff_mwh,
             "target_diff_pct": target_diff_pct,
             "logged_days": logged_days,

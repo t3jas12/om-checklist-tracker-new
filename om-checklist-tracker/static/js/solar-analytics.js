@@ -488,7 +488,8 @@
     _renderOverview() {
       const s = this.data.summary;
       const sites = this.data.sites || [];
-      const pct = Math.min(100, Math.max(0, s.target_pct || 0));
+      const hasTarget = s.target_mwh !== null && s.target_mwh !== undefined && Number(s.target_mwh) > 0;
+      const pct = hasTarget ? Math.min(100, Math.max(0, s.target_pct || 0)) : 100;
       const r = 50;
       const circ = 2 * Math.PI * r;
       const dash = ((pct / 100) * circ).toFixed(2);
@@ -711,7 +712,7 @@
       `;
       })();
 
-      const targetVarianceHtml = s.target_mwh > 0
+      const targetVarianceHtml = hasTarget
         ? (() => {
             const diff = Number(s.net_billed_mwh || 0) - Number(s.target_mwh || 0);
             const diffPct = s.target_diff_pct !== null && s.target_diff_pct !== undefined
@@ -721,7 +722,7 @@
             const cls = diff >= 0 ? 'good' : 'bad';
             return `<span class="ixd-delta ${cls}">${sign}${fmtNum(diffPct, 1)}% <span class="vs">(${sign}${fmtNum(diff, 1)} MWh vs target)</span></span>`;
           })()
-        : `<span class="ixd-delta"><span class="vs">No logged target baseline</span></span>`;
+        : `<span class="ixd-delta"><span class="vs">Target not set in DPGR Settings</span></span>`;
 
       this.viewEl.innerHTML = `
         ${this._rangeToolbarHtml('Solar Assets Overview', 'Live DPGR generation, irradiation, and compliance across sites')}
@@ -822,7 +823,7 @@
               <div class="ixd-card-head">
                 <div>
                   <h2>Target Achievement</h2>
-                  <p class="sub">${fmtNum(s.net_billed_mwh, 2)} MWh vs ${fmtNum(s.target_mwh, 2)} MWh target${s.target_days_label ? ` (${s.target_days_label})` : ''}</p>
+                  <p class="sub">${fmtNum(s.net_billed_mwh, 2)} MWh vs ${hasTarget ? `${fmtNum(s.target_mwh, 2)} MWh target` : 'N/A target'}${s.target_days_label ? ` (${s.target_days_label})` : ''}</p>
                 </div>
               </div>
               <div class="ixd-ring-box">
@@ -832,9 +833,11 @@
                     stroke-linecap="round" stroke-dasharray="${dash} ${circ.toFixed(2)}"
                     transform="rotate(-90 62 62)"/>
                 </svg>
-                <div class="center">
-                  <strong>${fmtNum(pct, 0)}%</strong>
-                  <small>${fmtNum(s.net_billed_mwh, 1)} MWh</small>
+                <div class="center" title="${hasTarget ? `Target: ${fmtNum(s.target_mwh, 2)} MWh` : 'Target: N/A'}">
+                  ${hasTarget
+                    ? `<strong>${fmtNum(s.target_pct || 0, 0)}%</strong><small>${fmtNum(s.net_billed_mwh, 1)} MWh</small>`
+                    : `<strong>${fmtNum(s.net_billed_mwh, 1)}</strong><small>MWh Exported</small>`}
+                  <span class="ixd-ring-hover-tip">${hasTarget ? `Target: ${fmtNum(s.target_mwh, 2)} MWh` : 'Target: N/A'}</span>
                 </div>
               </div>
               <div class="ixd-v-note">

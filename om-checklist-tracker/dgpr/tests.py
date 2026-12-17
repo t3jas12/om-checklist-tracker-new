@@ -1076,4 +1076,22 @@ class DgprSystemTests(TestCase):
             self.assertEqual(cmp_obj["title"], "Generation Comparison")
             self.assertIn(expected_sub_part, cmp_obj["subtitle"])
 
+        # When no DgprMonthlyTarget exists, Analytics returns None (no 4.2 fallback)
+        DgprMonthlyTarget.objects.filter(site=self.dhansa, year=2026, month=12).delete()
+        no_t_resp = self.client.get(f"/api/analytics/?range=30&site={self.dhansa.pk}")
+        self.assertEqual(no_t_resp.status_code, 200)
+        no_t_summary = no_t_resp.json()["summary"]
+        self.assertIsNone(no_t_summary["target_mwh"])
+        self.assertIsNone(no_t_summary["target_pct"])
+        self.assertIsNone(no_t_summary["target_diff_mwh"])
+        self.assertIsNone(no_t_summary["target_diff_pct"])
+
+        # Admin dashboard shows compact Checklist Compliance card + 3 Target-Relative KPI cards
+        admin_resp = self.client.get("/")
+        self.assertEqual(admin_resp.status_code, 200)
+        self.assertContains(admin_resp, "pulse-card-compliance is-compact")
+        self.assertContains(admin_resp, "Inverter Export vs Target (MTD)")
+        self.assertContains(admin_resp, "PR Recorded vs Projected PR (MTD)")
+        self.assertContains(admin_resp, "Irradiation (GII) vs Projected GII (MTD)")
+
 
