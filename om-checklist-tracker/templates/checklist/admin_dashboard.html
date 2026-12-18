@@ -188,51 +188,52 @@
 <div class="solar-pulse-grid is-kpi-3">
   <article class="pulse-card">
     <span>Inverter Export vs Target (MTD)</span>
-    <strong>{{ fleet_summary.mtd_net_kwh|fmt_power_kpi:"kWh,1" }}</strong>
-    {% if fleet_summary.mtd_target_kwh %}
-      <small>
-        vs {{ fleet_summary.mtd_target_kwh|fmt_power_kpi:"kWh,1" }} target ({{ fleet_summary.export_target_pct }}% · {{ fleet_summary.mtd_days }}/{{ fleet_summary.days_in_month }} days)
+    <strong data-kpi-export-val>{{ fleet_summary.mtd_net_kwh|fmt_power_kpi:"kWh,1" }}</strong>
+    <small data-kpi-export-sub>
+      {% if fleet_summary.mtd_target_kwh %}
+        vs {{ fleet_summary.mtd_target_kwh|fmt_power_kpi:"kWh,1" }} target ({{ fleet_summary.export_target_pct }}% · {{ fleet_summary.mtd_days }}/{{ fleet_summary.days_in_month }} days{% if fleet_summary.export_targeted_sites and fleet_summary.export_targeted_sites < rows|length %} · {{ fleet_summary.export_targeted_sites }}/{{ rows|length }} sites targeted{% endif %})
         <span class="pulse-kpi-delta {% if fleet_summary.export_diff_pct >= 0 %}good{% else %}bad{% endif %}">
           {% if fleet_summary.export_diff_pct >= 0 %}+{% endif %}{{ fleet_summary.export_diff_pct }}%
         </span>
-      </small>
-    {% else %}
-      <small>Target: N/A ({{ fleet_summary.mtd_days }}/{{ fleet_summary.days_in_month }} logged days · set in DPGR Settings)</small>
-    {% endif %}
+      {% else %}
+        Target: N/A ({{ fleet_summary.mtd_days }}/{{ fleet_summary.days_in_month }} logged days · set in DPGR Settings)
+      {% endif %}
+    </small>
   </article>
   <article class="pulse-card amber">
     <span>PR Recorded vs Projected PR (MTD)</span>
-    <strong>{% if fleet_summary.mtd_pr_pct != None %}{{ fleet_summary.mtd_pr_pct }}%{% else %}N/A{% endif %}</strong>
-    {% if fleet_summary.projected_pr_pct != None and fleet_summary.mtd_pr_pct != None %}
-      <small>
-        vs {{ fleet_summary.projected_pr_pct }}% projected PR
+    <strong data-kpi-pr-val>{% if fleet_summary.mtd_pr_pct != None %}{{ fleet_summary.mtd_pr_pct }}%{% else %}N/A{% endif %}</strong>
+    <small data-kpi-pr-sub>
+      {% if fleet_summary.projected_pr_pct != None and fleet_summary.mtd_pr_pct != None %}
+        vs {{ fleet_summary.projected_pr_pct }}% projected PR{% if fleet_summary.pr_targeted_sites and fleet_summary.pr_targeted_sites < rows|length %} ({{ fleet_summary.pr_targeted_sites }}/{{ rows|length }} sites targeted){% endif %}
         <span class="pulse-kpi-delta {% if fleet_summary.pr_diff_pts >= 0 %}good{% else %}bad{% endif %}">
           {% if fleet_summary.pr_diff_pts >= 0 %}+{% endif %}{{ fleet_summary.pr_diff_pts }}% pts
         </span>
-      </small>
-    {% elif fleet_summary.projected_pr_pct != None %}
-      <small>Projected PR: {{ fleet_summary.projected_pr_pct }}% · No PR logged MTD</small>
-    {% else %}
-      <small>Target: N/A (Set Projected PR in DPGR Settings)</small>
-    {% endif %}
+      {% elif fleet_summary.projected_pr_pct != None %}
+        Projected PR: {{ fleet_summary.projected_pr_pct }}% · No PR logged MTD
+      {% else %}
+        Target: N/A (Set Projected PR in DPGR Settings)
+      {% endif %}
+    </small>
   </article>
   <article class="pulse-card">
     <span>Irradiation (GII) vs Projected GII (MTD)</span>
-    <strong>{% if fleet_summary.mtd_gii != None %}{{ fleet_summary.mtd_gii }} kWh/m²{% else %}N/A{% endif %}</strong>
-    {% if fleet_summary.projected_gii != None and fleet_summary.mtd_gii != None %}
-      <small>
-        vs {{ fleet_summary.projected_gii }} kWh/m² projected
+    <strong data-kpi-gii-val>{% if fleet_summary.mtd_gii != None %}{{ fleet_summary.mtd_gii }} kWh/m²{% else %}N/A{% endif %}</strong>
+    <small data-kpi-gii-sub>
+      {% if fleet_summary.projected_gii != None and fleet_summary.mtd_gii != None %}
+        vs {{ fleet_summary.projected_gii }} kWh/m² projected{% if fleet_summary.gii_targeted_sites and fleet_summary.gii_targeted_sites < rows|length %} ({{ fleet_summary.gii_targeted_sites }}/{{ rows|length }} sites targeted){% endif %}
         <span class="pulse-kpi-delta {% if fleet_summary.gii_diff_pct >= 0 %}good{% else %}bad{% endif %}">
           {% if fleet_summary.gii_diff_pct >= 0 %}+{% endif %}{{ fleet_summary.gii_diff_pct }}%
         </span>
-      </small>
-    {% elif fleet_summary.projected_gii != None %}
-      <small>Projected GII: {{ fleet_summary.projected_gii }} kWh/m² · No GII logged MTD</small>
-    {% else %}
-      <small>Target: N/A (Set Projected GII in DPGR Settings)</small>
-    {% endif %}
+      {% elif fleet_summary.projected_gii != None %}
+        Projected GII: {{ fleet_summary.projected_gii }} kWh/m² · No GII logged MTD
+      {% else %}
+        Target: N/A (Set Projected GII in DPGR Settings)
+      {% endif %}
+    </small>
   </article>
 </div>
+{{ site_kpi_payload|json_script:"admin-kpi-sites" }}
 
 {% if active_tab != 'review' %}<div class="operator-main-layout admin-dash-layout"><div class="operator-main-col">{% endif %}
 <section class="panel">
@@ -727,6 +728,119 @@
           } else {
             if (btnLabel) btnLabel.textContent = checked.length + ' Sites';
             if (subEl) subEl.textContent = completed + ' completed · ' + checked.length + ' sites selected';
+          }
+          updateKpiCards(checked);
+        }
+
+        var kpiSeedEl = document.getElementById('admin-kpi-sites');
+        var kpiPayload = kpiSeedEl ? JSON.parse(kpiSeedEl.textContent || '{}') : {};
+        var kpiSitesMap = kpiPayload.sites || {};
+        var kpiDaysInMonth = kpiPayload.days_in_month || 30;
+        var kpiExportVal = document.querySelector('[data-kpi-export-val]');
+        var kpiExportSub = document.querySelector('[data-kpi-export-sub]');
+        var kpiPrVal = document.querySelector('[data-kpi-pr-val]');
+        var kpiPrSub = document.querySelector('[data-kpi-pr-sub]');
+        var kpiGiiVal = document.querySelector('[data-kpi-gii-val]');
+        var kpiGiiSub = document.querySelector('[data-kpi-gii-sub]');
+
+        function fmtPowerKwh(kwh) {
+          var n = Number(kwh || 0);
+          if (Math.abs(n) >= 100000) return (n / 1000).toFixed(2) + ' MWh';
+          return n.toFixed(1) + ' kWh';
+        }
+
+        function updateKpiCards(checkedBoxes) {
+          if (!kpiExportVal || !kpiPrVal || !kpiGiiVal) return;
+          var ids = checkedBoxes.map(function (b) { return String(b.value); });
+          var selCount = ids.length;
+          if (selCount === 0) {
+            kpiExportVal.textContent = '0.0 kWh';
+            if (kpiExportSub) kpiExportSub.textContent = 'No sites selected';
+            kpiPrVal.textContent = 'N/A';
+            if (kpiPrSub) kpiPrSub.textContent = 'No sites selected';
+            kpiGiiVal.textContent = 'N/A';
+            if (kpiGiiSub) kpiGiiSub.textContent = 'No sites selected';
+            return;
+          }
+          var totalNet = 0, targetedNet = 0, totalTarget = 0, expTargeted = 0, maxDays = 0;
+          var allPr = [], tPr = [], tProjPr = [];
+          var allGii = [], tGii = [], tProjGii = [];
+
+          ids.forEach(function (id) {
+            var d = kpiSitesMap[id];
+            if (!d) return;
+            if (d.logged_days > maxDays) maxDays = d.logged_days;
+            totalNet += Number(d.net_kwh || 0);
+            if (d.target_kwh !== null && d.target_kwh !== undefined && d.target_kwh > 0) {
+              targetedNet += Number(d.net_kwh || 0);
+              totalTarget += Number(d.target_kwh);
+              expTargeted += 1;
+            }
+            if (d.pr_pct !== null && d.pr_pct !== undefined) {
+              allPr.push(Number(d.pr_pct));
+              if (d.proj_pr !== null && d.proj_pr !== undefined && d.proj_pr > 0) {
+                tPr.push(Number(d.pr_pct));
+                tProjPr.push(Number(d.proj_pr));
+              }
+            }
+            if (d.gii !== null && d.gii !== undefined) {
+              allGii.push(Number(d.gii));
+              if (d.proj_gii !== null && d.proj_gii !== undefined && d.proj_gii > 0) {
+                tGii.push(Number(d.gii));
+                tProjGii.push(Number(d.proj_gii));
+              }
+            }
+          });
+
+          if (totalTarget > 0) {
+            kpiExportVal.textContent = fmtPowerKwh(targetedNet);
+            var expPct = ((targetedNet / totalTarget) * 100).toFixed(1);
+            var expDiff = (((targetedNet - totalTarget) / totalTarget) * 100);
+            var expCls = expDiff >= 0 ? 'good' : 'bad';
+            var expSign = expDiff >= 0 ? '+' : '';
+            var tNote = expTargeted < selCount ? ' · ' + expTargeted + '/' + selCount + ' sites targeted' : '';
+            if (kpiExportSub) {
+              kpiExportSub.innerHTML = 'vs ' + fmtPowerKwh(totalTarget) + ' target (' + expPct + '% · ' + maxDays + '/' + kpiDaysInMonth + ' days' + tNote + ') <span class="pulse-kpi-delta ' + expCls + '">' + expSign + expDiff.toFixed(1) + '%</span>';
+            }
+          } else {
+            kpiExportVal.textContent = fmtPowerKwh(totalNet);
+            if (kpiExportSub) kpiExportSub.textContent = 'Target: N/A (' + maxDays + '/' + kpiDaysInMonth + ' logged days · set in DPGR Settings)';
+          }
+
+          if (tPr.length && tProjPr.length) {
+            var avgPr = tPr.reduce(function (a, b) { return a + b; }, 0) / tPr.length;
+            var avgPPr = tProjPr.reduce(function (a, b) { return a + b; }, 0) / tProjPr.length;
+            var prDiff = avgPr - avgPPr;
+            var prCls = prDiff >= 0 ? 'good' : 'bad';
+            var prSign = prDiff >= 0 ? '+' : '';
+            var prNote = tPr.length < selCount ? ' (' + tPr.length + '/' + selCount + ' sites targeted)' : '';
+            kpiPrVal.textContent = avgPr.toFixed(1) + '%';
+            if (kpiPrSub) kpiPrSub.innerHTML = 'vs ' + avgPPr.toFixed(1) + '% projected PR' + prNote + ' <span class="pulse-kpi-delta ' + prCls + '">' + prSign + prDiff.toFixed(1) + '% pts</span>';
+          } else if (allPr.length) {
+            var avgAllPr = allPr.reduce(function (a, b) { return a + b; }, 0) / allPr.length;
+            kpiPrVal.textContent = avgAllPr.toFixed(1) + '%';
+            if (kpiPrSub) kpiPrSub.textContent = 'Target: N/A (Set Projected PR in DPGR Settings)';
+          } else {
+            kpiPrVal.textContent = 'N/A';
+            if (kpiPrSub) kpiPrSub.textContent = 'Target: N/A (Set Projected PR in DPGR Settings)';
+          }
+
+          if (tGii.length && tProjGii.length) {
+            var avgGii = tGii.reduce(function (a, b) { return a + b; }, 0) / tGii.length;
+            var avgPGii = tProjGii.reduce(function (a, b) { return a + b; }, 0) / tProjGii.length;
+            var giiDiff = ((avgGii - avgPGii) / avgPGii) * 100;
+            var giiCls = giiDiff >= 0 ? 'good' : 'bad';
+            var giiSign = giiDiff >= 0 ? '+' : '';
+            var giiNote = tGii.length < selCount ? ' (' + tGii.length + '/' + selCount + ' sites targeted)' : '';
+            kpiGiiVal.textContent = avgGii.toFixed(2) + ' kWh/m²';
+            if (kpiGiiSub) kpiGiiSub.innerHTML = 'vs ' + avgPGii.toFixed(2) + ' kWh/m² projected' + giiNote + ' <span class="pulse-kpi-delta ' + giiCls + '">' + giiSign + giiDiff.toFixed(1) + '%</span>';
+          } else if (allGii.length) {
+            var avgAllGii = allGii.reduce(function (a, b) { return a + b; }, 0) / allGii.length;
+            kpiGiiVal.textContent = avgAllGii.toFixed(2) + ' kWh/m²';
+            if (kpiGiiSub) kpiGiiSub.textContent = 'Target: N/A (Set Projected GII in DPGR Settings)';
+          } else {
+            kpiGiiVal.textContent = 'N/A';
+            if (kpiGiiSub) kpiGiiSub.textContent = 'Target: N/A (Set Projected GII in DPGR Settings)';
           }
         }
 

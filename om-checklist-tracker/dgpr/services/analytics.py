@@ -396,12 +396,25 @@ def build_solar_analytics_payload(
                 )
 
     dynamic_target_kwh = 0.0
+    targeted_pairs = []
     for sid, dt in site_logged_pairs:
         proj_kwh = target_map.get((sid, dt.year, dt.month))
         if proj_kwh is not None and proj_kwh > 0:
             dynamic_target_kwh += proj_kwh / monthrange(dt.year, dt.month)[1]
+            targeted_pairs.append((sid, dt))
 
     scaled_target_mwh = round(dynamic_target_kwh / 1000.0, 2) if dynamic_target_kwh > 0 else None
+    if scaled_target_mwh is not None and len(targeted_pairs) < len(site_logged_pairs):
+        pair_q = Q()
+        for sid, dt in targeted_pairs:
+            pair_q |= Q(site_id=sid, date=dt)
+        targeted_net_kwh = (
+            DgprDailyRecord.objects.filter(pair_q).aggregate(total=Sum("net_billed"))["total"] or 0.0
+        )
+        target_actual_mwh = round(float(targeted_net_kwh) / 1000.0, 2)
+    else:
+        target_actual_mwh = cur_tot["net_billed_mwh"]
+
     logged_yms = {(dt.year, dt.month) for dt in all_logged_dates}
     if len(logged_yms) == 1:
         yr, mo = next(iter(logged_yms))
@@ -409,12 +422,12 @@ def build_solar_analytics_payload(
     else:
         target_days_label = f"{logged_days} logged day{'s' if logged_days != 1 else ''}"
     target_diff_mwh = (
-        round(cur_tot["net_billed_mwh"] - scaled_target_mwh, 2)
+        round(target_actual_mwh - scaled_target_mwh, 2)
         if scaled_target_mwh is not None and scaled_target_mwh > 0
         else None
     )
     target_diff_pct = (
-        round(((cur_tot["net_billed_mwh"] - scaled_target_mwh) / scaled_target_mwh) * 100.0, 1)
+        round(((target_actual_mwh - scaled_target_mwh) / scaled_target_mwh) * 100.0, 1)
         if scaled_target_mwh is not None and scaled_target_mwh > 0
         else None
     )
@@ -899,7 +912,8 @@ def build_solar_analytics_payload(
             "prev_avg_irr": prev_tot["avg_irr"],
             "prev_modules_cleaned": prev_tot["modules_cleaned"],
             "target_mwh": scaled_target_mwh,
-            "target_pct": _safe_pct(cur_tot["net_billed_mwh"], scaled_target_mwh) if scaled_target_mwh else None,
+            "target_actual_mwh": target_actual_mwh,
+            "target_pct": _safe_pct(target_actual_mwh, scaled_target_mwh) if scaled_target_mwh else None,
             "target_diff_mwh": target_diff_mwh,
             "target_diff_pct": target_diff_pct,
             "logged_days": logged_days,

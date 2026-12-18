@@ -1093,5 +1093,28 @@ class DgprSystemTests(TestCase):
         self.assertContains(admin_resp, "Inverter Export vs Target (MTD)")
         self.assertContains(admin_resp, "PR Recorded vs Projected PR (MTD)")
         self.assertContains(admin_resp, "Irradiation (GII) vs Projected GII (MTD)")
+        self.assertContains(admin_resp, 'id="admin-kpi-sites"')
+
+        # Apples-to-apples: if another site has generation but NO target, Analytics & Admin only compare targeted sites
+        from checklist.models import Site as _Site
+        untargeted_site = _Site.objects.create(name="Untargeted Plant", active=True)
+        DgprDailyRecord.objects.create(
+            site=untargeted_site,
+            date=date(2026, 12, 1),
+            net_billed=9000.0,
+            irradiation=4.0,
+        )
+        DgprMonthlyTarget.objects.create(
+            site=self.dhansa,
+            year=2026,
+            month=12,
+            projected_generation_kwh=31000.0,
+        )
+        fleet_resp = self.client.get("/api/analytics/?range=30")
+        self.assertEqual(fleet_resp.status_code, 200)
+        fleet_sum = fleet_resp.json()["summary"]
+        self.assertEqual(fleet_sum["target_mwh"], 2.0)
+        self.assertEqual(fleet_sum["target_actual_mwh"], 2.4)
+        self.assertEqual(fleet_sum["target_pct"], 120.0)
 
 

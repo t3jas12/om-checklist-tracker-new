@@ -1224,11 +1224,18 @@ def dashboard(request):
         } if active_site_ids else {}
 
         mtd_net_kwh = 0.0
+        mtd_targeted_net_kwh = 0.0
         mtd_target_kwh = 0.0
-        site_pr_values = []
-        proj_pr_values = []
-        site_irr_values = []
-        proj_gii_values = []
+        export_targeted_sites = 0
+        all_pr_values = []
+        targeted_pr_values = []
+        targeted_proj_pr_values = []
+        all_proj_pr_values = []
+        all_gii_values = []
+        targeted_gii_values = []
+        targeted_proj_gii_values = []
+        all_proj_gii_values = []
+        site_kpi_data = {}
 
         for mr in mtd_rows:
             sid = mr["site_id"]
@@ -1236,39 +1243,78 @@ def dashboard(request):
             s_net = float(mr["net_kwh"] or 0.0)
             s_irr = float(mr["irr_sum"] or 0.0)
             mtd_net_kwh += s_net
-            if l_days > 0:
-                site_irr_values.append(s_irr)
 
             dc = site_dc_map.get(sid, 0.0)
-            if dc > 0 and s_irr > 0:
-                site_pr_values.append((s_net / (dc * s_irr)) * 100.0)
+            s_pr = (s_net / (dc * s_irr)) * 100.0 if (dc > 0 and s_irr > 0) else None
+            if s_pr is not None:
+                all_pr_values.append(s_pr)
+            if l_days > 0:
+                all_gii_values.append(s_irr)
 
             t_obj = target_by_site.get(sid)
+            s_target_kwh = None
+            s_proj_pr = None
+            s_proj_gii = None
             if t_obj and l_days > 0:
                 if t_obj.projected_generation_kwh and t_obj.projected_generation_kwh > 0:
-                    mtd_target_kwh += (float(t_obj.projected_generation_kwh) / days_in_cur_month) * l_days
+                    s_target_kwh = (float(t_obj.projected_generation_kwh) / days_in_cur_month) * l_days
+                    mtd_target_kwh += s_target_kwh
+                    mtd_targeted_net_kwh += s_net
+                    export_targeted_sites += 1
                 if t_obj.projected_pr is not None and t_obj.projected_pr > 0:
-                    proj_pr_values.append(float(t_obj.projected_pr))
+                    s_proj_pr = float(t_obj.projected_pr)
+                    all_proj_pr_values.append(s_proj_pr)
+                    if s_pr is not None:
+                        targeted_pr_values.append(s_pr)
+                        targeted_proj_pr_values.append(s_proj_pr)
                 if t_obj.projected_gii is not None and t_obj.projected_gii > 0:
-                    proj_gii_values.append((float(t_obj.projected_gii) / days_in_cur_month) * l_days)
+                    s_proj_gii = (float(t_obj.projected_gii) / days_in_cur_month) * l_days
+                    all_proj_gii_values.append(s_proj_gii)
+                    targeted_gii_values.append(s_irr)
+                    targeted_proj_gii_values.append(s_proj_gii)
+
+            site_kpi_data[str(sid)] = {
+                "net_kwh": round(s_net, 2),
+                "target_kwh": round(s_target_kwh, 2) if s_target_kwh is not None else None,
+                "pr_pct": round(s_pr, 2) if s_pr is not None else None,
+                "proj_pr": round(s_proj_pr, 2) if s_proj_pr is not None else None,
+                "gii": round(s_irr, 2) if l_days > 0 else None,
+                "proj_gii": round(s_proj_gii, 2) if s_proj_gii is not None else None,
+                "logged_days": l_days,
+            }
 
         has_export_target = mtd_target_kwh > 0
-        export_target_pct = round((mtd_net_kwh / mtd_target_kwh) * 100.0, 1) if has_export_target else None
-        export_diff_kwh = round(mtd_net_kwh - mtd_target_kwh, 1) if has_export_target else None
+        display_net_kwh = mtd_targeted_net_kwh if has_export_target else mtd_net_kwh
+        export_target_pct = round((display_net_kwh / mtd_target_kwh) * 100.0, 1) if has_export_target else None
+        export_diff_kwh = round(display_net_kwh - mtd_target_kwh, 1) if has_export_target else None
         export_diff_pct = (
-            round(((mtd_net_kwh - mtd_target_kwh) / mtd_target_kwh) * 100.0, 1)
+            round(((display_net_kwh - mtd_target_kwh) / mtd_target_kwh) * 100.0, 1)
             if has_export_target
             else None
         )
-        mtd_pr_pct = round(sum(site_pr_values) / len(site_pr_values), 1) if site_pr_values else None
-        projected_pr_pct = round(sum(proj_pr_values) / len(proj_pr_values), 1) if proj_pr_values else None
+
+        if targeted_pr_values and targeted_proj_pr_values:
+            mtd_pr_pct = round(sum(targeted_pr_values) / len(targeted_pr_values), 1)
+            projected_pr_pct = round(sum(targeted_proj_pr_values) / len(targeted_proj_pr_values), 1)
+            pr_targeted_sites = len(targeted_pr_values)
+        else:
+            mtd_pr_pct = round(sum(all_pr_values) / len(all_pr_values), 1) if all_pr_values else None
+            projected_pr_pct = round(sum(all_proj_pr_values) / len(all_proj_pr_values), 1) if all_proj_pr_values else None
+            pr_targeted_sites = 0
         pr_diff_pts = (
             round(mtd_pr_pct - projected_pr_pct, 1)
             if (mtd_pr_pct is not None and projected_pr_pct is not None)
             else None
         )
-        mtd_gii = round(sum(site_irr_values) / len(site_irr_values), 2) if site_irr_values else None
-        projected_gii = round(sum(proj_gii_values) / len(proj_gii_values), 2) if proj_gii_values else None
+
+        if targeted_gii_values and targeted_proj_gii_values:
+            mtd_gii = round(sum(targeted_gii_values) / len(targeted_gii_values), 2)
+            projected_gii = round(sum(targeted_proj_gii_values) / len(targeted_proj_gii_values), 2)
+            gii_targeted_sites = len(targeted_gii_values)
+        else:
+            mtd_gii = round(sum(all_gii_values) / len(all_gii_values), 2) if all_gii_values else None
+            projected_gii = round(sum(all_proj_gii_values) / len(all_proj_gii_values), 2) if all_proj_gii_values else None
+            gii_targeted_sites = 0
         gii_diff = (
             round(mtd_gii - projected_gii, 2)
             if (mtd_gii is not None and projected_gii is not None)
@@ -1296,18 +1342,26 @@ def dashboard(request):
             "non_op_total": fleet_non_op_total,
             "mtd_days": mtd_distinct_days,
             "days_in_month": days_in_cur_month,
-            "mtd_net_kwh": round(mtd_net_kwh, 1),
+            "mtd_net_kwh": round(display_net_kwh, 1),
             "mtd_target_kwh": round(mtd_target_kwh, 1) if has_export_target else None,
             "export_target_pct": export_target_pct,
             "export_diff_kwh": export_diff_kwh,
             "export_diff_pct": export_diff_pct,
+            "export_targeted_sites": export_targeted_sites,
             "mtd_pr_pct": mtd_pr_pct,
             "projected_pr_pct": projected_pr_pct,
             "pr_diff_pts": pr_diff_pts,
+            "pr_targeted_sites": pr_targeted_sites,
             "mtd_gii": mtd_gii,
             "projected_gii": projected_gii,
             "gii_diff": gii_diff,
             "gii_diff_pct": gii_diff_pct,
+            "gii_targeted_sites": gii_targeted_sites,
+        }
+        site_kpi_payload = {
+            "days_in_month": days_in_cur_month,
+            "mtd_days": mtd_distinct_days,
+            "sites": site_kpi_data,
         }
 
         # Inline review tab data (only queried when review tab is active)
@@ -1366,6 +1420,7 @@ def dashboard(request):
         return render(request, "checklist/admin_dashboard.html", {
             "rows": rows,
             "fleet_summary": fleet_summary,
+            "site_kpi_payload": site_kpi_payload,
             "fleet_rankings": fleet_rankings,
             "admin_calendar": admin_calendar,
             "repeated_issue_alerts": repeated_issue_alerts,

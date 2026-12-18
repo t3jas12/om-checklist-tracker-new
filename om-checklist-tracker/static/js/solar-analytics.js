@@ -712,9 +712,12 @@
       `;
       })();
 
+      const targetActualMwh = hasTarget && s.target_actual_mwh !== undefined && s.target_actual_mwh !== null
+        ? Number(s.target_actual_mwh)
+        : Number(s.net_billed_mwh || 0);
       const targetVarianceHtml = hasTarget
         ? (() => {
-            const diff = Number(s.net_billed_mwh || 0) - Number(s.target_mwh || 0);
+            const diff = targetActualMwh - Number(s.target_mwh || 0);
             const diffPct = s.target_diff_pct !== null && s.target_diff_pct !== undefined
               ? s.target_diff_pct
               : ((diff / s.target_mwh) * 100);
@@ -823,7 +826,7 @@
               <div class="ixd-card-head">
                 <div>
                   <h2>Target Achievement</h2>
-                  <p class="sub">${fmtNum(s.net_billed_mwh, 2)} MWh vs ${hasTarget ? `${fmtNum(s.target_mwh, 2)} MWh target` : 'N/A target'}${s.target_days_label ? ` (${s.target_days_label})` : ''}</p>
+                  <p class="sub">${fmtNum(targetActualMwh, 2)} MWh vs ${hasTarget ? `${fmtNum(s.target_mwh, 2)} MWh target` : 'N/A target'}${s.target_days_label ? ` (${s.target_days_label})` : ''}</p>
                 </div>
               </div>
               <div class="ixd-ring-box">
@@ -835,7 +838,7 @@
                 </svg>
                 <div class="center" title="${hasTarget ? `Target: ${fmtNum(s.target_mwh, 2)} MWh` : 'Target: N/A'}">
                   ${hasTarget
-                    ? `<strong>${fmtNum(s.target_pct || 0, 0)}%</strong><small>${fmtNum(s.net_billed_mwh, 1)} MWh</small>`
+                    ? `<strong>${fmtNum(s.target_pct || 0, 0)}%</strong><small>${fmtNum(targetActualMwh, 1)} MWh</small>`
                     : `<strong>${fmtNum(s.net_billed_mwh, 1)}</strong><small>MWh Exported</small>`}
                   <span class="ixd-ring-hover-tip">${hasTarget ? `Target: ${fmtNum(s.target_mwh, 2)} MWh` : 'Target: N/A'}</span>
                 </div>
