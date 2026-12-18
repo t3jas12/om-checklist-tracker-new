@@ -993,6 +993,19 @@
       <label>4. Projected GII (Irradiation kWh/m²) <span class="help-text">Target Global Inclined Irradiation for {{ month_name }}</span></label>{{ settings_form.projected_gii }}
       <button class="button primary full" type="submit">Save Settings</button>
     </form>
+
+    <hr style="margin: 1.25rem 0; border: 0; border-top: 1px solid var(--line);">
+    <h3 style="margin: 0 0 0.35rem 0; font-size: 1rem;">Upload 25-Year Projection Sheet (.xlsx)</h3>
+    <p style="margin: 0 0 0.75rem 0; font-size: 0.85rem; color: var(--muted);">
+      Upload the site's 25-year projection workbook (Sheet 1). Automatically populates Projected PR (%), Projected Generation (kWh), and Projected GII (kWh/m²) for every month.
+    </p>
+    <form method="post" action="{% url 'dgpr:upload-projection' %}" enctype="multipart/form-data">
+      {% csrf_token %}
+      <input type="hidden" name="site" value="{{ site.id }}">
+      <input type="hidden" name="month" value="{{ month_str }}">
+      <input type="file" name="projection_file" accept=".xlsx" required style="margin-bottom: 0.75rem;">
+      <button class="button secondary full" type="submit">Upload Projection Workbook</button>
+    </form>
   </section>
 
   <section class="panel">

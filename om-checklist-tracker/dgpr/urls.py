@@ -9,6 +9,7 @@ urlpatterns = [
     path("daily/save/", views.save_daily, name="save-daily"),
     path("lowest-remark/save/", views.save_lowest_inverter_remark, name="save-lowest-remark"),
     path("settings/save/", views.save_settings, name="save-settings"),
+    path("settings/upload-projection/", views.upload_projection_sheet, name="upload-projection"),
     path("setup/", views.setup_view, name="setup"),
     path("setup/inverter/add/", views.add_inverter, name="add-inverter"),
     path("setup/inverter/<int:inverter_id>/delete/", views.delete_inverter, name="delete-inverter"),
