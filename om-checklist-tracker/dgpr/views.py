@@ -597,6 +597,49 @@ def save_settings(request):
 
 
 @_dgpr_admin_required
+@require_POST
+def upload_projection_sheet(request):
+    _, site, year, month, month_str, month_name = _resolve_site_and_month(request)
+    if not site:
+        messages.error(request, "Create an active site first.")
+        return redirect("manage-sites")
+
+    uploaded = request.FILES.get("projection_file")
+    if not uploaded:
+        messages.error(request, "Please select an .xlsx projection workbook to upload.")
+        return _dgpr_redirect(site.id, month_str, tab="settings")
+
+    from dgpr.services.projections import parse_projection_workbook
+
+    try:
+        rows = parse_projection_workbook(uploaded)
+    except Exception as exc:
+        messages.error(request, f"Could not parse projection workbook: {exc}")
+        return _dgpr_redirect(site.id, month_str, tab="settings")
+
+    with transaction.atomic():
+        for row in rows:
+            DgprMonthlyTarget.objects.update_or_create(
+                site=site,
+                year=row["year"],
+                month=row["month"],
+                defaults={
+                    "projected_pr": row["projected_pr"],
+                    "projected_generation_kwh": row["projected_generation_kwh"],
+                    "projected_gii": row["projected_gii"],
+                },
+            )
+
+    years = sorted({r["year"] for r in rows})
+    yr_span = f"{years[0]}–{years[-1]}" if len(years) > 1 else str(years[0])
+    messages.success(
+        request,
+        f"Imported {len(rows)} monthly projections ({yr_span}) for {site.name}. Current month ({month_name}) targets are now active.",
+    )
+    return _dgpr_redirect(site.id, month_str, tab="settings")
+
+
+@_dgpr_admin_required
 def setup_view(request):
     sites, site, year, month, month_str, month_name = _resolve_site_and_month(request)
     if not site:
