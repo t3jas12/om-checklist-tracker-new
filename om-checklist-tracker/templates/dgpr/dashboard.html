@@ -1006,11 +1006,25 @@
       <input type="file" name="projection_file" accept=".xlsx" required style="margin-bottom: 0.75rem;">
       <button class="button secondary full" type="submit">Upload Projection Workbook</button>
     </form>
+    <form method="post" action="{% url 'dgpr:delete-projections' %}" style="margin-top: 0.5rem;" onsubmit="return confirm('Delete all uploaded/saved projections for {{ site.name }} across all years?');">
+      {% csrf_token %}
+      <input type="hidden" name="site" value="{{ site.id }}">
+      <input type="hidden" name="month" value="{{ month_str }}">
+      <button class="button danger full" type="submit" style="background: #b5473d; color: #fff; border-color: #b5473d;">Delete All Projections</button>
+    </form>
   </section>
 
   <section class="panel">
-    <div class="panel-head">
+    <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;">
       <div><h2>Configured Settings vs Actual ({{ month_name }})</h2><p>Summary of configured site tariff and monthly projected benchmarks</p></div>
+      <div style="display:flex;align-items:center;gap:0.5rem;">
+        <form method="get" style="display:flex;align-items:center;gap:0.35rem;margin:0;">
+          <input type="hidden" name="site" value="{{ site.id }}">
+          <input type="hidden" name="tab" value="settings">
+          <input type="month" name="month" value="{{ month_str }}" style="padding:0.35rem 0.5rem;border-radius:6px;border:1px solid var(--line);font-size:0.82rem;">
+          <button class="button secondary" type="submit" style="padding:0.35rem 0.7rem;font-size:0.82rem;">Edit Month</button>
+        </form>
+      </div>
     </div>
     <div class="table-wrap">
       <table>
