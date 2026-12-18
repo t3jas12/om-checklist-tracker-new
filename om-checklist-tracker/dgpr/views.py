@@ -640,6 +640,22 @@ def upload_projection_sheet(request):
 
 
 @_dgpr_admin_required
+@require_POST
+def delete_projections(request):
+    _, site, _, _, month_str, _ = _resolve_site_and_month(request)
+    if not site:
+        messages.error(request, "Create an active site first.")
+        return redirect("manage-sites")
+
+    deleted_count, _ = DgprMonthlyTarget.objects.filter(site=site).delete()
+    if deleted_count:
+        messages.success(request, f"Deleted all {deleted_count} monthly projection entries for {site.name}.")
+    else:
+        messages.info(request, f"No saved projections found for {site.name}.")
+    return _dgpr_redirect(site.id, month_str, tab="settings")
+
+
+@_dgpr_admin_required
 def setup_view(request):
     sites, site, year, month, month_str, month_name = _resolve_site_and_month(request)
     if not site:
