@@ -745,7 +745,7 @@
 
         function fmtPowerKwh(kwh) {
           var n = Number(kwh || 0);
-          if (Math.abs(n) >= 100000) return (n / 1000).toFixed(2) + ' MWh';
+          if (Math.abs(n) >= 100000000) return (n / 1000).toFixed(3) + ' MWh';
           return n.toFixed(1) + ' kWh';
         }
 

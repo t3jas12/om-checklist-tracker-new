@@ -80,8 +80,8 @@ _MEGA_UNIT_MAP = {
 @register.filter
 def fmt_power_kpi(value, spec="kW,1"):
     """
-    Format power/energy KPI values. When the integer part exceeds 5 digits (>= 100,000),
-    automatically convert kW/kWp/kWh to MW/MWp/MWh rounded to 2 decimal places.
+    Format power/energy KPI values. When the integer part exceeds 8 digits (>= 100,000,000),
+    automatically convert kW/kWp/kWh to MW/MWp/MWh rounded to 3 decimal places.
     """
     if value is None or value == "":
         return "—"
@@ -97,7 +97,7 @@ def fmt_power_kpi(value, spec="kW,1"):
     except ValueError:
         dec = 1
 
-    if abs(num) >= 100000:
+    if abs(num) >= 100000000:
         mw_unit = _MEGA_UNIT_MAP.get(base_unit.lower(), "MW")
-        return f"{num / 1000.0:.2f} {mw_unit}"
+        return f"{num / 1000.0:.3f} {mw_unit}"
     return f"{num:.{dec}f} {base_unit}"

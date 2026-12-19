@@ -20,10 +20,10 @@
 
   function fmtPowerKpi(v, baseUnit = 'kW', dec = 1) {
     const num = Number(v || 0);
-    if (Math.abs(num) >= 100000) {
+    if (Math.abs(num) >= 100000000) {
       const unitMap = { kw: 'MW', kwp: 'MWp', kwh: 'MWh' };
       const mwUnit = unitMap[String(baseUnit).toLowerCase()] || 'MW';
-      return `${fmtNum(num / 1000, 2)} ${mwUnit}`;
+      return `${fmtNum(num / 1000, 3)} ${mwUnit}`;
     }
     return `${fmtNum(num, dec)} ${baseUnit}`;
   }
@@ -626,7 +626,19 @@
         const cmpSites = [...cmpFiltered]
           .filter((s) => (Number(s[this.barMetric]) || 0) > 0)
           .sort((a, b) => (b[this.barMetric] || 0) - (a[this.barMetric] || 0));
-        const cmpMaxVal = Math.max(...cmpSites.map((s) => s[this.barMetric] || 0), 1);
+        const cmpVals = cmpSites.map((s) => Number(s[this.barMetric]) || 0);
+        const cmpMaxVal = Math.max(...cmpVals, 1);
+        const cmpMinVal = cmpVals.length ? Math.min(...cmpVals) : 0;
+        const cmpSpread = cmpMaxVal > 0 ? (cmpMaxVal - cmpMinVal) / cmpMaxVal : 0;
+        const useRelativeZoom = cmpSites.length >= 2 && cmpMaxVal > cmpMinVal && cmpSpread < 0.35;
+        const barHeightPct = (v) => {
+          if (v <= 0) return 2;
+          if (cmpSites.length <= 1 || cmpMaxVal === cmpMinVal) return 82;
+          if (useRelativeZoom) {
+            return Math.round(28 + ((v - cmpMinVal) / (cmpMaxVal - cmpMinVal)) * 56);
+          }
+          return Math.max(8, Math.round((v / cmpMaxVal) * 84));
+        };
         const cmpTotalVal = cmpSites.reduce((acc, s) => acc + (s[this.barMetric] || 0), 0);
         const cmpActiveSite = this.selectedSiteIdx !== null && cmpSites[this.selectedSiteIdx] ? cmpSites[this.selectedSiteIdx] : null;
         return `
@@ -668,7 +680,7 @@
                 </div>
               </div>
               <div class="ixd-b-cap">
-                <span>${metricLabels[this.barMetric].label}</span>
+                <span>${metricLabels[this.barMetric].label}${useRelativeZoom ? ' · Relative scale' : ''}</span>
               </div>
               <div class="ixd-b-chart" data-ixd-site-bars>
                 ${cmpSites.length
@@ -683,7 +695,7 @@
                     : '';
                 const deltaTitle =
                   delta !== null && delta !== undefined ? ` (${delta >= 0 ? '+' : ''}${fmtNum(delta, 1)}% vs last month)` : '';
-                const hPct = val > 0 ? Math.max(4, Math.round((val / cmpMaxVal) * 82)) : 2;
+                const hPct = barHeightPct(val);
                 const rawMeta = ` · Gen: ${fmtNum(site.gen_mwh, 2)} MWh · Export: ${fmtNum(site.net_billed_mwh, 2)} MWh${site.dc_kwp ? ` · DC: ${fmtNum(site.dc_kwp, 1)} kWp` : ''}`;
                 return `<div class="ixd-b-col ${this.selectedSiteIdx === idx ? 'on' : ''}" data-site-idx="${idx}" title="${site.name}: ${fmtNum(val, 2)} ${metricLabels[this.barMetric].unit}${deltaTitle}${rawMeta}" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;">
                             <span style="font:600 11px Manrope,sans-serif;color:var(--text);margin-bottom:4px;white-space:nowrap;">${fmtNum(val, 2)}${deltaHtml}</span>

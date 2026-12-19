@@ -2781,10 +2781,11 @@ class SessionSecurityAndNavigationTests(TestCase):
         from checklist.templatetags.checklist_tags import fmt_power_kpi
 
         self.assertEqual(fmt_power_kpi(14840.0, "kWp,1"), "14840.0 kWp")
-        self.assertEqual(fmt_power_kpi(99999.0, "kW,0"), "99999 kW")
-        self.assertEqual(fmt_power_kpi(100000.0, "kW,1"), "100.00 MW")
-        self.assertEqual(fmt_power_kpi(125430.5, "kWh,1"), "125.43 MWh")
-        self.assertEqual(fmt_power_kpi(105500.0, "kWp,1"), "105.50 MWp")
+        self.assertEqual(fmt_power_kpi(125430.5, "kWh,1"), "125430.5 kWh")
+        self.assertEqual(fmt_power_kpi(99999999.0, "kW,0"), "99999999 kW")
+        self.assertEqual(fmt_power_kpi(100000000.0, "kW,1"), "100000.000 MW")
+        self.assertEqual(fmt_power_kpi(125430500.0, "kWh,1"), "125430.500 MWh")
+        self.assertEqual(fmt_power_kpi(105500000.0, "kWp,1"), "105500.000 MWp")
 
 
 class AdminShiftCalendarTests(TestCase):
