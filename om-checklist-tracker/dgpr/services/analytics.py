@@ -510,6 +510,7 @@ def build_solar_analytics_payload(
         dc_kwp = site_dc_kwp.get(s.id, 0.0)
         irr_sum = float(r_rec.get("irr_sum") or 0.0)
         specific_yield = round(gen_kwh / dc_kwp, 2) if dc_kwp > 0 else 0.0
+        export_yield = round(net_kwh / dc_kwp, 2) if dc_kwp > 0 else 0.0
         pr_pct = round((gen_kwh / (dc_kwp * irr_sum)) * 100.0, 1) if (dc_kwp > 0 and irr_sum > 0) else 0.0
         recs = int(r_rec.get("recs") or 0)
         on_time = int(r_rec.get("on_time") or 0)
@@ -530,6 +531,7 @@ def build_solar_analytics_payload(
                 "gen_mwh": round(gen_kwh / 1000.0, 2),
                 "net_billed_mwh": round(net_kwh / 1000.0, 2),
                 "specific_yield": specific_yield,
+                "export_yield": export_yield,
                 "avg_irradiation": round(float(r_rec.get("irr_avg") or 0.0), 2),
                 "pr_pct": min(100.0, pr_pct),
                 "mtd_pr_pct": min(100.0, mtd_pr_pct),
@@ -738,6 +740,7 @@ def build_solar_analytics_payload(
                 dc_kwp = site_dc_kwp.get(s.id, 0.0)
                 irr_sum = float(r_rec.get("irr_sum") or 0.0)
                 specific_yield = round(gen_kwh / dc_kwp, 2) if dc_kwp > 0 else 0.0
+                export_yield = round(net_kwh / dc_kwp, 2) if dc_kwp > 0 else 0.0
                 pr_pct = round((gen_kwh / (dc_kwp * irr_sum)) * 100.0, 1) if (dc_kwp > 0 and irr_sum > 0) else 0.0
                 recs = int(r_rec.get("recs") or 0)
                 on_time = int(r_rec.get("on_time") or 0)
@@ -747,19 +750,23 @@ def build_solar_analytics_payload(
                 p_gen_kwh = float(p_inv_rows.get(s.id, {}).get("gen_kwh") or 0.0)
                 p_net_kwh = float(p_rec_rows.get(s.id, {}).get("net_kwh") or 0.0)
                 p_yield = round(p_gen_kwh / dc_kwp, 2) if dc_kwp > 0 else 0.0
+                p_export_yield = round(p_net_kwh / dc_kwp, 2) if dc_kwp > 0 else 0.0
                 out.append(
                     {
                         "id": s.id,
                         "name": s.name,
+                        "dc_kwp": round(dc_kwp, 1),
                         "gen_mwh": round(gen_kwh / 1000.0, 2),
                         "net_billed_mwh": round(net_kwh / 1000.0, 2),
                         "specific_yield": specific_yield,
+                        "export_yield": export_yield,
                         "pr_pct": min(100.0, pr_pct),
                         "mtd_pr_pct": min(100.0, mtd_pr_pct),
                         "on_time_dgpr_pct": _safe_pct(on_time, recs),
                         "gen_mwh_delta_pct": _pct_delta(round(gen_kwh / 1000.0, 2), round(p_gen_kwh / 1000.0, 2)) if include_prev_month else None,
                         "net_billed_mwh_delta_pct": _pct_delta(round(net_kwh / 1000.0, 2), round(p_net_kwh / 1000.0, 2)) if include_prev_month else None,
                         "specific_yield_delta_pct": _pct_delta(specific_yield, p_yield) if include_prev_month else None,
+                        "export_yield_delta_pct": _pct_delta(export_yield, p_export_yield) if include_prev_month else None,
                     }
                 )
             return out

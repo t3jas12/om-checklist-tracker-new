@@ -47,7 +47,7 @@
       this.root = root;
       this.data = initialData;
       this.activeTab = 'overview';
-      this.barMetric = 'gen_mwh'; // 'gen_mwh' | 'net_billed_mwh' | 'specific_yield'
+      this.barMetric = 'specific_yield'; // 'specific_yield' | 'export_yield'
       this.selectedSiteIdx = null;
       this.selectedRange = initialData.range_days || 30;
       this.customStart = initialData.start_date || '';
@@ -495,9 +495,10 @@
       const dash = ((pct / 100) * circ).toFixed(2);
 
       const metricLabels = {
+        specific_yield: { label: 'Gen Yield (kWh/kWp)', unit: 'kWh/kWp' },
+        export_yield: { label: 'Export Yield (kWh/kWp)', unit: 'kWh/kWp' },
         gen_mwh: { label: 'Inv Generation (MWh)', unit: 'MWh' },
         net_billed_mwh: { label: 'Inv Export (MWh)', unit: 'MWh' },
-        specific_yield: { label: 'Specific Yield (kWh/kWp)', unit: 'kWh/kWp' },
       };
 
       const maxSiteVal = Math.max(...sites.map((x) => x[this.barMetric] || 0), 1);
@@ -621,7 +622,10 @@
       const siteComparisonCardHtml = (() => {
         const cmpSource = this.data.cmp_sites || sites;
         const hasCmpFilter = this.cmpSiteIds && this.cmpSiteIds.size > 0;
-        const cmpSites = hasCmpFilter ? cmpSource.filter((s) => this.cmpSiteIds.has(String(s.id))) : cmpSource;
+        const cmpFiltered = hasCmpFilter ? cmpSource.filter((s) => this.cmpSiteIds.has(String(s.id))) : cmpSource;
+        const cmpSites = [...cmpFiltered]
+          .filter((s) => (Number(s[this.barMetric]) || 0) > 0)
+          .sort((a, b) => (b[this.barMetric] || 0) - (a[this.barMetric] || 0));
         const cmpMaxVal = Math.max(...cmpSites.map((s) => s[this.barMetric] || 0), 1);
         const cmpTotalVal = cmpSites.reduce((acc, s) => acc + (s[this.barMetric] || 0), 0);
         const cmpActiveSite = this.selectedSiteIdx !== null && cmpSites[this.selectedSiteIdx] ? cmpSites[this.selectedSiteIdx] : null;
@@ -632,8 +636,8 @@
                   <h2>Site Comparison</h2>
                 </div>
                 <div class="ixd-seg ixd-glass" role="group" data-ixd-bar-metric>
-                  <button type="button" data-metric="gen_mwh" aria-pressed="${this.barMetric === 'gen_mwh'}">Inv Generation (MWh)</button>
-                  <button type="button" data-metric="net_billed_mwh" aria-pressed="${this.barMetric === 'net_billed_mwh'}">Inv Export (MWh)</button>
+                  <button type="button" data-metric="specific_yield" aria-pressed="${this.barMetric === 'specific_yield'}">Gen Yield (kWh/kWp)</button>
+                  <button type="button" data-metric="export_yield" aria-pressed="${this.barMetric === 'export_yield'}">Export Yield (kWh/kWp)</button>
                 </div>
               </div>
               <div style="display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap;margin-top:8px;">
@@ -680,8 +684,9 @@
                 const deltaTitle =
                   delta !== null && delta !== undefined ? ` (${delta >= 0 ? '+' : ''}${fmtNum(delta, 1)}% vs last month)` : '';
                 const hPct = val > 0 ? Math.max(4, Math.round((val / cmpMaxVal) * 82)) : 2;
-                return `<div class="ixd-b-col ${this.selectedSiteIdx === idx ? 'on' : ''}" data-site-idx="${idx}" title="${site.name}: ${fmtNum(val, 2)} ${metricLabels[this.barMetric].unit}${deltaTitle}" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;">
-                            <span style="font:600 11px Manrope,sans-serif;color:var(--text);margin-bottom:4px;white-space:nowrap;">${fmtNum(val, 1)}${deltaHtml}</span>
+                const rawMeta = ` · Gen: ${fmtNum(site.gen_mwh, 2)} MWh · Export: ${fmtNum(site.net_billed_mwh, 2)} MWh${site.dc_kwp ? ` · DC: ${fmtNum(site.dc_kwp, 1)} kWp` : ''}`;
+                return `<div class="ixd-b-col ${this.selectedSiteIdx === idx ? 'on' : ''}" data-site-idx="${idx}" title="${site.name}: ${fmtNum(val, 2)} ${metricLabels[this.barMetric].unit}${deltaTitle}${rawMeta}" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;">
+                            <span style="font:600 11px Manrope,sans-serif;color:var(--text);margin-bottom:4px;white-space:nowrap;">${fmtNum(val, 2)}${deltaHtml}</span>
                             <div class="ixd-b-bar" style="height:${hPct}%; background: linear-gradient(180deg, var(--cat-1), color-mix(in srgb, var(--cat-1) 40%, transparent));"></div>
                           </div>`;
               })
@@ -696,13 +701,13 @@
                 <summary>Show site comparison table</summary>
                 <table>
                   <thead>
-                    <tr><th>Site</th><th>Gen (MWh)</th><th>Net Billed (MWh)</th><th>Yield (kWh/kWp)</th><th>PR %</th></tr>
+                    <tr><th>Site</th><th>Gen Yield (kWh/kWp)</th><th>Export Yield (kWh/kWp)</th><th>Gen (MWh)</th><th>Export (MWh)</th><th>PR %</th></tr>
                   </thead>
                   <tbody>
                     ${cmpSites
             .map(
               (st) =>
-                `<tr><td>${st.name}</td><td>${fmtNum(st.gen_mwh, 2)}</td><td>${fmtNum(st.net_billed_mwh, 2)}</td><td>${fmtNum(st.specific_yield, 2)}</td><td>${fmtNum(st.pr_pct, 1)}%</td></tr>`
+                `<tr><td>${st.name}</td><td>${fmtNum(st.specific_yield, 2)}</td><td>${fmtNum(st.export_yield, 2)}</td><td>${fmtNum(st.gen_mwh, 2)}</td><td>${fmtNum(st.net_billed_mwh, 2)}</td><td>${fmtNum(st.pr_pct, 1)}%</td></tr>`
             )
             .join('')}
                   </tbody>
@@ -890,9 +895,10 @@
               ${(() => {
           const sourceSites = this.data.health_sites || sites;
           const hasFilter = this.healthSiteIds && this.healthSiteIds.size > 0;
-          const healthSites = hasFilter ? sourceSites.filter((s) => this.healthSiteIds.has(String(s.id))) : sourceSites;
+          const healthSites = (hasFilter ? sourceSites.filter((s) => this.healthSiteIds.has(String(s.id))) : sourceSites)
+            .filter((s) => (Number(s.pr_pct) || 0) > 0);
           if (!healthSites.length) {
-            return '<p class="sub" style="margin-top:16px;">No site data available.</p>';
+            return '<p class="sub" style="margin-top:16px;">No site data available in this period.</p>';
           }
           const mtdVals = healthSites.map((s) => Number(s.mtd_pr_pct || 0));
           const mtdPrAvg = mtdVals.length ? mtdVals.reduce((a, b) => a + b, 0) / mtdVals.length : 0;
@@ -1259,18 +1265,24 @@
                 </div>
               </div>
               <div class="ixd-rank-list">
-                ${sites
-          .slice()
-          .sort((a, b) => b.gen_mwh - a.gen_mwh)
-          .map((st, idx) => {
-            const share = (st.gen_mwh / totalSiteGen) * 100;
-            return `<div class="ixd-rk">
-                      <span>${st.name}</span>
-                      <span class="ixd-rk-val">${fmtNum(st.gen_mwh, 2)} MWh (${fmtNum(share, 1)}%)</span>
-                      <span class="ixd-rk-bar"><i style="width:${share.toFixed(1)}%; background:${CAT_COLORS[idx % CAT_COLORS.length]};"></i></span>
-                    </div>`;
-          })
-          .join('')}
+                ${(() => {
+          const genSites = sites
+            .filter((s) => (Number(s.gen_mwh) || 0) > 0)
+            .sort((a, b) => b.gen_mwh - a.gen_mwh);
+          if (!genSites.length) {
+            return '<p class="sub">No site generation data in this period.</p>';
+          }
+          return genSites
+            .map((st, idx) => {
+              const share = (st.gen_mwh / totalSiteGen) * 100;
+              return `<div class="ixd-rk">
+                        <span>${st.name}</span>
+                        <span class="ixd-rk-val">${fmtNum(st.gen_mwh, 2)} MWh (${fmtNum(share, 1)}%)</span>
+                        <span class="ixd-rk-bar"><i style="width:${share.toFixed(1)}%; background:${CAT_COLORS[idx % CAT_COLORS.length]};"></i></span>
+                      </div>`;
+            })
+            .join('');
+        })()}
               </div>
             </article>
 
@@ -1282,18 +1294,24 @@
                 </div>
               </div>
               <div class="ixd-rank-list">
-                ${sites
-          .slice()
-          .sort((a, b) => b.specific_yield - a.specific_yield)
-          .map((st, idx) => {
-            const w = (st.specific_yield / maxYield) * 100;
-            return `<div class="ixd-rk">
-                      <span>${st.name} (${fmtPowerKpi(st.dc_kwp, 'kWp', 0)})</span>
-                      <span class="ixd-rk-val">${fmtNum(st.specific_yield, 2)} kWh/kWp</span>
-                      <span class="ixd-rk-bar"><i style="width:${w.toFixed(1)}%; background:${CAT_COLORS[(idx + 1) % CAT_COLORS.length]};"></i></span>
-                    </div>`;
-          })
-          .join('')}
+                ${(() => {
+          const yieldSites = sites
+            .filter((s) => (Number(s.specific_yield) || 0) > 0)
+            .sort((a, b) => b.specific_yield - a.specific_yield);
+          if (!yieldSites.length) {
+            return '<p class="sub">No site yield data in this period.</p>';
+          }
+          return yieldSites
+            .map((st, idx) => {
+              const w = (st.specific_yield / maxYield) * 100;
+              return `<div class="ixd-rk">
+                        <span>${st.name} (${fmtPowerKpi(st.dc_kwp, 'kWp', 0)})</span>
+                        <span class="ixd-rk-val">${fmtNum(st.specific_yield, 2)} kWh/kWp</span>
+                        <span class="ixd-rk-bar"><i style="width:${w.toFixed(1)}%; background:${CAT_COLORS[(idx + 1) % CAT_COLORS.length]};"></i></span>
+                      </div>`;
+            })
+            .join('');
+        })()}
               </div>
             </article>
           </div>
@@ -1361,15 +1379,26 @@
                 </div>
               </div>
               <div class="ixd-rank-list">
-                ${sites
-          .map(
-            (st, idx) => `<div class="ixd-rk">
-                      <span>${st.name}</span>
-                      <span class="ixd-rk-val">DPGR ${fmtNum(st.on_time_dgpr_pct, 0)}% · Checklist ${fmtNum(st.checklist_pct, 0)}%</span>
-                      <span class="ixd-rk-bar"><i style="width:${st.on_time_dgpr_pct}%; background:${CAT_COLORS[idx % CAT_COLORS.length]};"></i></span>
-                    </div>`
-          )
-          .join('')}
+                ${(() => {
+          const compSites = sites.filter(
+            (s) =>
+              (Number(s.on_time_dgpr_pct) || 0) > 0 ||
+              (Number(s.checklist_pct) || 0) > 0 ||
+              (Number(s.cleaning_pct) || 0) > 0
+          );
+          if (!compSites.length) {
+            return '<p class="sub">No site filing or cleaning data in this period.</p>';
+          }
+          return compSites
+            .map(
+              (st, idx) => `<div class="ixd-rk">
+                        <span>${st.name}</span>
+                        <span class="ixd-rk-val">DPGR ${fmtNum(st.on_time_dgpr_pct, 0)}% · Checklist ${fmtNum(st.checklist_pct, 0)}%</span>
+                        <span class="ixd-rk-bar"><i style="width:${st.on_time_dgpr_pct}%; background:${CAT_COLORS[idx % CAT_COLORS.length]};"></i></span>
+                      </div>`
+            )
+            .join('');
+        })()}
               </div>
             </article>
           </div>
@@ -1379,7 +1408,7 @@
 
     _renderInverters() {
       const s = this.data.summary;
-      const siteGroups = this.data.inverters_by_site || [];
+      const siteGroups = (this.data.inverters_by_site || []).filter((g) => (Number(g.total_kwh) || 0) > 0);
       const availMonths = this.data.available_inv_months || [];
       const PIE_COLORS = ['#08785e', '#0ea5e9', '#f59e0b', '#6366f1', '#ec4899', '#10b981', '#8b5cf6', '#f97316', '#14b8a6', '#e11d48'];
 
@@ -1584,7 +1613,7 @@
           <div class="ixd-row-c">
             ${siteGroups.length
           ? siteGroups.map(renderSitePieCard).join('') + renderRemarksColumnCard()
-          : `<article class="ixd-card ixd-glass"><p style="color:var(--muted);font-size:13px;">No active DPGR inverters found for the selected filter.</p></article>`
+          : `<article class="ixd-card ixd-glass"><p style="color:var(--muted);font-size:13px;">No inverter generation data found for the selected filter.</p></article>`
         }
           </div>
         </div>

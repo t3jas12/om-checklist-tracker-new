@@ -1117,4 +1117,14 @@ class DgprSystemTests(TestCase):
         self.assertEqual(fleet_sum["target_actual_mwh"], 2.4)
         self.assertEqual(fleet_sum["target_pct"], 120.0)
 
+        # Site Comparison exposes both Gen Yield (specific_yield) & Export Yield (export_yield)
+        dh_site = next(s for s in fleet_resp.json()["sites"] if s["id"] == self.dhansa.pk)
+        # DC capacity = 1000 * 0.55 = 550 kWp; Gen = 3000 kWh; Net Export = 2400 kWh
+        self.assertEqual(dh_site["specific_yield"], round(3000.0 / 550.0, 2))
+        self.assertEqual(dh_site["export_yield"], round(2400.0 / 550.0, 2))
+        dh_cmp = next(s for s in fleet_resp.json()["cmp_sites"] if s["id"] == self.dhansa.pk)
+        self.assertEqual(dh_cmp["specific_yield"], round(3000.0 / 550.0, 2))
+        self.assertEqual(dh_cmp["export_yield"], round(2400.0 / 550.0, 2))
+        self.assertIn("export_yield_delta_pct", dh_cmp)
+
 
