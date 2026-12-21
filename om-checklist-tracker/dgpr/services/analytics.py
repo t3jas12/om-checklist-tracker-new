@@ -888,15 +888,28 @@ def build_solar_analytics_payload(
         except ValueError:
             pass
 
-    mi_rows = list(mi_qs.values("date", "site__name", "irradiation").order_by("-irradiation"))
+    mi_rows = list(
+        mi_qs.annotate(inv_gen_sum=Sum("inverter_generations__generation_kwh"))
+        .values("date", "site_id", "site__name", "irradiation", "inv_gen_sum")
+        .order_by("-irradiation")
+    )
     best_irr = mi_rows[0] if mi_rows else None
     max_irr_val = float(best_irr["irradiation"] or 0.0) if best_irr else 0.0
     avg_irr_val = (sum(float(r["irradiation"] or 0.0) for r in mi_rows) / len(mi_rows)) if mi_rows else 0.0
+    mi_sy_vals = []
+    for r in mi_rows:
+        sid = r["site_id"]
+        dc_val = float(site_dc_kwp.get(sid, 0.0) or 0.0)
+        gen_val = float(r["inv_gen_sum"] or 0.0)
+        if dc_val > 0 and gen_val > 0:
+            mi_sy_vals.append(gen_val / dc_val)
+    mi_spec_yield = (sum(mi_sy_vals) / len(mi_sy_vals)) if mi_sy_vals else 0.0
     irr_diff_pct = round(((max_irr_val - avg_irr_val) / avg_irr_val) * 100.0, 1) if avg_irr_val > 0 else None
     irr_diff_val = round(max_irr_val - avg_irr_val, 2) if avg_irr_val > 0 else None
     max_irr = {
         "val": round(max_irr_val, 2),
         "avg_val": round(avg_irr_val, 2),
+        "specific_yield": round(mi_spec_yield, 2),
         "diff_pct": irr_diff_pct,
         "diff_val": irr_diff_val,
         "date": best_irr["date"].strftime("%d %b %Y") if best_irr else "",
