@@ -883,10 +883,20 @@
             <article class="ixd-card ixd-glass">
               <div class="ixd-card-head" style="align-items:flex-start;flex-wrap:wrap;gap:8px;">
                 <div style="min-width:0;">
-                  <h2>Site Health &amp; PR Breakdown</h2>
-                  <p class="sub">Performance Ratio (PR %) on the site</p>
+                  <h2>Plant PR(%)</h2>
                 </div>
                 <div style="display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:wrap;max-width:100%;">
+                  <select class="ixd-select" data-ixd-health-preset aria-label="PR period preset" style="padding:3px 6px;font-size:10.5px;">
+                    <option value="" ${!this.healthPreset ? 'selected' : ''}>Period…</option>
+                    <option value="month" ${this.healthPreset === 'month' ? 'selected' : ''}>Month</option>
+                    <option value="q1" ${this.healthPreset === 'q1' ? 'selected' : ''}>Q1 (Jan–Mar)</option>
+                    <option value="q2" ${this.healthPreset === 'q2' ? 'selected' : ''}>Q2 (Apr–Jun)</option>
+                    <option value="q3" ${this.healthPreset === 'q3' ? 'selected' : ''}>Q3 (Jul–Sep)</option>
+                    <option value="q4" ${this.healthPreset === 'q4' ? 'selected' : ''}>Q4 (Oct–Dec)</option>
+                    <option value="h1" ${this.healthPreset === 'h1' ? 'selected' : ''}>H1 (Jan–Jun)</option>
+                    <option value="h2" ${this.healthPreset === 'h2' ? 'selected' : ''}>H2 (Jul–Dec)</option>
+                    <option value="year" ${this.healthPreset === 'year' ? 'selected' : ''}>Full Year</option>
+                  </select>
                   <input type="date" class="ixd-select" data-ixd-health-start value="${this.healthStart || ''}" aria-label="Health start date" title="From date" style="width:106px;padding:3px 5px;font-size:10.5px;" />
                   <input type="date" class="ixd-select" data-ixd-health-end value="${this.healthEnd || ''}" aria-label="Health end date" title="To date" style="width:106px;padding:3px 5px;font-size:10.5px;" />
                   ${this.healthStart || this.healthEnd ? `<button type="button" class="ixd-select" data-ixd-health-clear style="padding:3px 6px;font-size:10.5px;cursor:pointer;">Reset</button>` : ''}
@@ -1061,8 +1071,50 @@
       const healthStartInput = this.viewEl.querySelector('[data-ixd-health-start]');
       const healthEndInput = this.viewEl.querySelector('[data-ixd-health-end]');
       const healthClearBtn = this.viewEl.querySelector('[data-ixd-health-clear]');
+      const healthPresetSel = this.viewEl.querySelector('[data-ixd-health-preset]');
+      if (healthPresetSel) {
+        healthPresetSel.addEventListener('change', () => {
+          const p = healthPresetSel.value;
+          this.healthPreset = p;
+          const now = new Date();
+          const yr = (this.cmp && this.cmp.year) ? this.cmp.year : now.getFullYear();
+          const lastDay = (y, m) => new Date(y, m, 0).getDate();
+          const pad = (n) => String(n).padStart(2, '0');
+          if (p === 'month') {
+            const m = now.getMonth() + 1;
+            this.healthStart = `${yr}-${pad(m)}-01`;
+            this.healthEnd = `${yr}-${pad(m)}-${pad(lastDay(yr, m))}`;
+          } else if (p === 'q1') {
+            this.healthStart = `${yr}-01-01`;
+            this.healthEnd = `${yr}-03-31`;
+          } else if (p === 'q2') {
+            this.healthStart = `${yr}-04-01`;
+            this.healthEnd = `${yr}-06-30`;
+          } else if (p === 'q3') {
+            this.healthStart = `${yr}-07-01`;
+            this.healthEnd = `${yr}-09-30`;
+          } else if (p === 'q4') {
+            this.healthStart = `${yr}-10-01`;
+            this.healthEnd = `${yr}-12-31`;
+          } else if (p === 'h1') {
+            this.healthStart = `${yr}-01-01`;
+            this.healthEnd = `${yr}-06-30`;
+          } else if (p === 'h2') {
+            this.healthStart = `${yr}-07-01`;
+            this.healthEnd = `${yr}-12-31`;
+          } else if (p === 'year') {
+            this.healthStart = `${yr}-01-01`;
+            this.healthEnd = `${yr}-12-31`;
+          } else {
+            this.healthStart = '';
+            this.healthEnd = '';
+          }
+          this._fetchData();
+        });
+      }
       if (healthStartInput) {
         healthStartInput.addEventListener('change', () => {
+          this.healthPreset = '';
           this.healthStart = healthStartInput.value;
           if (!this.healthEnd) this.healthEnd = healthStartInput.value;
           this._fetchData();
@@ -1070,6 +1122,7 @@
       }
       if (healthEndInput) {
         healthEndInput.addEventListener('change', () => {
+          this.healthPreset = '';
           this.healthEnd = healthEndInput.value;
           if (!this.healthStart) this.healthStart = healthEndInput.value;
           this._fetchData();
@@ -1077,6 +1130,7 @@
       }
       if (healthClearBtn) {
         healthClearBtn.addEventListener('click', () => {
+          this.healthPreset = '';
           this.healthStart = '';
           this.healthEnd = '';
           this._fetchData();
