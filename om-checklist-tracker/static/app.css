@@ -1910,8 +1910,19 @@ textarea:focus,
     grid-template-columns: repeat(3, minmax(0, 1fr))
 }
 
-@media (max-width: 900px) {
-    .solar-pulse-grid.is-kpi-3 {
+.solar-pulse-grid.is-kpi-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr))
+}
+
+@media (max-width: 1180px) {
+    .solar-pulse-grid.is-kpi-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr))
+    }
+}
+
+@media (max-width: 720px) {
+    .solar-pulse-grid.is-kpi-3,
+    .solar-pulse-grid.is-kpi-4 {
         grid-template-columns: 1fr
     }
 }
