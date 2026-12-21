@@ -1213,6 +1213,6 @@ class DgprSystemTests(TestCase):
         page_resp = self.client.get("/analytics/")
         self.assertEqual(page_resp.status_code, 200)
         self.assertContains(page_resp, "solar-analytics.css?v=15")
-        self.assertContains(page_resp, "solar-analytics.js?v=78")
+        self.assertContains(page_resp, "solar-analytics.js?v=79")
 
 
