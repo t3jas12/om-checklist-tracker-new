@@ -84,7 +84,21 @@
 
       this._bindChrome();
       this._placePill();
-      this.render();
+      // Default to MTD (Month Till Date) when opening Analytics without a custom range
+      if (!this.isCustomRange && this.activeTab === 'overview') {
+        const endDt = this._parseIso(initialData.end_date) || new Date();
+        const startDt = new Date(endDt.getFullYear(), endDt.getMonth(), 1);
+        this.isMtd = true;
+        this.isCustomRange = true;
+        this.customStart = this._toIso(startDt);
+        this.customEnd = this._toIso(endDt);
+        this.calRange = { from: startDt, to: endDt };
+        this.render();
+        this._fetchData();
+      } else {
+        this.isMtd = false;
+        this.render();
+      }
     }
 
     _bindChrome() {
@@ -336,6 +350,15 @@
 
     _rangeToolbarHtml(title, subtitle) {
       const ranges = [1, 7, 14, 30, 90];
+      const buttonsHtml = ranges
+        .map((r) => {
+          const btn = `<button type="button" data-range="${r}" aria-pressed="${!this.isCustomRange && !this.isMtd && this.selectedRange === r}">${r}d</button>`;
+          if (r === 30) {
+            return `${btn}<button type="button" data-range="mtd" aria-pressed="${Boolean(this.isMtd)}">MTD</button>`;
+          }
+          return btn;
+        })
+        .join('');
       return `
         <header class="ixd-toolbar">
           <div>
@@ -345,13 +368,8 @@
           <div class="ixd-controls">
             <div class="ixd-cal-anchor">
               <div class="ixd-seg ixd-glass" role="group" aria-label="Date range" data-ixd-range-seg>
-                ${ranges
-          .map(
-            (r) =>
-              `<button type="button" data-range="${r}" aria-pressed="${!this.isCustomRange && this.selectedRange === r}">${r}d</button>`
-          )
-          .join('')}
-                <button type="button" data-cal-toggle aria-pressed="${this.isCustomRange || this.showCalendar}">📅 Calendar</button>
+                ${buttonsHtml}
+                <button type="button" data-cal-toggle aria-pressed="${(this.isCustomRange && !this.isMtd) || this.showCalendar}">📅 Calendar</button>
               </div>
               ${this.showCalendar ? this._renderCalendarPopoverHtml() : ''}
             </div>
@@ -365,8 +383,25 @@
       if (seg) {
         seg.querySelectorAll('button[data-range]').forEach((btn) => {
           btn.addEventListener('click', () => {
-            const r = parseInt(btn.getAttribute('data-range'), 10);
-            if (!r || (!this.isCustomRange && r === this.selectedRange && !this.invMonth)) return;
+            const raw = btn.getAttribute('data-range');
+            if (raw === 'mtd') {
+              const endDt = this._parseIso(this.data.end_date) || new Date();
+              const today = new Date();
+              const refDt = today > endDt ? endDt : today;
+              const startDt = new Date(refDt.getFullYear(), refDt.getMonth(), 1);
+              this.isMtd = true;
+              this.isCustomRange = true;
+              this.showCalendar = false;
+              this.customStart = this._toIso(startDt);
+              this.customEnd = this._toIso(refDt);
+              this.calRange = { from: startDt, to: refDt };
+              if (this.activeTab === 'inverters') this.invMonth = '';
+              this._fetchData();
+              return;
+            }
+            const r = parseInt(raw, 10);
+            if (!r || (!this.isCustomRange && !this.isMtd && r === this.selectedRange && !this.invMonth)) return;
+            this.isMtd = false;
             this.isCustomRange = false;
             this.showCalendar = false;
             this.selectedRange = r;
