@@ -1127,4 +1127,92 @@ class DgprSystemTests(TestCase):
         self.assertEqual(dh_cmp["export_yield"], round(2400.0 / 550.0, 2))
         self.assertIn("export_yield_delta_pct", dh_cmp)
 
+        # Projected vs Actual comparison series: omit whichever side is unavailable
+        DgprMonthlyTarget.objects.filter(site=self.dhansa, year=2026, month=12).update(
+            projected_generation_kwh=31000.0,
+            projected_pr=80.0,
+            projected_gii=155.0,  # 155 / 31 = 5.0 kWh/m2/day
+        )
+        # Month 11 (Nov 2026): projected target ONLY, no actual data uploaded
+        DgprMonthlyTarget.objects.create(
+            site=self.dhansa,
+            year=2026,
+            month=11,
+            projected_generation_kwh=30000.0,
+            projected_pr=78.0,
+            projected_gii=120.0,  # 120 / 30 = 4.0 kWh/m2/day
+        )
+        # Month 10 (Oct 2026): actual data ONLY, no target configured
+        oct_rec = DgprDailyRecord.objects.create(
+            site=self.dhansa, date=date(2026, 10, 5), net_billed=1000.0, irradiation=4.0
+        )
+        DgprInverterGeneration.objects.create(
+            daily_record=oct_rec, inverter=inv, generation_kwh=1760.0
+        )
+        cmp_yr_resp = self.client.get(
+            f"/api/analytics/?range=30&site={self.dhansa.pk}&cmp_mode=year&cmp_year=2026"
+        )
+        self.assertEqual(cmp_yr_resp.status_code, 200)
+        bars_by_lbl = {b["label"]: b for b in cmp_yr_resp.json()["comparison"]["bars"]}
+
+        # Dec has both actual and projected
+        dec = bars_by_lbl["Dec"]
+        self.assertEqual(dec["actual_gen_mwh"], 3.0)
+        self.assertEqual(dec["projected_gen_mwh"], 31.0)
+        self.assertEqual(dec["actual_net_billed_mwh"], 2.4)
+        self.assertEqual(dec["projected_net_billed_mwh"], 31.0)
+        self.assertEqual(dec["actual_avg_irr"], 4.5)
+        self.assertEqual(dec["projected_avg_irr"], 5.0)
+        self.assertEqual(dec["actual_pr_pct"], round((3000.0 / (550.0 * 9.0)) * 100.0, 1))
+        self.assertEqual(dec["projected_pr_pct"], 80.0)
+
+        # Nov has projected only (actual is None)
+        nov = bars_by_lbl["Nov"]
+        self.assertIsNone(nov["actual_gen_mwh"])
+        self.assertIsNone(nov["actual_net_billed_mwh"])
+        self.assertIsNone(nov["actual_avg_irr"])
+        self.assertIsNone(nov["actual_pr_pct"])
+        self.assertEqual(nov["projected_gen_mwh"], 30.0)
+        self.assertEqual(nov["projected_avg_irr"], 4.0)
+        self.assertEqual(nov["projected_pr_pct"], 78.0)
+
+        # Oct has actual only (projected is None)
+        oct_b = bars_by_lbl["Oct"]
+        self.assertEqual(oct_b["actual_gen_mwh"], 1.76)
+        self.assertEqual(oct_b["actual_net_billed_mwh"], 1.0)
+        self.assertEqual(oct_b["actual_avg_irr"], 4.0)
+        self.assertEqual(oct_b["actual_pr_pct"], round((1760.0 / (550.0 * 4.0)) * 100.0, 1))
+        self.assertIsNone(oct_b["projected_gen_mwh"])
+        self.assertIsNone(oct_b["projected_avg_irr"])
+        self.assertIsNone(oct_b["projected_pr_pct"])
+
+        # Jan has neither actual nor projected
+        jan = bars_by_lbl["Jan"]
+        self.assertIsNone(jan["actual_gen_mwh"])
+        self.assertIsNone(jan["projected_gen_mwh"])
+        self.assertIsNone(jan["actual_pr_pct"])
+        self.assertIsNone(jan["projected_pr_pct"])
+        self.assertIsNone(dec["actual_revenue_inr"])
+        self.assertIsNone(dec["projected_revenue_inr"])
+
+        # Revenue (₹) uses DgprSiteSetting.tariff_inr when configured
+        from dgpr.models import DgprSiteSetting
+        DgprSiteSetting.objects.update_or_create(site=self.dhansa, defaults={"tariff_inr": 4.5})
+        rev_resp = self.client.get(
+            f"/api/analytics/?range=30&site={self.dhansa.pk}&cmp_mode=year&cmp_year=2026"
+        )
+        self.assertEqual(rev_resp.status_code, 200)
+        rev_bars = {b["label"]: b for b in rev_resp.json()["comparison"]["bars"]}
+        self.assertEqual(rev_bars["Dec"]["actual_revenue_inr"], 10800.0)   # 2400 kWh * 4.5
+        self.assertEqual(rev_bars["Dec"]["projected_revenue_inr"], 139500.0)  # 31000 kWh * 4.5
+        self.assertIsNone(rev_bars["Nov"]["actual_revenue_inr"])
+        self.assertEqual(rev_bars["Nov"]["projected_revenue_inr"], 135000.0)  # 30000 kWh * 4.5
+        self.assertEqual(rev_bars["Oct"]["actual_revenue_inr"], 4500.0)    # 1000 kWh * 4.5
+        self.assertIsNone(rev_bars["Oct"]["projected_revenue_inr"])
+
+        page_resp = self.client.get("/analytics/")
+        self.assertEqual(page_resp.status_code, 200)
+        self.assertContains(page_resp, "solar-analytics.css?v=15")
+        self.assertContains(page_resp, "solar-analytics.js?v=78")
+
 

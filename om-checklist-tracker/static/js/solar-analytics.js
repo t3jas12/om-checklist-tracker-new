@@ -66,6 +66,7 @@
       this.invSort = 'sr_no'; // 'sr_no' | 'pct_desc' | 'pct_asc'
       this.cmp = {
         mode: 'year',
+        metric: 'gen', // 'gen' | 'net_billed' | 'avg_irr' | 'pr'
         year: initialData.year || new Date().getFullYear(),
         month: 9,
         quarter: 4,
@@ -553,7 +554,99 @@
         })),
       };
       const cmpBars = cmpData.bars || [];
-      const maxCmp = Math.max(...cmpBars.map((b) => b.total_mwh || 0), 1);
+      const fmtInrExact = (v) =>
+        `₹${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const fmtInrCompact = (v) => {
+        const n = Number(v || 0);
+        if (Math.abs(n) >= 1e7) return `₹${(n / 1e7).toFixed(2)}Cr`;
+        if (Math.abs(n) >= 1e5) return `₹${(n / 1e5).toFixed(2)}L`;
+        if (Math.abs(n) >= 1e3) return `₹${(n / 1e3).toFixed(1)}k`;
+        return `₹${Math.round(n)}`;
+      };
+      const cmpMetricConfigs = {
+        gen: {
+          label: 'Generation (MWh)',
+          unit: 'MWh',
+          dec: 1,
+          tipDec: 2,
+          actKey: 'actual_gen_mwh',
+          projKey: 'projected_gen_mwh',
+          actSitesKey: 'actual_gen_sites',
+          projSitesKey: 'projected_gen_sites',
+          fallbackAct: (b) => (Number(b.total_mwh || 0) > 0 ? Number(b.total_mwh) : null),
+        },
+        net_billed: {
+          label: 'Net Billed (MWh)',
+          unit: 'MWh',
+          dec: 1,
+          tipDec: 2,
+          actKey: 'actual_net_billed_mwh',
+          projKey: 'projected_net_billed_mwh',
+          actSitesKey: 'actual_net_sites',
+          projSitesKey: 'projected_net_sites',
+          fallbackAct: (b) => (Number(b.net_billed_mwh || 0) > 0 ? Number(b.net_billed_mwh) : null),
+        },
+        avg_irr: {
+          label: 'Avg Irradiation (kWh/m²)',
+          unit: 'kWh/m²',
+          dec: 2,
+          tipDec: 2,
+          actKey: 'actual_avg_irr',
+          projKey: 'projected_avg_irr',
+          actSitesKey: 'actual_irr_sites',
+          projSitesKey: 'projected_irr_sites',
+          fallbackAct: (b) => (Number(b.avg_irr || 0) > 0 ? Number(b.avg_irr) : null),
+        },
+        pr: {
+          label: 'PR (%)',
+          unit: '%',
+          dec: 1,
+          tipDec: 1,
+          actKey: 'actual_pr_pct',
+          projKey: 'projected_pr_pct',
+          actSitesKey: 'actual_pr_sites',
+          projSitesKey: 'projected_pr_sites',
+          fallbackAct: () => null,
+        },
+        revenue: {
+          label: 'Revenue (₹)',
+          unit: '',
+          dec: 0,
+          tipDec: 2,
+          fmtBar: fmtInrCompact,
+          fmtTip: fmtInrExact,
+          actKey: 'actual_revenue_inr',
+          projKey: 'projected_revenue_inr',
+          actSitesKey: 'actual_revenue_sites',
+          projSitesKey: 'projected_revenue_sites',
+          fallbackAct: () => null,
+        },
+      };
+      const cmpMetricKey = cmpMetricConfigs[this.cmp.metric] ? this.cmp.metric : 'gen';
+      const cmpMetricCfg = cmpMetricConfigs[cmpMetricKey];
+      const getCmpVal = (b, key, fallbackFn) => {
+        if (Object.prototype.hasOwnProperty.call(b, key)) {
+          return b[key] !== null && b[key] !== undefined && Number(b[key]) > 0 ? Number(b[key]) : null;
+        }
+        return fallbackFn ? fallbackFn(b) : null;
+      };
+      const cmpSeries = cmpBars.map((b) => ({
+        raw: b,
+        label: b.label,
+        actual: getCmpVal(b, cmpMetricCfg.actKey, cmpMetricCfg.fallbackAct),
+        projected: getCmpVal(b, cmpMetricCfg.projKey, null),
+        actSites: Number(b[cmpMetricCfg.actSitesKey] || 0),
+        projSites: Number(b[cmpMetricCfg.projSitesKey] || 0),
+      }));
+      const allCmpVals = [];
+      cmpSeries.forEach((pt) => {
+        if (pt.actual !== null) allCmpVals.push(pt.actual);
+        if (pt.projected !== null) allCmpVals.push(pt.projected);
+      });
+      const maxCmp = Math.max(...allCmpVals, 1);
+      const hasAnyCmpData = allCmpVals.length > 0;
+      const fmtCell = (v, dec, suffix = '') =>
+        v !== null && v !== undefined && Number(v) > 0 ? `${fmtNum(v, dec)}${suffix}` : '—';
       const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
       const monthOpts = (sel) =>
         monthNames.map((n, i) => `<option value="${i + 1}" ${sel === i + 1 ? 'selected' : ''}>${n}</option>`).join('');
@@ -566,14 +659,25 @@
         .join('');
 
       const monthlyGenerationCardHtml = `
-            <article class="ixd-card ixd-glass">
-              <div class="ixd-card-head">
+            <article class="ixd-card ixd-glass ixd-gen-cmp-card">
+              <div class="ixd-card-head ixd-gen-cmp-head">
                 <div>
                   <h2>${cmpData.title}</h2>
-                  <p class="sub">${cmpData.subtitle}</p>
+                  <p class="sub">${cmpMetricCfg.label} · ${cmpData.subtitle}</p>
+                </div>
+                <div class="ixd-gen-cmp-legend" aria-label="Chart legend">
+                  <span class="ixd-legend-item"><i class="ixd-legend-swatch is-projected"></i>Projected</span>
+                  <span class="ixd-legend-item"><i class="ixd-legend-swatch is-actual"></i>Actual</span>
                 </div>
               </div>
-              <div class="ixd-cmp-tools">
+              <div class="ixd-cmp-tools ixd-gen-cmp-tools">
+                <select class="ixd-cmp-select" data-ixd-cmp="metric" aria-label="Comparison metric">
+                  <option value="gen" ${cmpMetricKey === 'gen' ? 'selected' : ''}>Generation (MWh)</option>
+                  <option value="net_billed" ${cmpMetricKey === 'net_billed' ? 'selected' : ''}>Net Billed (MWh)</option>
+                  <option value="avg_irr" ${cmpMetricKey === 'avg_irr' ? 'selected' : ''}>Avg Irradiation (kWh/m²)</option>
+                  <option value="pr" ${cmpMetricKey === 'pr' ? 'selected' : ''}>PR (%)</option>
+                  <option value="revenue" ${cmpMetricKey === 'revenue' ? 'selected' : ''}>Revenue (₹)</option>
+                </select>
                 <select class="ixd-cmp-select" data-ixd-cmp="mode" aria-label="Comparison mode">
                   <option value="year" ${this.cmp.mode === 'year' ? 'selected' : ''}>Monthly (Full Year)</option>
                   <option value="month_yoy" ${this.cmp.mode === 'month_yoy' ? 'selected' : ''}>Same Month Across Years</option>
@@ -621,31 +725,89 @@
           : ''
         }
               </div>
-              <div class="ixd-b-chart" style="height:168px;">
-                ${cmpBars
-          .map((b) => {
-            const h = b.total_mwh > 0 ? Math.max(6, Math.round((b.total_mwh / maxCmp) * 100)) : 2;
-            return `<div class="ixd-b-col" title="${b.label}: ${fmtNum(b.total_mwh, 2)} MWh (Net: ${fmtNum(b.net_billed_mwh, 2)} MWh)">
-                      ${b.total_mwh > 0 ? `<span class="ixd-b-val-top">${fmtNum(b.total_mwh, 1)}</span>` : ''}
-                      <div class="ixd-b-bar" style="height:${h}%; max-width:28px;"></div>
-                    </div>`;
-          })
-          .join('')}
-              </div>
-              <div class="ixd-b-axis">
-                ${cmpBars.map((b) => `<span>${b.label}</span>`).join('')}
+              <div class="ixd-gen-cmp-scroll">
+                <div class="ixd-gen-cmp-plot">
+                  ${hasAnyCmpData
+          ? `<div class="ixd-gen-cmp-chart" role="img" aria-label="${cmpData.title} — ${cmpMetricCfg.label} Projected vs Actual">
+                      ${cmpSeries
+            .map((pt) => {
+              const formatBarVal = (v) => (cmpMetricCfg.fmtBar ? cmpMetricCfg.fmtBar(v) : fmtNum(v, cmpMetricCfg.dec));
+              const formatTipVal = (v) =>
+                cmpMetricCfg.fmtTip ? cmpMetricCfg.fmtTip(v) : `${fmtNum(v, cmpMetricCfg.tipDec)} ${cmpMetricCfg.unit}`;
+              const tipParts = [pt.label];
+              if (pt.projected !== null) {
+                tipParts.push(`Projected: ${formatTipVal(pt.projected)}${pt.projSites ? ` (${pt.projSites} site${pt.projSites === 1 ? '' : 's'})` : ''}`);
+              }
+              if (pt.actual !== null) {
+                tipParts.push(`Actual: ${formatTipVal(pt.actual)}${pt.actSites ? ` (${pt.actSites} site${pt.actSites === 1 ? '' : 's'})` : ''}`);
+              }
+              if (pt.projected !== null && pt.actual !== null && pt.projected > 0) {
+                const vPct = ((pt.actual - pt.projected) / pt.projected) * 100;
+                tipParts.push(`Variance: ${vPct >= 0 ? '+' : ''}${fmtNum(vPct, 1)}%`);
+              }
+              const projH = pt.projected !== null ? Math.max(4, Math.round((pt.projected / maxCmp) * 76)) : 0;
+              const actH = pt.actual !== null ? Math.max(4, Math.round((pt.actual / maxCmp) * 76)) : 0;
+              const projBarHtml = pt.projected !== null
+                ? `<div class="ixd-cmp-bar-slot">
+                    <span class="ixd-cmp-val is-projected">${formatBarVal(pt.projected)}</span>
+                    <div class="ixd-cmp-bar is-projected" style="height:${projH}%;"></div>
+                  </div>`
+                : '';
+              const actBarHtml = pt.actual !== null
+                ? `<div class="ixd-cmp-bar-slot">
+                    <span class="ixd-cmp-val is-actual">${formatBarVal(pt.actual)}</span>
+                    <div class="ixd-cmp-bar is-actual" style="height:${actH}%;"></div>
+                  </div>`
+                : '';
+              return `<div class="ixd-gen-cmp-group" title="${tipParts.join(' · ')}">${projBarHtml}${actBarHtml}</div>`;
+            })
+            .join('')}
+                    </div>
+                    <div class="ixd-gen-cmp-axis">
+                      ${cmpSeries.map((pt) => `<span>${pt.label}</span>`).join('')}
+                    </div>`
+          : `<div class="ixd-gen-cmp-empty">No uploaded actual or projected ${cmpMetricCfg.label.toLowerCase()} data available for this selection.</div>`
+        }
+                </div>
               </div>
               <details class="twin">
                 <summary>Show comparison table</summary>
                 <table>
                   <thead>
-                    <tr><th>Period</th><th>Gen (MWh)</th><th>Net Billed (MWh)</th><th>Avg Irr (kWh/m²)</th></tr>
+                    <tr>
+                      <th>Period</th>
+                      <th>Gen Act (MWh)</th>
+                      <th>Gen Proj (MWh)</th>
+                      <th>Net Billed Act (MWh)</th>
+                      <th>Net Billed Proj (MWh)</th>
+                      <th>Avg Irr Act (kWh/m²)</th>
+                      <th>Avg Irr Proj (kWh/m²)</th>
+                      <th>PR Act (%)</th>
+                      <th>PR Proj (%)</th>
+                      <th>Rev Act (₹)</th>
+                      <th>Rev Proj (₹)</th>
+                    </tr>
                   </thead>
                   <tbody>
-                    ${cmpBars
+                    ${cmpSeries
           .map(
-            (b) =>
-              `<tr><td>${b.label}</td><td>${fmtNum(b.total_mwh, 2)}</td><td>${fmtNum(b.net_billed_mwh, 2)}</td><td>${fmtNum(b.avg_irr, 2)}</td></tr>`
+            (pt) => {
+              const revAct = getCmpVal(pt.raw, 'actual_revenue_inr', null);
+              const revProj = getCmpVal(pt.raw, 'projected_revenue_inr', null);
+              return `<tr>
+                        <td>${pt.label}</td>
+                        <td>${fmtCell(getCmpVal(pt.raw, 'actual_gen_mwh', cmpMetricConfigs.gen.fallbackAct), 2)}</td>
+                        <td>${fmtCell(getCmpVal(pt.raw, 'projected_gen_mwh', null), 2)}</td>
+                        <td>${fmtCell(getCmpVal(pt.raw, 'actual_net_billed_mwh', cmpMetricConfigs.net_billed.fallbackAct), 2)}</td>
+                        <td>${fmtCell(getCmpVal(pt.raw, 'projected_net_billed_mwh', null), 2)}</td>
+                        <td>${fmtCell(getCmpVal(pt.raw, 'actual_avg_irr', cmpMetricConfigs.avg_irr.fallbackAct), 2)}</td>
+                        <td>${fmtCell(getCmpVal(pt.raw, 'projected_avg_irr', null), 2)}</td>
+                        <td>${fmtCell(getCmpVal(pt.raw, 'actual_pr_pct', null), 1, '%')}</td>
+                        <td>${fmtCell(getCmpVal(pt.raw, 'projected_pr_pct', null), 1, '%')}</td>
+                        <td>${revAct !== null ? fmtInrExact(revAct) : '—'}</td>
+                        <td>${revProj !== null ? fmtInrExact(revProj) : '—'}</td>
+                      </tr>`;
+            }
           )
           .join('')}
                   </tbody>
@@ -914,7 +1076,7 @@
             ${siteComparisonCardHtml}
           </div>
 
-          <div class="ixd-row-c">
+          <div class="ixd-row-full">
             <article class="ixd-card ixd-glass">
               <div class="ixd-card-head" style="align-items:flex-start;flex-wrap:wrap;gap:8px;">
                 <div style="min-width:0;">
@@ -1018,7 +1180,9 @@
                 `;
         })()}
             </article>
+          </div>
 
+          <div class="ixd-row-full">
             ${monthlyGenerationCardHtml}
           </div>
         </div>
@@ -1047,6 +1211,12 @@
       this.viewEl.querySelectorAll('[data-ixd-cmp]').forEach((sel) => {
         sel.addEventListener('change', () => {
           const key = sel.getAttribute('data-ixd-cmp');
+          if (key === 'metric') {
+            this.cmp.metric = sel.value;
+            this._renderOverview();
+            this._bindRangeButtons();
+            return;
+          }
           this.cmp[key] = key === 'mode' ? sel.value : parseInt(sel.value, 10);
           this._fetchData();
         });

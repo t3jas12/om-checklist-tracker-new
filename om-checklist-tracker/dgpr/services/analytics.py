@@ -24,6 +24,7 @@ from dgpr.models import (
     DgprInverterGeneration,
     DgprLowestInverterRemark,
     DgprMonthlyTarget,
+    DgprSiteSetting,
     operator_assigned_site,
 )
 
@@ -48,8 +49,13 @@ def build_monthly_comparison(
     from_month=1,
     to_month=12,
     years_back=5,
+    site_dc_kwp=None,
 ):
-    """Build flexible comparison bars: full year by month, or month/quarter/half/custom range across N years."""
+    """Build flexible comparison bars: full year by month, or month/quarter/half/custom range across N years.
+
+    Includes nullable actual_* and projected_* series for Generation (MWh), Net Billed (MWh),
+    Avg Irradiation (kWh/m²/day), and PR (%), strictly omitting missing actual/projected values.
+    """
     mode = mode if mode in ("year", "month_yoy", "quarter_yoy", "half_yoy", "custom_yoy") else "year"
     years_back = max(2, min(15, int(years_back or 5)))
     month = max(1, min(12, int(month or 9)))
@@ -58,40 +64,205 @@ def build_monthly_comparison(
     from_month = max(1, min(12, int(from_month or 1)))
     to_month = max(1, min(12, int(to_month or 12)))
 
-    if mode == "year":
-        inv_rows = (
-            DgprInverterGeneration.objects.filter(
-                daily_record__site_id__in=site_ids,
-                daily_record__date__year=anchor_year,
-            )
-            .values("daily_record__date__month", "daily_record__site__name")
+    if site_dc_kwp is None:
+        site_dc_kwp = defaultdict(float)
+        for inv in DgprInverter.objects.filter(site_id__in=site_ids, is_active=True):
+            site_dc_kwp[inv.site_id] += inv.dc_capacity
+
+    tariff_by_site = {
+        r["site_id"]: float(r["tariff_inr"])
+        for r in DgprSiteSetting.objects.filter(site_id__in=site_ids, tariff_inr__gt=0).values(
+            "site_id", "tariff_inr"
+        )
+    }
+
+    def _compute_bars(bucket_specs, target_years, target_months, date_group_field):
+        """Query actual & projected metrics grouped by month (year mode) or year (multi-year modes)."""
+        is_month_group = date_group_field == "month"
+        inv_group_key = "daily_record__date__month" if is_month_group else "daily_record__date__year"
+        rec_group_key = "date__month" if is_month_group else "date__year"
+
+        inv_filter = {
+            "daily_record__site_id__in": site_ids,
+            "daily_record__date__year__in": target_years,
+        }
+        rec_filter = {
+            "site_id__in": site_ids,
+            "date__year__in": target_years,
+        }
+        tgt_filter = {
+            "site_id__in": site_ids,
+            "year__in": target_years,
+        }
+        if target_months is not None:
+            inv_filter["daily_record__date__month__in"] = target_months
+            rec_filter["date__month__in"] = target_months
+            tgt_filter["month__in"] = target_months
+
+        inv_by_bucket_site = defaultdict(lambda: defaultdict(float))
+        for row in (
+            DgprInverterGeneration.objects.filter(**inv_filter)
+            .values(inv_group_key, "daily_record__site_id")
             .annotate(gen_kwh=Sum("generation_kwh"))
-        )
-        rec_rows = (
-            DgprDailyRecord.objects.filter(site_id__in=site_ids, date__year=anchor_year)
-            .values("date__month")
-            .annotate(net_kwh=Sum("net_billed"), irr=Avg("irradiation"))
-        )
-        rec_by_m = {r["date__month"]: r for r in rec_rows}
-        site_map = defaultdict(lambda: defaultdict(float))
-        for mr in inv_rows:
-            site_map[mr["daily_record__date__month"]][mr["daily_record__site__name"]] = round(
-                (mr["gen_kwh"] or 0.0) / 1000.0, 2
+        ):
+            bkey = row[inv_group_key]
+            sid = row["daily_record__site_id"]
+            val = float(row["gen_kwh"] or 0.0)
+            if val > 0:
+                inv_by_bucket_site[bkey][sid] += val
+
+        rec_net_by_bucket_site = defaultdict(lambda: defaultdict(float))
+        rec_irr_sum_by_bucket_site = defaultdict(lambda: defaultdict(float))
+        rec_irr_pos_sum = defaultdict(float)
+        rec_irr_pos_cnt = defaultdict(int)
+        rec_irr_sites = defaultdict(set)
+        for row in (
+            DgprDailyRecord.objects.filter(**rec_filter)
+            .values(rec_group_key, "site_id")
+            .annotate(
+                net_kwh=Sum("net_billed"),
+                irr_pos_sum=Sum("irradiation", filter=Q(irradiation__gt=0)),
+                irr_pos_cnt=Count("id", filter=Q(irradiation__gt=0)),
             )
+        ):
+            bkey = row[rec_group_key]
+            sid = row["site_id"]
+            net_v = float(row["net_kwh"] or 0.0)
+            irr_v = float(row["irr_pos_sum"] or 0.0)
+            irr_c = int(row["irr_pos_cnt"] or 0)
+            if net_v > 0:
+                rec_net_by_bucket_site[bkey][sid] += net_v
+            if irr_c > 0 and irr_v > 0:
+                rec_irr_sum_by_bucket_site[bkey][sid] += irr_v
+                rec_irr_pos_sum[bkey] += irr_v
+                rec_irr_pos_cnt[bkey] += irr_c
+                rec_irr_sites[bkey].add(sid)
+
+        tgt_gen_kwh = defaultdict(float)
+        tgt_gen_sites = defaultdict(set)
+        tgt_rev_inr = defaultdict(float)
+        tgt_rev_sites = defaultdict(set)
+        tgt_pr_vals = defaultdict(list)
+        tgt_pr_sites = defaultdict(set)
+        tgt_irr_daily_vals = defaultdict(list)
+        tgt_irr_sites = defaultdict(set)
+        for row in DgprMonthlyTarget.objects.filter(**tgt_filter).values(
+            "site_id", "year", "month", "projected_generation_kwh", "projected_pr", "projected_gii"
+        ):
+            bkey = row["month"] if is_month_group else row["year"]
+            sid = row["site_id"]
+            p_gen = row["projected_generation_kwh"]
+            p_pr = row["projected_pr"]
+            p_gii = row["projected_gii"]
+            if p_gen is not None and float(p_gen) > 0:
+                tgt_gen_kwh[bkey] += float(p_gen)
+                tgt_gen_sites[bkey].add(sid)
+                tariff = tariff_by_site.get(sid)
+                if tariff:
+                    tgt_rev_inr[bkey] += float(p_gen) * tariff
+                    tgt_rev_sites[bkey].add(sid)
+            if p_pr is not None and float(p_pr) > 0:
+                tgt_pr_vals[bkey].append(float(p_pr))
+                tgt_pr_sites[bkey].add(sid)
+            if p_gii is not None and float(p_gii) > 0:
+                dim = monthrange(row["year"], row["month"])[1]
+                tgt_irr_daily_vals[bkey].append(float(p_gii) / dim)
+                tgt_irr_sites[bkey].add(sid)
 
         bars = []
-        for m_idx in range(1, 13):
-            by_site = {s.name: site_map[m_idx].get(s.name, 0.0) for s in sites}
-            rec = rec_by_m.get(m_idx, {})
+        for bkey, label in bucket_specs:
+            gen_site_map = inv_by_bucket_site.get(bkey, {})
+            net_site_map = rec_net_by_bucket_site.get(bkey, {})
+            irr_site_map = rec_irr_sum_by_bucket_site.get(bkey, {})
+
+            by_site = {
+                s.name: round(gen_site_map.get(s.id, 0.0) / 1000.0, 2)
+                for s in sites
+            }
+            gen_kwh_total = sum(gen_site_map.values())
+            net_kwh_total = sum(net_site_map.values())
+
+            actual_gen_mwh = round(gen_kwh_total / 1000.0, 2) if gen_kwh_total > 0 else None
+            actual_net_billed_mwh = round(net_kwh_total / 1000.0, 2) if net_kwh_total > 0 else None
+            actual_avg_irr = (
+                round(rec_irr_pos_sum[bkey] / rec_irr_pos_cnt[bkey], 2)
+                if rec_irr_pos_cnt[bkey] > 0
+                else None
+            )
+
+            # Capacity-weighted PR across sites with both positive DC capacity, irradiation, and generation
+            pr_num = 0.0
+            pr_den = 0.0
+            pr_sites = set()
+            for sid, s_gen in gen_site_map.items():
+                s_dc = float(site_dc_kwp.get(sid, 0.0))
+                s_irr = float(irr_site_map.get(sid, 0.0))
+                if s_dc > 0 and s_irr > 0 and s_gen > 0:
+                    pr_num += s_gen
+                    pr_den += s_dc * s_irr
+                    pr_sites.add(sid)
+            actual_pr_pct = round(min(100.0, (pr_num / pr_den) * 100.0), 1) if pr_den > 0 else None
+
+            projected_gen_mwh = round(tgt_gen_kwh[bkey] / 1000.0, 2) if tgt_gen_kwh[bkey] > 0 else None
+            projected_net_billed_mwh = projected_gen_mwh
+            projected_avg_irr = (
+                round(sum(tgt_irr_daily_vals[bkey]) / len(tgt_irr_daily_vals[bkey]), 2)
+                if tgt_irr_daily_vals[bkey]
+                else None
+            )
+            projected_pr_pct = (
+                round(sum(tgt_pr_vals[bkey]) / len(tgt_pr_vals[bkey]), 1)
+                if tgt_pr_vals[bkey]
+                else None
+            )
+
+            rev_act_total = 0.0
+            rev_act_sites = set()
+            for sid, s_net in net_site_map.items():
+                tariff = tariff_by_site.get(sid)
+                if tariff and s_net > 0:
+                    rev_act_total += s_net * tariff
+                    rev_act_sites.add(sid)
+            actual_revenue_inr = round(rev_act_total, 2) if rev_act_total > 0 else None
+            projected_revenue_inr = round(tgt_rev_inr[bkey], 2) if tgt_rev_inr[bkey] > 0 else None
+
             bars.append(
                 {
-                    "label": MONTH_ABBR[m_idx - 1],
-                    "total_mwh": round(sum(by_site.values()), 2),
-                    "net_billed_mwh": round((rec.get("net_kwh") or 0.0) / 1000.0, 2),
-                    "avg_irr": round(float(rec.get("irr") or 0.0), 2),
+                    "label": label,
+                    # Legacy non-null keys kept for backwards compatibility
+                    "total_mwh": round(gen_kwh_total / 1000.0, 2),
+                    "net_billed_mwh": round(net_kwh_total / 1000.0, 2),
+                    "avg_irr": actual_avg_irr if actual_avg_irr is not None else 0.0,
                     "by_site": by_site,
+                    # Nullable actual vs projected series (None omits bar when no data)
+                    "actual_gen_mwh": actual_gen_mwh,
+                    "projected_gen_mwh": projected_gen_mwh,
+                    "actual_net_billed_mwh": actual_net_billed_mwh,
+                    "projected_net_billed_mwh": projected_net_billed_mwh,
+                    "actual_avg_irr": actual_avg_irr,
+                    "projected_avg_irr": projected_avg_irr,
+                    "actual_pr_pct": actual_pr_pct,
+                    "projected_pr_pct": projected_pr_pct,
+                    "actual_revenue_inr": actual_revenue_inr,
+                    "projected_revenue_inr": projected_revenue_inr,
+                    # Site counts for transparent tooltips
+                    "actual_gen_sites": len(gen_site_map),
+                    "projected_gen_sites": len(tgt_gen_sites[bkey]),
+                    "actual_net_sites": len(net_site_map),
+                    "projected_net_sites": len(tgt_gen_sites[bkey]),
+                    "actual_irr_sites": len(rec_irr_sites[bkey]),
+                    "projected_irr_sites": len(tgt_irr_sites[bkey]),
+                    "actual_pr_sites": len(pr_sites),
+                    "projected_pr_sites": len(tgt_pr_sites[bkey]),
+                    "actual_revenue_sites": len(rev_act_sites),
+                    "projected_revenue_sites": len(tgt_rev_sites[bkey]),
                 }
             )
+        return bars
+
+    if mode == "year":
+        bucket_specs = [(m_idx, MONTH_ABBR[m_idx - 1]) for m_idx in range(1, 13)]
+        bars = _compute_bars(bucket_specs, [anchor_year], None, "month")
         return {
             "mode": mode,
             "title": "Generation Comparison",
@@ -130,45 +301,8 @@ def build_monthly_comparison(
         prefix = span_lbl
 
     target_years = list(range(anchor_year - years_back + 1, anchor_year + 1))
-
-    inv_rows = (
-        DgprInverterGeneration.objects.filter(
-            daily_record__site_id__in=site_ids,
-            daily_record__date__year__in=target_years,
-            daily_record__date__month__in=target_months,
-        )
-        .values("daily_record__date__year", "daily_record__site__name")
-        .annotate(gen_kwh=Sum("generation_kwh"))
-    )
-    rec_rows = (
-        DgprDailyRecord.objects.filter(
-            site_id__in=site_ids,
-            date__year__in=target_years,
-            date__month__in=target_months,
-        )
-        .values("date__year")
-        .annotate(net_kwh=Sum("net_billed"), irr=Avg("irradiation"))
-    )
-    rec_by_y = {r["date__year"]: r for r in rec_rows}
-    site_map = defaultdict(lambda: defaultdict(float))
-    for mr in inv_rows:
-        site_map[mr["daily_record__date__year"]][mr["daily_record__site__name"]] = round(
-            (mr["gen_kwh"] or 0.0) / 1000.0, 2
-        )
-
-    bars = []
-    for yr in target_years:
-        by_site = {s.name: site_map[yr].get(s.name, 0.0) for s in sites}
-        rec = rec_by_y.get(yr, {})
-        bars.append(
-            {
-                "label": f"{prefix} {yr}",
-                "total_mwh": round(sum(by_site.values()), 2),
-                "net_billed_mwh": round((rec.get("net_kwh") or 0.0) / 1000.0, 2),
-                "avg_irr": round(float(rec.get("irr") or 0.0), 2),
-                "by_site": by_site,
-            }
-        )
+    bucket_specs = [(yr, f"{prefix} {yr}") for yr in target_years]
+    bars = _compute_bars(bucket_specs, target_years, target_months, "year")
 
     return {
         "mode": mode,
@@ -565,9 +699,14 @@ def build_solar_analytics_payload(
         from_month=cmp_from,
         to_month=cmp_to,
         years_back=cmp_years,
+        site_dc_kwp=site_dc_kwp,
     )
     monthly = comparison["bars"] if cmp_mode == "year" else build_monthly_comparison(
-        site_ids=site_ids, sites=sites, anchor_year=end_date.year, mode="year"
+        site_ids=site_ids,
+        sites=sites,
+        anchor_year=end_date.year,
+        mode="year",
+        site_dc_kwp=site_dc_kwp,
     )["bars"]
 
     # Inverter-level yield comparison (supports optional inv_month="YYYY-MM")
