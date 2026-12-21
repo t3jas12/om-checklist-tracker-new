@@ -792,16 +792,11 @@
                 ${this.data.max_gen && this.data.max_gen.date ? `${this.data.max_gen.site_name} · ${this.data.max_gen.date}` : 'No generation data'}
               </div>
             </article>
-            <article class="ixd-card ixd-glass ixd-tile">
-              <div class="label">Avg Daily Irradiation</div>
-              <div class="value">${fmtNum(s.avg_irr, 2)} kWh/m²</div>
-              ${deltaBadge(s.avg_irr, s.prev_avg_irr, 'kWh/m²')}
-            </article>
-            <article class="ixd-card ixd-glass ixd-tile">
-              <div class="label" style="margin:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Maximum Irradiation in a Single Day</div>
+            <article class="ixd-card ixd-glass ixd-tile" style="grid-column: span 2;">
+              <div class="label" style="margin:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Irradiation (Average &amp; Maximum in a Single Day)</div>
               <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:5px;">
                 <button type="button" class="ixd-select" data-ixd-mi-till-date aria-pressed="${this.maxIrrPeriod === 'all' ? 'true' : 'false'}" style="padding:1px 6px;font-size:10px;line-height:1.4;white-space:nowrap;cursor:pointer;flex-shrink:0;${this.maxIrrPeriod === 'all' ? 'border-color:var(--mint);color:var(--mint);font-weight:700;' : ''}">Max Till Date</button>
-                <select class="ixd-select" data-ixd-mi-gran aria-label="Filter maximum single day irradiation by month, quarter, or year" style="padding:1px 4px;font-size:10px;line-height:1.4;min-width:0;flex:1;">
+                <select class="ixd-select" data-ixd-mi-gran aria-label="Filter irradiation by month, quarter, or year" style="padding:1px 4px;font-size:10px;line-height:1.4;min-width:0;flex:1;">
                   <option value="daily" ${!this.maxIrrGranularity || this.maxIrrGranularity === 'daily' ? 'selected' : ''}>All Periods</option>
                   <optgroup label="By Month (All Years)">
                     ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
@@ -820,20 +815,35 @@
                       .join('')}
                   </optgroup>
                 </select>
-                <select class="ixd-select" data-ixd-mi-site aria-label="Maximum irradiation plant" style="padding:1px 4px;font-size:10px;line-height:1.4;min-width:0;flex:1;">
+                <select class="ixd-select" data-ixd-mi-site aria-label="Irradiation plant" style="padding:1px 4px;font-size:10px;line-height:1.4;min-width:0;flex:1;">
                   <option value="" ${!this.maxIrrSite ? 'selected' : ''}>All Plants</option>
                   ${sites.map((st) => `<option value="${st.id}" ${String(this.maxIrrSite) === String(st.id) ? 'selected' : ''}>${st.name}</option>`).join('')}
                 </select>
               </div>
-              <div class="value" style="margin-top:4px;">${fmtNum((this.data.max_irr && this.data.max_irr.val) || 0, 2)} kWh/m²</div>
-              ${this.data.max_irr && this.data.max_irr.diff_pct !== null && this.data.max_irr.diff_pct !== undefined
-                ? `<div class="ixd-delta ${this.data.max_irr.diff_pct >= 0 ? 'good' : 'bad'}">
-                    <span>${this.data.max_irr.diff_pct >= 0 ? '+' : ''}${fmtNum(this.data.max_irr.diff_pct, 1)}% (${this.data.max_irr.diff_val >= 0 ? '+' : ''}${fmtNum(this.data.max_irr.diff_val, 2)} kWh/m²)</span>
-                    <span class="vs">vs avg</span>
-                  </div>`
-                : ''}
-              <div style="font-size:11.5px;color:var(--muted);margin-top:6px;">
-                ${this.data.max_irr && this.data.max_irr.date ? `${this.data.max_irr.site_name} · ${this.data.max_irr.date}` : 'No irradiation data'}
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-top:8px;align-items:start;">
+                <div>
+                  <div style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.03em;">Specific Yield</div>
+                  <div class="value" style="margin-top:3px;">${fmtNum((this.data.max_irr && this.data.max_irr.specific_yield) || 0, 2)} kWh/kWp</div>
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px;">Selected period avg</div>
+                </div>
+                <div style="border-left:1px solid var(--line, rgba(255,255,255,0.12));padding-left:14px;">
+                  <div style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.03em;">Average Irradiation</div>
+                  <div class="value" style="margin-top:3px;">${fmtNum((this.data.max_irr && this.data.max_irr.avg_val) || 0, 2)} kWh/m²</div>
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px;">Selected period average</div>
+                </div>
+                <div style="border-left:1px solid var(--line, rgba(255,255,255,0.12));padding-left:14px;">
+                  <div style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.03em;">Maximum Irradiation</div>
+                  <div class="value" style="margin-top:3px;">${fmtNum((this.data.max_irr && this.data.max_irr.val) || 0, 2)} kWh/m²</div>
+                  ${this.data.max_irr && this.data.max_irr.diff_pct !== null && this.data.max_irr.diff_pct !== undefined
+                    ? `<div class="ixd-delta ${this.data.max_irr.diff_pct >= 0 ? 'good' : 'bad'}" style="display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;border-radius:8px;padding:4px 8px;line-height:1.25;white-space:nowrap;">
+                        <span>${this.data.max_irr.diff_pct >= 0 ? '+' : ''}${fmtNum(this.data.max_irr.diff_pct, 1)}% <span class="vs">vs avg</span></span>
+                        <span class="vs" style="font-size:10px;">(${this.data.max_irr.diff_val >= 0 ? '+' : ''}${fmtNum(this.data.max_irr.diff_val, 2)} kWh/m²)</span>
+                      </div>`
+                    : ''}
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px;">
+                    ${this.data.max_irr && this.data.max_irr.date ? `${this.data.max_irr.site_name} · ${this.data.max_irr.date}` : 'No irradiation data'}
+                  </div>
+                </div>
               </div>
             </article>
           </section>
@@ -866,7 +876,7 @@
               </div>
             </article>
 
-            ${monthlyGenerationCardHtml}
+            ${siteComparisonCardHtml}
           </div>
 
           <div class="ixd-row-c">
@@ -964,7 +974,7 @@
         })()}
             </article>
 
-            ${siteComparisonCardHtml}
+            ${monthlyGenerationCardHtml}
           </div>
         </div>
       `;
