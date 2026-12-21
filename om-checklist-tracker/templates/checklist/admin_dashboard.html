@@ -207,7 +207,7 @@
       {% if fleet_summary.projected_pr_pct != None and fleet_summary.mtd_pr_pct != None %}
         vs {{ fleet_summary.projected_pr_pct }}% projected PR{% if fleet_summary.pr_targeted_sites and fleet_summary.pr_targeted_sites < rows|length %} ({{ fleet_summary.pr_targeted_sites }}/{{ rows|length }} sites targeted){% endif %}
         <span class="pulse-kpi-delta {% if fleet_summary.pr_diff_pts >= 0 %}good{% else %}bad{% endif %}">
-          {% if fleet_summary.pr_diff_pts >= 0 %}+{% endif %}{{ fleet_summary.pr_diff_pts }}% pts
+          {% if fleet_summary.pr_diff_pts >= 0 %}+{% endif %}{{ fleet_summary.pr_diff_pts }}%
         </span>
       {% elif fleet_summary.projected_pr_pct != None %}
         Projected PR: {{ fleet_summary.projected_pr_pct }}% · No PR logged MTD
@@ -232,25 +232,9 @@
       {% endif %}
     </small>
   </article>
-  <article class="pulse-card" data-offline-kpi-card style="display:flex;flex-direction:column;gap:0.35rem;">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;flex-wrap:wrap;">
-      <span>Offline Capacity (kW DC)</span>
-      <div style="display:flex;align-items:center;gap:0.3rem;flex-wrap:wrap;">
-        <select data-offline-site aria-label="Filter offline capacity by site" style="font-size:0.72rem;padding:2px 6px;border-radius:6px;border:1px solid var(--line);background:var(--paper);color:var(--ink);max-width:110px;">
-          <option value="all">All Sites</option>
-          {% for s in all_sites %}
-            <option value="{{ s.id }}">{{ s.name }}</option>
-          {% endfor %}
-        </select>
-        <select data-offline-mode aria-label="Filter offline capacity by date" style="font-size:0.72rem;padding:2px 6px;border-radius:6px;border:1px solid var(--line);background:var(--paper);color:var(--ink);">
-          <option value="latest" selected>Latest</option>
-          <option value="today">Today</option>
-          <option value="date">Date…</option>
-        </select>
-        <input type="date" data-offline-date value="{{ today|date:'Y-m-d' }}" aria-label="Pick offline capacity date" style="display:none;font-size:0.72rem;padding:2px 4px;border-radius:6px;border:1px solid var(--line);background:var(--paper);color:var(--ink);max-width:118px;">
-      </div>
-    </div>
-    <strong data-offline-val style="color:{% if offline_capacity.total_offline_kw > 0 %}var(--red, #e5534b){% else %}var(--green){% endif %};">
+  <article class="pulse-card" data-offline-kpi-card>
+    <span>Offline Capacity (kW DC)</span>
+    <strong data-offline-val style="color:{% if offline_capacity.total_offline_kw > 0 %}var(--red, #e5534b){% else %}var(--ink){% endif %};">
       {{ offline_capacity.total_offline_kw|floatformat:2 }} kW DC
     </strong>
     <small data-offline-sub>
@@ -260,6 +244,20 @@
         All operational · {{ offline_capacity.date_label }}
       {% endif %}
     </small>
+    <div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;margin-top:0.5rem;">
+      <select data-offline-site aria-label="Filter offline capacity by site" style="font-family:inherit;font-size:11px;padding:2px 6px;border-radius:6px;border:1px solid var(--line);background:var(--paper);color:var(--ink);max-width:120px;">
+        <option value="all">All Sites</option>
+        {% for s in all_sites %}
+          <option value="{{ s.id }}">{{ s.name }}</option>
+        {% endfor %}
+      </select>
+      <select data-offline-mode aria-label="Filter offline capacity by date" style="font-family:inherit;font-size:11px;padding:2px 6px;border-radius:6px;border:1px solid var(--line);background:var(--paper);color:var(--ink);">
+        <option value="latest" selected>Latest</option>
+        <option value="today">Today</option>
+        <option value="date">Date…</option>
+      </select>
+      <input type="date" data-offline-date value="{{ today|date:'Y-m-d' }}" aria-label="Pick offline capacity date" style="display:none;font-family:inherit;font-size:11px;padding:2px 4px;border-radius:6px;border:1px solid var(--line);background:var(--paper);color:var(--ink);max-width:118px;">
+    </div>
   </article>
 </div>
 {{ site_kpi_payload|json_script:"admin-kpi-sites" }}
@@ -886,7 +884,7 @@
             var prSign = prDiff >= 0 ? '+' : '';
             var prNote = tPr.length < selCount ? ' (' + tPr.length + '/' + selCount + ' sites targeted)' : '';
             kpiPrVal.textContent = avgPr.toFixed(1) + '%';
-            if (kpiPrSub) kpiPrSub.innerHTML = 'vs ' + avgPPr.toFixed(1) + '% projected PR' + prNote + ' <span class="pulse-kpi-delta ' + prCls + '">' + prSign + prDiff.toFixed(1) + '% pts</span>';
+            if (kpiPrSub) kpiPrSub.innerHTML = 'vs ' + avgPPr.toFixed(1) + '% projected PR' + prNote + ' <span class="pulse-kpi-delta ' + prCls + '">' + prSign + prDiff.toFixed(1) + '%</span>';
           } else if (allPr.length) {
             var avgAllPr = allPr.reduce(function (a, b) { return a + b; }, 0) / allPr.length;
             kpiPrVal.textContent = avgAllPr.toFixed(1) + '%';
