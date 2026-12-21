@@ -1077,6 +1077,10 @@
           </div>
 
           <div class="ixd-row-full">
+            ${monthlyGenerationCardHtml}
+          </div>
+
+          <div class="ixd-row-full">
             <article class="ixd-card ixd-glass">
               <div class="ixd-card-head" style="align-items:flex-start;flex-wrap:wrap;gap:8px;">
                 <div style="min-width:0;">
@@ -1180,10 +1184,6 @@
                 `;
         })()}
             </article>
-          </div>
-
-          <div class="ixd-row-full">
-            ${monthlyGenerationCardHtml}
           </div>
         </div>
       `;
