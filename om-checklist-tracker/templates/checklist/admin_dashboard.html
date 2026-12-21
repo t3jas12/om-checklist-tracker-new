@@ -185,7 +185,7 @@
   </div>
 </article>
 
-<div class="solar-pulse-grid is-kpi-3">
+<div class="solar-pulse-grid is-kpi-4">
   <article class="pulse-card">
     <span>Inverter Export vs Target (MTD)</span>
     <strong data-kpi-export-val>{{ fleet_summary.mtd_net_kwh|fmt_power_kpi:"kWh,1" }}</strong>
@@ -232,8 +232,79 @@
       {% endif %}
     </small>
   </article>
+  <article class="pulse-card" data-offline-kpi-card style="display:flex;flex-direction:column;gap:0.35rem;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;flex-wrap:wrap;">
+      <span>Offline Capacity (kW DC)</span>
+      <div style="display:flex;align-items:center;gap:0.3rem;flex-wrap:wrap;">
+        <select data-offline-site aria-label="Filter offline capacity by site" style="font-size:0.72rem;padding:2px 6px;border-radius:6px;border:1px solid var(--line);background:var(--paper);color:var(--ink);max-width:110px;">
+          <option value="all">All Sites</option>
+          {% for s in all_sites %}
+            <option value="{{ s.id }}">{{ s.name }}</option>
+          {% endfor %}
+        </select>
+        <select data-offline-mode aria-label="Filter offline capacity by date" style="font-size:0.72rem;padding:2px 6px;border-radius:6px;border:1px solid var(--line);background:var(--paper);color:var(--ink);">
+          <option value="latest" selected>Latest</option>
+          <option value="today">Today</option>
+          <option value="date">Date…</option>
+        </select>
+        <input type="date" data-offline-date value="{{ today|date:'Y-m-d' }}" aria-label="Pick offline capacity date" style="display:none;font-size:0.72rem;padding:2px 4px;border-radius:6px;border:1px solid var(--line);background:var(--paper);color:var(--ink);max-width:118px;">
+      </div>
+    </div>
+    <strong data-offline-val style="color:{% if offline_capacity.total_offline_kw > 0 %}var(--red, #e5534b){% else %}var(--green){% endif %};">
+      {{ offline_capacity.total_offline_kw|floatformat:2 }} kW DC
+    </strong>
+    <small data-offline-sub>
+      {% if offline_capacity.total_offline_kw > 0 %}
+        {{ offline_capacity.non_op_strings_count }} offline string{{ offline_capacity.non_op_strings_count|pluralize }} ({{ offline_capacity.offline_strings_kw|floatformat:2 }} kW) · {{ offline_capacity.offline_inverters_count }} offline inv ({{ offline_capacity.offline_inverters_kw|floatformat:2 }} kW)
+      {% else %}
+        All operational · {{ offline_capacity.date_label }}
+      {% endif %}
+    </small>
+  </article>
 </div>
 {{ site_kpi_payload|json_script:"admin-kpi-sites" }}
+<script>
+  (function () {
+    var card = document.querySelector('[data-offline-kpi-card]');
+    if (!card) return;
+    var siteSel = card.querySelector('[data-offline-site]');
+    var modeSel = card.querySelector('[data-offline-mode]');
+    var dateInp = card.querySelector('[data-offline-date]');
+    var valEl = card.querySelector('[data-offline-val]');
+    var subEl = card.querySelector('[data-offline-sub]');
+
+    function fetchOffline() {
+      var mode = modeSel.value;
+      dateInp.style.display = mode === 'date' ? 'inline-block' : 'none';
+      var params = new URLSearchParams({ site: siteSel.value, mode: mode });
+      if (mode === 'date' && dateInp.value) {
+        params.set('date', dateInp.value);
+      }
+      fetch('/api/offline-capacity/?' + params.toString(), { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d) return;
+          var tot = Number(d.total_offline_kw || 0);
+          valEl.textContent = tot.toFixed(2) + ' kW DC';
+          valEl.style.color = tot > 0 ? 'var(--red, #e5534b)' : 'var(--green)';
+          if (tot > 0) {
+            var sCnt = d.non_op_strings_count || 0;
+            var sKw = Number(d.offline_strings_kw || 0).toFixed(2);
+            var iCnt = d.offline_inverters_count || 0;
+            var iKw = Number(d.offline_inverters_kw || 0).toFixed(2);
+            subEl.textContent = sCnt + ' offline string' + (sCnt === 1 ? '' : 's') + ' (' + sKw + ' kW) · ' + iCnt + ' offline inv (' + iKw + ' kW)';
+          } else {
+            subEl.textContent = 'All operational · ' + (d.date_label || 'Latest');
+          }
+        })
+        .catch(function () {});
+    }
+
+    siteSel.addEventListener('change', fetchOffline);
+    modeSel.addEventListener('change', fetchOffline);
+    dateInp.addEventListener('change', fetchOffline);
+  })();
+</script>
 
 {% if active_tab != 'review' %}<div class="operator-main-layout admin-dash-layout"><div class="operator-main-col">{% endif %}
 <section class="panel">

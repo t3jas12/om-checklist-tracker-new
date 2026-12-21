@@ -1416,11 +1416,14 @@ def dashboard(request):
         )
 
         repeated_issue_alerts = _get_repeated_issue_alerts(today)
+        from .services.offline_capacity import compute_offline_capacity
+        offline_capacity = compute_offline_capacity(sites=all_sites, mode="latest")
 
         return render(request, "checklist/admin_dashboard.html", {
             "rows": rows,
             "fleet_summary": fleet_summary,
             "site_kpi_payload": site_kpi_payload,
+            "offline_capacity": offline_capacity,
             "fleet_rankings": fleet_rankings,
             "admin_calendar": admin_calendar,
             "repeated_issue_alerts": repeated_issue_alerts,
@@ -4584,6 +4587,37 @@ def _get_repeated_issue_alerts(today, site_id=None):
 
 
 @login_required
+@login_required
+def offline_capacity_json(request):
+    """Admin API endpoint returning combined offline capacity (kW DC) filtered by site and date."""
+    if not _is_admin_user(request.user):
+        return JsonResponse({"error": "Forbidden"}, status=403)
+    from .services.offline_capacity import compute_offline_capacity
+
+    site_param = (request.GET.get("site") or "all").strip()
+    mode = (request.GET.get("mode") or "latest").strip().lower()
+    date_str = (request.GET.get("date") or "").strip()
+
+    if site_param and site_param != "all":
+        try:
+            sites = list(Site.objects.filter(id=int(site_param)))
+        except (TypeError, ValueError):
+            sites = []
+    else:
+        sites = list(Site.objects.all().order_by("name"))
+
+    target_date = None
+    if mode == "date" and date_str:
+        try:
+            target_date = date.fromisoformat(date_str)
+        except ValueError:
+            target_date = None
+            mode = "latest"
+
+    payload = compute_offline_capacity(sites=sites, mode=mode, target_date=target_date)
+    return JsonResponse(payload)
+
+
 def toggle_repeated_issue_status(request):
     from django.shortcuts import redirect
     from checklist.models import RepeatedIssueResolution
