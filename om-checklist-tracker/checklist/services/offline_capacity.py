@@ -104,18 +104,18 @@ def compute_offline_capacity(
         inverters = spec.get("inverters") or []
         healthiness_rows = spec.get("healthiness_rows") or []
 
-        # Map answers by item.checkpoint_no and item.parameter (lowercased) for flexible matching
+        # Map answers by item.checkpoint_no and item.section|description (lowercased) for flexible matching
         answers_list = list(sub.answers.all())
         answers_by_key: dict[str, str] = {}
         for ans in answers_list:
             item = ans.item
-            cp = (item.checkpoint_no or "").strip().lower()
+            cp = str(item.checkpoint_no or "").strip().lower()
             if cp:
                 answers_by_key[cp] = ans.value or ""
-            sec = (item.section or "").strip().lower()
-            param = (item.parameter or "").strip().lower()
-            if sec and param:
-                answers_by_key[f"{sec}|{param}"] = ans.value or ""
+            sec = str(getattr(item, "section", "") or "").strip().lower()
+            desc = str(getattr(item, "description", "") or "").strip().lower()
+            if sec and desc:
+                answers_by_key[f"{sec}|{desc}"] = ans.value or ""
 
         # Check healthiness-level inverter status if present
         health_off_names: set[str] = set()
@@ -146,8 +146,8 @@ def compute_offline_capacity(
 
             for r in active_rows:
                 row_kw = _row_capacity_kw(r)
-                pv_label = (r.get("pv_label") or f"PV-{r.get('pv_no', '')}").strip().lower()
-                cp_key = (r.get("checkpoint_no") or "").strip().lower()
+                pv_label = str(r.get("pv_label") or f"PV-{r.get('pv_no', '')}").strip().lower()
+                cp_key = str(r.get("checkpoint_no") or "").strip().lower()
 
                 val = ""
                 if cp_key and cp_key in answers_by_key:
