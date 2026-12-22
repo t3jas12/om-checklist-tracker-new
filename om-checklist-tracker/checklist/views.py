@@ -1416,6 +1416,7 @@ def dashboard(request):
         )
 
         repeated_issue_alerts = _get_repeated_issue_alerts(today)
+        dgpr_alerts = _get_dgpr_alerts(today)
         from .services.offline_capacity import compute_offline_capacity
         offline_capacity = compute_offline_capacity(sites=all_sites, mode="latest")
 
@@ -1427,6 +1428,7 @@ def dashboard(request):
             "fleet_rankings": fleet_rankings,
             "admin_calendar": admin_calendar,
             "repeated_issue_alerts": repeated_issue_alerts,
+            "dgpr_alerts": dgpr_alerts,
             "today": today,
             "deadline": cutoff_info["deadline"],
             "cutoff_info": cutoff_info,
@@ -1608,6 +1610,7 @@ def dashboard(request):
     return render(request, "checklist/user_dashboard.html", {
         "site": site,
         "repeated_issue_alerts": _get_repeated_issue_alerts(today, site_id=site.id) if site else [],
+        "dgpr_alerts": _get_dgpr_alerts(today, site_id=site.id) if site else [],
         "submission": first_submission,
         "checklist_status_list": checklist_status_list,
         "grouped_checklists": grouped_checklists,
@@ -4579,6 +4582,107 @@ def _get_repeated_issue_alerts(today, site_id=None):
                 -x["days_count"],
                 x["site_name"],
                 x["item_label"],
+            )
+        )
+        return alerts
+    except Exception:
+        return []
+
+
+def _get_dgpr_alerts(today, site_id=None):
+    """Return DGPR alerts where Net Billed vs Total Inverter Gen is > +5% or < -10%."""
+    try:
+        from collections import defaultdict
+        from dgpr.models import DgprAlertResolution, DgprDailyRecord, DgprInverter
+
+        alert_since = today - timedelta(days=13)
+        qs = (
+            DgprDailyRecord.objects.filter(
+                date__range=(alert_since, today),
+                net_billed__isnull=False,
+            )
+            .select_related("site")
+            .prefetch_related("inverter_generations")
+        )
+        if site_id is not None:
+            qs = qs.filter(site_id=site_id)
+
+        # Map active inverters per site so we can flag missing readings
+        inv_qs = DgprInverter.objects.filter(is_active=True).order_by("sr_no", "name")
+        if site_id is not None:
+            inv_qs = inv_qs.filter(site_id=site_id)
+        active_invs_by_site = defaultdict(list)
+        for inv in inv_qs:
+            active_invs_by_site[inv.site_id].append((inv.id, inv.name))
+
+        # Load saved Resolved / Not Resolved statuses and notes
+        res_qs = DgprAlertResolution.objects.filter(alert_date__range=(alert_since, today)).select_related("updated_by")
+        if site_id is not None:
+            res_qs = res_qs.filter(site_id=site_id)
+        res_map = {(r.site_id, r.alert_date, r.alert_type): r for r in res_qs}
+
+        alerts = []
+        for rec in qs:
+            present_inv_ids = set()
+            gen_vals = []
+            for ig in rec.inverter_generations.all():
+                if ig.generation_kwh is not None:
+                    gen_vals.append(float(ig.generation_kwh))
+                    present_inv_ids.add(ig.inverter_id)
+            if not gen_vals:
+                continue
+            total_gen = sum(gen_vals)
+            if total_gen <= 0:
+                continue
+            net_billed = float(rec.net_billed)
+            diff_kwh = net_billed - total_gen
+            diff_ratio = diff_kwh / total_gen
+            if diff_ratio > 0.05 or diff_ratio < -0.10:
+                active_invs = active_invs_by_site.get(rec.site_id, [])
+                missing_names = [name for inv_id, name in active_invs if inv_id not in present_inv_ids]
+                missing_count = len(missing_names)
+                if missing_count > 3:
+                    missing_summary = ", ".join(missing_names[:3]) + f" +{missing_count - 3} more"
+                else:
+                    missing_summary = ", ".join(missing_names)
+
+                diff_pct = round(diff_ratio * 100.0, 1)
+                res_obj = res_map.get((rec.site_id, rec.date, "net_billed_diff"))
+                is_resolved = bool(res_obj.is_resolved) if res_obj else False
+                note = (res_obj.note or "").strip() if res_obj else ""
+                updated_by_name = ""
+                if res_obj and res_obj.updated_by:
+                    updated_by_name = res_obj.updated_by.get_full_name() or res_obj.updated_by.username
+
+                alerts.append(
+                    {
+                        "site_id": rec.site_id,
+                        "site_name": rec.site.name,
+                        "date": rec.date,
+                        "date_iso": rec.date.isoformat(),
+                        "month_str": rec.date.strftime("%Y-%m"),
+                        "net_billed_kwh": round(net_billed, 1),
+                        "inverter_gen_kwh": round(total_gen, 1),
+                        "diff_kwh": round(diff_kwh, 1),
+                        "diff_kwh_display": f"+{round(diff_kwh, 1)}" if diff_kwh > 0 else f"{round(diff_kwh, 1)}",
+                        "diff_pct": diff_pct,
+                        "diff_pct_display": f"+{diff_pct}%" if diff_pct > 0 else f"{diff_pct}%",
+                        "direction": "high" if diff_ratio > 0.05 else "low",
+                        "missing_inverters_count": missing_count,
+                        "missing_inverters_summary": missing_summary,
+                        "is_resolved": is_resolved,
+                        "note": note,
+                        "updated_by_name": updated_by_name,
+                        "severity": "fault",
+                        "alert_type": "net_billed_diff",
+                    }
+                )
+        alerts.sort(
+            key=lambda x: (
+                x["is_resolved"],
+                -x["date"].toordinal(),
+                -abs(x["diff_pct"]),
+                x["site_name"],
             )
         )
         return alerts
