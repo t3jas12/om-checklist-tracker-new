@@ -75,6 +75,25 @@
         to: 9,
         years: 5,
       };
+      this.cmpColorPopoverOpen = false;
+      this.defaultCmpColors = {
+        gen_proj: '#f59e0b',
+        gen_act: '#10b981',
+        net_billed_proj: '#6366f1',
+        net_billed_act: '#14b8a6',
+        pr_proj: '#94a3b8',
+        pr_act: '#06b6d4',
+        revenue_proj: '#a855f7',
+        revenue_act: '#ec4899',
+        irr_proj: '#b45309',
+        irr_act: '#991b1b',
+      };
+      try {
+        const savedColors = JSON.parse(localStorage.getItem('ixd-cmp-colors-v1') || '{}');
+        this.cmpColors = { ...this.defaultCmpColors, ...(savedColors && typeof savedColors === 'object' ? savedColors : {}) };
+      } catch (err) {
+        this.cmpColors = { ...this.defaultCmpColors };
+      }
 
       this.viewEl = root.querySelector('[data-ixd-view]');
       this.tabsWrap = root.querySelector('[data-ixd-tabs]');
@@ -603,14 +622,12 @@
           shortLabel: 'PR (%)',
           label: 'PR (%)',
           unit: '%',
-          type: 'line',
+          type: 'bar',
           dec: 1,
           tipDec: 1,
           projClass: 'is-pr-proj',
           actClass: 'is-pr-act',
           dotColor: '#06b6d4',
-          strokeProj: '#64748b',
-          strokeAct: '#06b6d4',
           actKey: 'actual_pr_pct',
           projKey: 'projected_pr_pct',
           actSitesKey: 'actual_pr_sites',
@@ -660,7 +677,6 @@
         .slice(0, 3);
       this.cmp.metrics = activeMetrics;
       const activeBarMetrics = activeMetrics.filter((k) => cmpMetricConfigs[k].type === 'bar');
-      const showPrLine = activeMetrics.includes('pr');
       const showIrrLine = activeMetrics.includes('irr');
       const maxSelectedReached = activeMetrics.length >= 3;
 
@@ -692,25 +708,38 @@
         };
       });
 
-      // Zoomed baseline helper so small differences stand out clearly
-      const makeZoomScale = (nums, minPct = 10, maxPct = 82) => {
+      // Axis-aligned zoomed scale helper returning { fn, lo, hi, ticks } mapped strictly to 0%..100%
+      const makeAxisScale = (nums, tickCount = 4) => {
         const valid = nums.filter((v) => v !== null && v !== undefined && Number.isFinite(v) && v > 0);
-        if (!valid.length) return () => 0;
+        if (!valid.length) return { fn: () => 0, lo: 0, hi: 1, ticks: [] };
         const minV = Math.min(...valid);
         const maxV = Math.max(...valid);
-        let lo = minV * 0.85;
-        let hi = maxV * 1.04;
-        if (hi <= lo) {
-          lo = minV * 0.7;
-          hi = maxV * 1.15;
-        }
+        const rawLo = minV === maxV ? minV * 0.8 : Math.max(0, minV * 0.85);
+        const rawHi = minV === maxV ? maxV * 1.15 : maxV * 1.06;
+        const rawStep = Math.max((rawHi - rawLo) / tickCount, 1e-6);
+        const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+        const frac = rawStep / mag;
+        const niceFrac = frac <= 1 ? 1 : frac <= 2 ? 2 : frac <= 2.5 ? 2.5 : frac <= 5 ? 5 : 10;
+        const step = niceFrac * mag;
+        const lo = Math.max(0, Math.floor(rawLo / step) * step);
+        const hi = Math.ceil(rawHi / step) * step;
         const span = Math.max(hi - lo, 1e-6);
-        return (v) => {
-          const t = (v - lo) / span;
-          return Math.max(minPct, Math.min(maxPct, minPct + t * (maxPct - minPct)));
+        const ticks = [];
+        for (let t = lo; t <= hi + step * 0.001; t += step) {
+          const pct = ((t - lo) / span) * 100;
+          if (pct >= -0.1 && pct <= 100.1) {
+            ticks.push({ val: t, pct: Math.max(0, Math.min(100, pct)) });
+          }
+        }
+        return {
+          lo,
+          hi,
+          ticks,
+          fn: (v) => Math.max(0, Math.min(100, ((v - lo) / span) * 100)),
         };
       };
 
+      const barAxisScales = {};
       const barScales = {};
       activeBarMetrics.forEach((mk) => {
         const nums = [];
@@ -718,7 +747,8 @@
           if (pt.values[mk].proj !== null) nums.push(pt.values[mk].proj);
           if (pt.values[mk].act !== null) nums.push(pt.values[mk].act);
         });
-        barScales[mk] = makeZoomScale(nums, 10, 80);
+        barAxisScales[mk] = makeAxisScale(nums, 4);
+        barScales[mk] = barAxisScales[mk].fn;
       });
 
       const irrNums = [];
@@ -728,16 +758,33 @@
           if (pt.irrActual !== null) irrNums.push(pt.irrActual);
         });
       }
-      const irrScale = makeZoomScale(irrNums, 16, 86);
+      const irrAxis = makeAxisScale(irrNums, 4);
+      const irrScale = irrAxis.fn;
 
-      const prNums = [];
-      if (showPrLine) {
-        cmpSeries.forEach((pt) => {
-          if (pt.values.pr.proj !== null) prNums.push(pt.values.pr.proj);
-          if (pt.values.pr.act !== null) prNums.push(pt.values.pr.act);
-        });
-      }
-      const prScale = makeZoomScale(prNums, 18, 88);
+      const leftAxisMetricKey = activeBarMetrics[0] || null;
+      const leftAxis = leftAxisMetricKey ? barAxisScales[leftAxisMetricKey] : null;
+      const leftAxisCfg = leftAxisMetricKey ? cmpMetricConfigs[leftAxisMetricKey] : null;
+      const formatAxisTick = (cfg, v) => {
+        if (!cfg) return fmtNum(v, 0);
+        if (cfg.key === 'revenue') return fmtInrCompact(v);
+        if (cfg.key === 'pr') return `${fmtNum(v, v % 1 === 0 ? 0 : 1)}%`;
+        return fmtNum(v, Math.abs(v) >= 100 || v % 1 === 0 ? 0 : 1);
+      };
+      const leftAxisTicksHtml = leftAxis && leftAxis.ticks.length
+        ? leftAxis.ticks
+            .map((tk) => `<span class="ixd-y-tick" style="bottom:${tk.pct.toFixed(2)}%;">${formatAxisTick(leftAxisCfg, tk.val)}</span>`)
+            .join('')
+        : '';
+      const rightAxisTicksHtml = showIrrLine && irrAxis.ticks.length
+        ? irrAxis.ticks
+            .map((tk) => `<span class="ixd-y-tick" style="bottom:${tk.pct.toFixed(2)}%;">${fmtNum(tk.val, tk.val % 1 === 0 ? 0 : 1)}</span>`)
+            .join('')
+        : '';
+      const gridTicksSource = leftAxis && leftAxis.ticks.length ? leftAxis.ticks : irrAxis.ticks;
+      const gridLinesHtml = gridTicksSource
+        .filter((tk) => tk.pct > 0.5)
+        .map((tk) => `<span class="ixd-h-gridline" style="bottom:${tk.pct.toFixed(2)}%;"></span>`)
+        .join('');
 
       const hasAnyCmpData = activeMetrics.some((mk) =>
         cmpSeries.some((pt) => pt.values[mk].proj !== null || pt.values[mk].act !== null)
@@ -756,6 +803,9 @@
         .map((y) => `<option value="${y}" ${this.cmp.year === y ? 'selected' : ''}>${y}</option>`)
         .join('');
 
+      const getColor = (k) => (this.cmpColors && this.cmpColors[k]) || this.defaultCmpColors[k];
+      const barGrad = (hex) => `linear-gradient(180deg, ${hex}, color-mix(in srgb, ${hex} 72%, #000000))`;
+
       const activeSummary = activeMetrics.length
         ? activeMetrics.map((mk) => cmpMetricConfigs[mk].shortLabel).join(', ')
         : 'Select a metric switch below';
@@ -765,10 +815,11 @@
           const cfg = cmpMetricConfigs[mk];
           const isOn = activeMetrics.includes(mk);
           const isDisabled = !isOn && maxSelectedReached;
+          const dotCol = getColor(`${mk}_act`);
           return `<label class="ixd-switch-item ${isDisabled ? 'is-disabled' : ''}" title="${isDisabled ? 'Max 3 switches can be ON at a time' : cfg.label}">
             <input type="checkbox" class="ixd-switch-input" data-ixd-cmp-switch="${mk}" ${isOn ? 'checked' : ''} ${isDisabled ? 'disabled' : ''} role="switch" aria-checked="${isOn ? 'true' : 'false'}" />
             <span class="ixd-switch-track" aria-hidden="true"><span class="ixd-switch-thumb"></span></span>
-            <span class="ixd-switch-dot" style="background:${cfg.dotColor};" aria-hidden="true"></span>
+            <span class="ixd-switch-dot" style="background:${dotCol};" aria-hidden="true"></span>
             <span class="ixd-switch-label">${cfg.label}</span>
           </label>`;
         })
@@ -777,17 +828,35 @@
       const legendItems = [];
       activeBarMetrics.forEach((mk) => {
         const cfg = cmpMetricConfigs[mk];
-        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-swatch ${cfg.projClass}"></i>Proj ${cfg.shortLabel}</span>`);
-        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-swatch ${cfg.actClass}"></i>Act ${cfg.shortLabel}</span>`);
+        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-swatch" style="background:${barGrad(getColor(`${mk}_proj`))};"></i>Proj ${cfg.shortLabel}</span>`);
+        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-swatch" style="background:${barGrad(getColor(`${mk}_act`))};"></i>Act ${cfg.shortLabel}</span>`);
       });
-      if (showPrLine) {
-        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-line is-pr-proj"></i>Proj PR (%)</span>`);
-        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-line is-pr-act"></i>Act PR (%)</span>`);
-      }
       if (showIrrLine) {
-        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-line is-irr-proj"></i>Proj Irr (kWh/m²)</span>`);
-        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-line is-irr-act"></i>Act Irr (kWh/m²)</span>`);
+        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-line is-irr-proj" style="color:${getColor('irr_proj')};"></i>Proj Irr (kWh/m²)</span>`);
+        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-line is-irr-act" style="color:${getColor('irr_act')};"></i>Act Irr (kWh/m²)</span>`);
       }
+
+      const colorPickerRowsHtml = metricOrder
+        .filter((mk) => activeMetrics.includes(mk))
+        .map((mk) => {
+          const cfg = cmpMetricConfigs[mk];
+          const pKey = `${mk}_proj`;
+          const aKey = `${mk}_act`;
+          return `<div class="ixd-color-row">
+            <span class="ixd-color-row-label">${cfg.shortLabel}</span>
+            <div class="ixd-color-row-pickers">
+              <label class="ixd-color-chip" title="Projected ${cfg.shortLabel} color">
+                <input type="color" data-ixd-cmp-color="${pKey}" value="${getColor(pKey)}" aria-label="Projected ${cfg.shortLabel} color" />
+                <span>Proj</span>
+              </label>
+              <label class="ixd-color-chip" title="Actual ${cfg.shortLabel} color">
+                <input type="color" data-ixd-cmp-color="${aKey}" value="${getColor(aKey)}" aria-label="Actual ${cfg.shortLabel} color" />
+                <span>Act</span>
+              </label>
+            </div>
+          </div>`;
+        })
+        .join('');
 
       // Build SVG overlay polylines (0..1000 x, 0..100 y where 0=top, 100=bottom)
       const nPts = cmpSeries.length || 1;
@@ -808,8 +877,6 @@
 
       const irrProjPoly = showIrrLine ? buildPolylineSegments((pt) => pt.irrProjected, irrScale) : '';
       const irrActPoly = showIrrLine ? buildPolylineSegments((pt) => pt.irrActual, irrScale) : '';
-      const prProjPoly = showPrLine ? buildPolylineSegments((pt) => pt.values.pr.proj, prScale) : '';
-      const prActPoly = showPrLine ? buildPolylineSegments((pt) => pt.values.pr.act, prScale) : '';
 
       const lineDotsHtml = [];
       cmpSeries.forEach((pt, idx) => {
@@ -818,27 +885,13 @@
           if (pt.irrProjected !== null) {
             const bottomPct = irrScale(pt.irrProjected);
             lineDotsHtml.push(
-              `<span class="ixd-line-marker is-irr-proj" style="left:${leftPct.toFixed(3)}%;bottom:${bottomPct.toFixed(2)}%;" title="${pt.label} · Proj Irr: ${fmtNum(pt.irrProjected, 2)} kWh/m²"><i class="ixd-line-dot"></i><em class="ixd-line-val is-above">${fmtNum(pt.irrProjected, 0)}</em></span>`
+              `<span class="ixd-line-marker" style="left:${leftPct.toFixed(3)}%;bottom:${bottomPct.toFixed(2)}%;"><i class="ixd-line-dot" style="background:${getColor('irr_proj')};"></i></span>`
             );
           }
           if (pt.irrActual !== null) {
             const bottomPct = irrScale(pt.irrActual);
             lineDotsHtml.push(
-              `<span class="ixd-line-marker is-irr-act" style="left:${leftPct.toFixed(3)}%;bottom:${bottomPct.toFixed(2)}%;" title="${pt.label} · Act Irr: ${fmtNum(pt.irrActual, 2)} kWh/m²"><i class="ixd-line-dot"></i><em class="ixd-line-val is-below">${fmtNum(pt.irrActual, 0)}</em></span>`
-            );
-          }
-        }
-        if (showPrLine) {
-          if (pt.values.pr.proj !== null) {
-            const bottomPct = prScale(pt.values.pr.proj);
-            lineDotsHtml.push(
-              `<span class="ixd-line-marker is-pr-proj" style="left:${leftPct.toFixed(3)}%;bottom:${bottomPct.toFixed(2)}%;" title="${pt.label} · Proj PR: ${fmtNum(pt.values.pr.proj, 1)}%"><i class="ixd-line-dot"></i><em class="ixd-line-val is-above">${fmtNum(pt.values.pr.proj, 1)}%</em></span>`
-            );
-          }
-          if (pt.values.pr.act !== null) {
-            const bottomPct = prScale(pt.values.pr.act);
-            lineDotsHtml.push(
-              `<span class="ixd-line-marker is-pr-act" style="left:${leftPct.toFixed(3)}%;bottom:${bottomPct.toFixed(2)}%;" title="${pt.label} · Act PR: ${fmtNum(pt.values.pr.act, 1)}%"><i class="ixd-line-dot"></i><em class="ixd-line-val is-below">${fmtNum(pt.values.pr.act, 1)}%</em></span>`
+              `<span class="ixd-line-marker" style="left:${leftPct.toFixed(3)}%;bottom:${bottomPct.toFixed(2)}%;"><i class="ixd-line-dot" style="background:${getColor('irr_act')};"></i></span>`
             );
           }
         }
@@ -849,10 +902,24 @@
               <div class="ixd-card-head ixd-gen-cmp-head">
                 <div>
                   <h2>Performance vs Irradiation</h2>
-                  <p class="sub">${activeSummary} · ${cmpData.subtitle}</p>
+                  <p class="sub">${activeSummary} · ${cmpData.subtitle} · Hover any period for exact values</p>
                 </div>
-                <div class="ixd-gen-cmp-legend" aria-label="Chart legend">
-                  ${legendItems.join('')}
+                <div class="ixd-gen-cmp-head-right">
+                  <div class="ixd-gen-cmp-legend" aria-label="Chart legend">
+                    ${legendItems.join('')}
+                  </div>
+                  <div class="ixd-color-popover-wrap">
+                    <button type="button" class="ixd-cmp-select ixd-color-btn" data-ixd-color-toggle aria-expanded="${this.cmpColorPopoverOpen ? 'true' : 'false'}" title="Customize bar and line colors">
+                      <span>🎨 Colors</span>
+                    </button>
+                    <div class="ixd-color-popover" data-ixd-color-popover style="display:${this.cmpColorPopoverOpen ? 'block' : 'none'};">
+                      <div class="ixd-color-popover-head">
+                        <strong>Series Colors</strong>
+                        <button type="button" class="ixd-color-reset-btn" data-ixd-color-reset>Reset</button>
+                      </div>
+                      ${colorPickerRowsHtml || '<div class="ixd-color-empty">Enable a metric switch to customize its colors.</div>'}
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -912,17 +979,39 @@
 
               <div class="ixd-gen-cmp-full">
                 ${hasAnyCmpData
-          ? `<div class="ixd-hybrid-wrap" role="img" aria-label="Performance vs Irradiation hybrid bar and line chart">
-                      <div class="ixd-hybrid-bars">
-                        ${cmpSeries
-            .map((pt) => {
-              const tipParts = [pt.label];
+          ? `<div class="ixd-chart-frame ${leftAxis ? 'has-left-axis' : ''} ${showIrrLine && irrAxis.ticks.length ? 'has-right-axis' : ''}">
+                      ${leftAxis && leftAxis.ticks.length
+            ? `<div class="ixd-y-axis is-left" aria-hidden="true">
+                            <span class="ixd-axis-unit">${leftAxisCfg.unit || '₹'}</span>
+                            <div class="ixd-y-axis-ticks">${leftAxisTicksHtml}</div>
+                          </div>`
+            : ''
+          }
+                      <div class="ixd-chart-plot-col">
+                        <div class="ixd-hybrid-wrap ${activeBarMetrics.length >= 2 ? 'is-multi-bar' : ''}" role="img" aria-label="Performance vs Irradiation hybrid bar and line chart">
+                          <div class="ixd-h-gridlines" aria-hidden="true">${gridLinesHtml}</div>
+                          <div class="ixd-hybrid-bars">
+                            ${cmpSeries
+            .map((pt, idx) => {
+              const tipRows = [];
               activeMetrics.forEach((mk) => {
                 const cfg = cmpMetricConfigs[mk];
                 const v = pt.values[mk];
                 const fmtTipVal = (x) => (cfg.fmtTip ? cfg.fmtTip(x) : `${fmtNum(x, cfg.tipDec)} ${cfg.unit}`);
-                if (v.proj !== null) tipParts.push(`Proj ${cfg.shortLabel}: ${fmtTipVal(v.proj)}`);
-                if (v.act !== null) tipParts.push(`Act ${cfg.shortLabel}: ${fmtTipVal(v.act)}`);
+                if (v.proj !== null || v.act !== null) {
+                  let varHtml = '';
+                  if (v.proj !== null && v.act !== null && v.proj > 0) {
+                    const vp = ((v.act - v.proj) / v.proj) * 100;
+                    varHtml = `<span class="ixd-htip-var ${vp >= 0 ? 'is-up' : 'is-dn'}">${vp >= 0 ? '+' : ''}${fmtNum(vp, 1)}%</span>`;
+                  }
+                  tipRows.push(
+                    `<div class="ixd-htip-section">
+                      <div class="ixd-htip-name">${cfg.shortLabel}${varHtml}</div>
+                      ${v.proj !== null ? `<div class="ixd-htip-line"><i style="background:${getColor(`${mk}_proj`)};"></i><span>Proj</span><strong>${fmtTipVal(v.proj)}</strong></div>` : ''}
+                      ${v.act !== null ? `<div class="ixd-htip-line"><i style="background:${getColor(`${mk}_act`)};"></i><span>Act</span><strong>${fmtTipVal(v.act)}</strong></div>` : ''}
+                    </div>`
+                  );
+                }
               });
 
               const barSlots = [];
@@ -930,7 +1019,6 @@
                 const cfg = cmpMetricConfigs[mk];
                 const v = pt.values[mk];
                 const sc = barScales[mk];
-                const fmtBarVal = (x) => (cfg.fmtBar ? cfg.fmtBar(x) : fmtNum(x, cfg.dec));
                 if (mIdx > 0 && barSlots.length) {
                   barSlots.push('<span class="ixd-cmp-pair-gap" aria-hidden="true"></span>');
                 }
@@ -938,8 +1026,7 @@
                   const h = sc(v.proj);
                   barSlots.push(
                     `<div class="ixd-cmp-bar-slot ixd-hybrid-slot">
-                      <span class="ixd-cmp-val ${cfg.projClass} ixd-hybrid-val">${fmtBarVal(v.proj)}</span>
-                      <div class="ixd-cmp-bar ${cfg.projClass}" style="height:${h.toFixed(1)}%;"></div>
+                      <div class="ixd-cmp-bar ixd-bar-polished" style="height:${h.toFixed(2)}%;background:${barGrad(getColor(`${mk}_proj`))};"></div>
                     </div>`
                   );
                 }
@@ -947,31 +1034,44 @@
                   const h = sc(v.act);
                   barSlots.push(
                     `<div class="ixd-cmp-bar-slot ixd-hybrid-slot">
-                      <span class="ixd-cmp-val ${cfg.actClass} ixd-hybrid-val">${fmtBarVal(v.act)}</span>
-                      <div class="ixd-cmp-bar ${cfg.actClass}" style="height:${h.toFixed(1)}%;"></div>
+                      <div class="ixd-cmp-bar ixd-bar-polished" style="height:${h.toFixed(2)}%;background:${barGrad(getColor(`${mk}_act`))};"></div>
                     </div>`
                   );
                 }
               });
 
-              return `<div class="ixd-gen-cmp-group ixd-hybrid-group" title="${tipParts.join(' · ')}">${barSlots.join('')}</div>`;
+              const alignEdge = idx <= 1 ? 'is-left' : idx >= cmpSeries.length - 2 ? 'is-right' : '';
+              return `<div class="ixd-gen-cmp-group ixd-hybrid-group">
+                ${barSlots.join('')}
+                <div class="ixd-hybrid-tooltip ${alignEdge}">
+                  <div class="ixd-htip-title">${pt.label}</div>
+                  ${tipRows.join('')}
+                </div>
+              </div>`;
             })
             .join('')}
-                      </div>
+                          </div>
 
-                      <svg class="ixd-hybrid-lines" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="none" aria-hidden="true">
-                        ${irrProjPoly ? `<polyline class="ixd-line-path is-irr-proj" points="${irrProjPoly}" vector-effect="non-scaling-stroke" />` : ''}
-                        ${irrActPoly ? `<polyline class="ixd-line-path is-irr-act" points="${irrActPoly}" vector-effect="non-scaling-stroke" />` : ''}
-                        ${prProjPoly ? `<polyline class="ixd-line-path is-pr-proj" points="${prProjPoly}" vector-effect="non-scaling-stroke" />` : ''}
-                        ${prActPoly ? `<polyline class="ixd-line-path is-pr-act" points="${prActPoly}" vector-effect="non-scaling-stroke" />` : ''}
-                      </svg>
+                          <svg class="ixd-hybrid-lines" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="none" aria-hidden="true">
+                            ${irrProjPoly ? `<polyline class="ixd-line-path is-irr-proj" style="stroke:${getColor('irr_proj')};" points="${irrProjPoly}" vector-effect="non-scaling-stroke" />` : ''}
+                            ${irrActPoly ? `<polyline class="ixd-line-path is-irr-act" style="stroke:${getColor('irr_act')};" points="${irrActPoly}" vector-effect="non-scaling-stroke" />` : ''}
+                          </svg>
 
-                      <div class="ixd-hybrid-markers" aria-hidden="true">
-                        ${lineDotsHtml.join('')}
+                          <div class="ixd-hybrid-markers" aria-hidden="true">
+                            ${lineDotsHtml.join('')}
+                          </div>
+                        </div>
+                        <div class="ixd-gen-cmp-axis ixd-hybrid-axis">
+                          ${cmpSeries.map((pt) => `<span><i class="ixd-x-tick" aria-hidden="true"></i>${pt.label}</span>`).join('')}
+                        </div>
                       </div>
-                    </div>
-                    <div class="ixd-gen-cmp-axis ixd-hybrid-axis">
-                      ${cmpSeries.map((pt) => `<span>${pt.label}</span>`).join('')}
+                      ${showIrrLine && irrAxis.ticks.length
+            ? `<div class="ixd-y-axis is-right" aria-hidden="true">
+                            <span class="ixd-axis-unit">kWh/m²</span>
+                            <div class="ixd-y-axis-ticks">${rightAxisTicksHtml}</div>
+                          </div>`
+            : ''
+          }
                     </div>`
           : `<div class="ixd-gen-cmp-empty">${activeMetrics.length ? 'No uploaded actual or projected data available for this selection.' : 'Toggle a metric switch above to plot comparison data.'}</div>`
         }
@@ -1430,6 +1530,41 @@
           this._bindRangeButtons();
         });
       });
+
+      // Series Color Picker popover & persistence
+      const colorBtn = this.viewEl.querySelector('[data-ixd-color-toggle]');
+      const colorPop = this.viewEl.querySelector('[data-ixd-color-popover]');
+      if (colorBtn && colorPop) {
+        colorBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.cmpColorPopoverOpen = !this.cmpColorPopoverOpen;
+          colorPop.style.display = this.cmpColorPopoverOpen ? 'block' : 'none';
+          colorBtn.setAttribute('aria-expanded', this.cmpColorPopoverOpen ? 'true' : 'false');
+        });
+        colorPop.addEventListener('click', (e) => e.stopPropagation());
+      }
+      this.viewEl.querySelectorAll('[data-ixd-cmp-color]').forEach((inp) => {
+        inp.addEventListener('input', () => {
+          const key = inp.getAttribute('data-ixd-cmp-color');
+          this.cmpColors[key] = inp.value;
+          try {
+            localStorage.setItem('ixd-cmp-colors-v1', JSON.stringify(this.cmpColors));
+          } catch (err) {}
+          this._renderOverview();
+          this._bindRangeButtons();
+        });
+      });
+      const colorResetBtn = this.viewEl.querySelector('[data-ixd-color-reset]');
+      if (colorResetBtn) {
+        colorResetBtn.addEventListener('click', () => {
+          this.cmpColors = { ...this.defaultCmpColors };
+          try {
+            localStorage.removeItem('ixd-cmp-colors-v1');
+          } catch (err) {}
+          this._renderOverview();
+          this._bindRangeButtons();
+        });
+      }
 
       this.viewEl.querySelectorAll('[data-ixd-cmp]').forEach((sel) => {
         sel.addEventListener('change', () => {
