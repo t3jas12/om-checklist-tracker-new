@@ -819,7 +819,6 @@
           return `<label class="ixd-switch-item ${isDisabled ? 'is-disabled' : ''}" title="${isDisabled ? 'Max 3 switches can be ON at a time' : cfg.label}">
             <input type="checkbox" class="ixd-switch-input" data-ixd-cmp-switch="${mk}" ${isOn ? 'checked' : ''} ${isDisabled ? 'disabled' : ''} role="switch" aria-checked="${isOn ? 'true' : 'false'}" />
             <span class="ixd-switch-track" aria-hidden="true"><span class="ixd-switch-thumb"></span></span>
-            <span class="ixd-switch-dot" style="background:${dotCol};" aria-hidden="true"></span>
             <span class="ixd-switch-label">${cfg.label}</span>
           </label>`;
         })
@@ -1060,16 +1059,18 @@
                   const h = sc(v.proj);
                   const col = getColor(`${mk}_proj`);
                   const sitesMeta = v.projSites ? `<div class="ixd-mini-tip-meta">${v.projSites} site${v.projSites === 1 ? '' : 's'}</div>` : '';
+                  const valCls = activeBarMetrics.length >= 2 ? 'is-compact' : '';
                   barSlots.push(
-                    `<div class="ixd-cmp-bar-slot ixd-hybrid-slot ixd-has-mini-tip">
-                      <span class="ixd-bar-default-val ${activeBarMetrics.length >= 2 ? 'is-compact' : ''}" style="color:${col};">${fmtBarVal(v.proj)}</span>
-                      <div class="ixd-cmp-bar ixd-bar-polished" style="height:${h.toFixed(2)}%;background:${barGrad(col)};"></div>
-                      <span class="ixd-mini-tip ${edgeCls}">
-                        <span class="ixd-mini-tip-head"><i style="background:${col};"></i>${pt.label} · Proj ${cfg.shortLabel}</span>
-                        <strong class="ixd-mini-tip-val">${fmtTipVal(v.proj)}</strong>
-                        ${v.act !== null ? `<div class="ixd-mini-tip-meta">Actual: ${fmtTipVal(v.act)}</div>` : ''}
-                        ${sitesMeta}
-                      </span>
+                    `<div class="ixd-cmp-bar-slot ixd-hybrid-slot">
+                      <div class="ixd-cmp-bar ixd-bar-polished ixd-bar-interactive" style="height:${h.toFixed(2)}%;background:${barGrad(col)};">
+                        <span class="ixd-bar-inner-val ${valCls}">${fmtBarVal(v.proj)}</span>
+                        <span class="ixd-mini-tip ${edgeCls}">
+                          <span class="ixd-mini-tip-head"><i style="background:${col};"></i>${pt.label} · Proj ${cfg.shortLabel}</span>
+                          <strong class="ixd-mini-tip-val">${fmtTipVal(v.proj)}</strong>
+                          ${v.act !== null ? `<div class="ixd-mini-tip-meta">Actual: ${fmtTipVal(v.act)}</div>` : ''}
+                          ${sitesMeta}
+                        </span>
+                      </div>
                     </div>`
                   );
                 }
@@ -1082,17 +1083,19 @@
                     varLine = `<div class="ixd-mini-tip-sub ${vp >= 0 ? 'is-up' : 'is-dn'}">vs Proj: ${vp >= 0 ? '+' : ''}${fmtNum(vp, 1)}%</div>`;
                   }
                   const sitesMeta = v.actSites ? `<div class="ixd-mini-tip-meta">${v.actSites} site${v.actSites === 1 ? '' : 's'}</div>` : '';
+                  const valCls = activeBarMetrics.length >= 2 ? 'is-compact' : '';
                   barSlots.push(
-                    `<div class="ixd-cmp-bar-slot ixd-hybrid-slot ixd-has-mini-tip">
-                      <span class="ixd-bar-default-val ${activeBarMetrics.length >= 2 ? 'is-compact' : ''}" style="color:${col};">${fmtBarVal(v.act)}</span>
-                      <div class="ixd-cmp-bar ixd-bar-polished" style="height:${h.toFixed(2)}%;background:${barGrad(col)};"></div>
-                      <span class="ixd-mini-tip ${edgeCls}">
-                        <span class="ixd-mini-tip-head"><i style="background:${col};"></i>${pt.label} · Act ${cfg.shortLabel}</span>
-                        <strong class="ixd-mini-tip-val">${fmtTipVal(v.act)}</strong>
-                        ${v.proj !== null ? `<div class="ixd-mini-tip-meta">Proj: ${fmtTipVal(v.proj)}</div>` : ''}
-                        ${varLine}
-                        ${sitesMeta}
-                      </span>
+                    `<div class="ixd-cmp-bar-slot ixd-hybrid-slot">
+                      <div class="ixd-cmp-bar ixd-bar-polished ixd-bar-interactive" style="height:${h.toFixed(2)}%;background:${barGrad(col)};">
+                        <span class="ixd-bar-inner-val ${valCls}">${fmtBarVal(v.act)}</span>
+                        <span class="ixd-mini-tip ${edgeCls}">
+                          <span class="ixd-mini-tip-head"><i style="background:${col};"></i>${pt.label} · Act ${cfg.shortLabel}</span>
+                          <strong class="ixd-mini-tip-val">${fmtTipVal(v.act)}</strong>
+                          ${v.proj !== null ? `<div class="ixd-mini-tip-meta">Proj: ${fmtTipVal(v.proj)}</div>` : ''}
+                          ${varLine}
+                          ${sitesMeta}
+                        </span>
+                      </div>
                     </div>`
                   );
                 }
