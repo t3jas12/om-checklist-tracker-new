@@ -1453,20 +1453,18 @@ details.twin {
   color: var(--muted);
 }
 
-/* Interactive column highlight + crisp glass hover tooltip card */
+/* Individual bar hover only — no column highlight panel */
 .ixd-hybrid-group {
   position: relative;
-  border-radius: 8px 8px 0 0;
-  transition: background-color 0.15s ease;
+  pointer-events: none;
 }
 
 .ixd-hybrid-group:hover {
-  background: color-mix(in srgb, var(--text) 6%, transparent);
-  z-index: 15;
+  background: none;
 }
 
 .ixd-hybrid-group:hover .ixd-cmp-bar {
-  filter: brightness(1.1);
+  filter: none;
 }
 
 .ixd-hybrid-tooltip {
@@ -1676,20 +1674,7 @@ details.twin {
 }
 
 .ixd-hybrid-group::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 1px;
-  background: color-mix(in srgb, var(--text) 14%, transparent);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease;
-}
-
-.ixd-hybrid-group:hover::before {
-  opacity: 1;
+  display: none;
 }
 
 .ixd-x-tick {
@@ -1717,6 +1702,8 @@ details.twin {
   align-items: flex-end;
   width: 100%;
   gap: 6px;
+  pointer-events: none;
+  z-index: 1;
 }
 
 .ixd-hybrid-group {
@@ -1728,7 +1715,7 @@ details.twin {
   justify-content: center;
   gap: 3px;
   padding: 0 3px;
-  cursor: default;
+  pointer-events: none;
 }
 
 .ixd-hybrid-slot {
@@ -1740,6 +1727,7 @@ details.twin {
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
+  pointer-events: none;
 }
 
 .ixd-hybrid-val {
@@ -1816,52 +1804,61 @@ details.twin {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 3;
+  z-index: 25;
 }
 
-/* Individual bar & line-point default labels + small per-item hover tooltips */
-.ixd-hybrid-slot.ixd-has-mini-tip {
+/* Sharp rectangular bars with inner values & strict bar-only hover tooltip */
+.ixd-bar-interactive {
   position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  border-radius: 0 !important;
+  pointer-events: auto;
   cursor: pointer;
+  overflow: visible;
+  transition: filter 0.14s ease, box-shadow 0.14s ease;
 }
 
-.ixd-hybrid-slot.ixd-has-mini-tip:hover {
+.ixd-bar-interactive:hover {
   z-index: 45;
+  filter: brightness(1.14);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.55), 0 6px 16px rgba(0, 0, 0, 0.3);
 }
 
-.ixd-hybrid-slot.ixd-has-mini-tip:hover .ixd-cmp-bar {
-  filter: brightness(1.16);
-  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.5), 0 6px 16px rgba(0, 0, 0, 0.3);
+.ixd-bar-interactive:hover .ixd-mini-tip {
+  display: grid;
+  gap: 2px;
 }
 
-.ixd-bar-default-val {
-  position: relative;
-  z-index: 6;
+.ixd-bar-interactive .ixd-mini-tip {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.ixd-bar-inner-val {
+  display: block;
+  width: 100%;
+  text-align: center;
+  padding-top: 4px;
   font-size: 9px;
   font-weight: 800;
-  line-height: 1.05;
-  margin-bottom: 3px;
-  padding: 1px 3px;
-  border-radius: 4px;
+  line-height: 1;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  background: color-mix(in srgb, var(--glass-strong, #0f172a) 88%, transparent);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
   pointer-events: none;
+  overflow: hidden;
+  text-overflow: clip;
 }
 
-.ixd[data-theme="light"] .ixd-bar-default-val {
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-}
-
-.ixd-bar-default-val.is-compact {
+.ixd-bar-inner-val.is-compact {
   font-size: 7.5px;
-  padding: 1px 2px;
   letter-spacing: -0.02em;
 }
 
-/* Line markers: soft when near bar labels, individually hoverable with enlarged target */
+/* Line markers: always above bars so every point is directly hoverable */
 .ixd-line-marker {
   position: absolute;
   transform: translate(-50%, 50%);
@@ -1870,19 +1867,19 @@ details.twin {
   justify-content: center;
   pointer-events: auto;
   cursor: pointer;
-  padding: 4px;
-  z-index: 8;
+  padding: 5px;
+  z-index: 26;
   transition: opacity 0.15s ease, z-index 0s;
 }
 
 .ixd-line-marker.is-soft {
-  opacity: 0.58;
-  z-index: 4;
+  opacity: 0.72;
+  z-index: 26;
 }
 
 .ixd-line-marker:hover {
   opacity: 1 !important;
-  z-index: 50 !important;
+  z-index: 55 !important;
 }
 
 .ixd-line-marker:hover .ixd-line-dot {
