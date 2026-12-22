@@ -66,7 +66,7 @@
       this.invSort = 'sr_no'; // 'sr_no' | 'pct_desc' | 'pct_asc'
       this.cmp = {
         mode: 'year',
-        metric: 'gen', // 'gen' | 'net_billed' | 'avg_irr' | 'pr'
+        metrics: ['gen', 'irr'], // up to 3 active from: 'gen' | 'net_billed' | 'pr' | 'revenue' | 'irr'
         year: initialData.year || new Date().getFullYear(),
         month: 9,
         quarter: 4,
@@ -565,10 +565,16 @@
       };
       const cmpMetricConfigs = {
         gen: {
+          key: 'gen',
+          shortLabel: 'Inverter Gen',
           label: 'Inverter Generation (MWh)',
           unit: 'MWh',
+          type: 'bar',
           dec: 0,
           tipDec: 2,
+          projClass: 'is-gen-proj',
+          actClass: 'is-gen-act',
+          dotColor: '#10b981',
           actKey: 'actual_gen_mwh',
           projKey: 'projected_gen_mwh',
           actSitesKey: 'actual_gen_sites',
@@ -576,10 +582,16 @@
           fallbackAct: (b) => (Number(b.total_mwh || 0) > 0 ? Number(b.total_mwh) : null),
         },
         net_billed: {
+          key: 'net_billed',
+          shortLabel: 'Net Billed',
           label: 'Net Billed (MWh)',
           unit: 'MWh',
+          type: 'bar',
           dec: 0,
           tipDec: 2,
+          projClass: 'is-net-proj',
+          actClass: 'is-net-act',
+          dotColor: '#6366f1',
           actKey: 'actual_net_billed_mwh',
           projKey: 'projected_net_billed_mwh',
           actSitesKey: 'actual_net_sites',
@@ -587,10 +599,18 @@
           fallbackAct: (b) => (Number(b.net_billed_mwh || 0) > 0 ? Number(b.net_billed_mwh) : null),
         },
         pr: {
+          key: 'pr',
+          shortLabel: 'PR (%)',
           label: 'PR (%)',
           unit: '%',
+          type: 'line',
           dec: 1,
           tipDec: 1,
+          projClass: 'is-pr-proj',
+          actClass: 'is-pr-act',
+          dotColor: '#06b6d4',
+          strokeProj: '#64748b',
+          strokeAct: '#06b6d4',
           actKey: 'actual_pr_pct',
           projKey: 'projected_pr_pct',
           actSitesKey: 'actual_pr_sites',
@@ -598,10 +618,16 @@
           fallbackAct: () => null,
         },
         revenue: {
+          key: 'revenue',
+          shortLabel: 'Revenue (₹)',
           label: 'Revenue (₹)',
           unit: '',
+          type: 'bar',
           dec: 0,
           tipDec: 2,
+          projClass: 'is-rev-proj',
+          actClass: 'is-rev-act',
+          dotColor: '#a855f7',
           fmtBar: fmtInrCompact,
           fmtTip: fmtInrExact,
           actKey: 'actual_revenue_inr',
@@ -610,38 +636,113 @@
           projSitesKey: 'projected_revenue_sites',
           fallbackAct: () => null,
         },
+        irr: {
+          key: 'irr',
+          shortLabel: 'Irradiation',
+          label: 'Irradiation (kWh/m²)',
+          unit: 'kWh/m²',
+          type: 'line',
+          dec: 0,
+          tipDec: 2,
+          projClass: 'is-irr-proj',
+          actClass: 'is-irr-act',
+          dotColor: '#b45309',
+          actKey: 'actual_cum_irr',
+          projKey: 'projected_cum_irr',
+          actSitesKey: 'actual_irr_sites',
+          projSitesKey: 'projected_irr_sites',
+          fallbackAct: () => null,
+        },
       };
-      const cmpMetricKey = cmpMetricConfigs[this.cmp.metric] ? this.cmp.metric : 'gen';
-      const cmpMetricCfg = cmpMetricConfigs[cmpMetricKey];
+      const metricOrder = ['gen', 'net_billed', 'pr', 'revenue', 'irr'];
+      const activeMetrics = (Array.isArray(this.cmp.metrics) ? this.cmp.metrics : ['gen', 'irr'])
+        .filter((k) => cmpMetricConfigs[k])
+        .slice(0, 3);
+      this.cmp.metrics = activeMetrics;
+      const activeBarMetrics = activeMetrics.filter((k) => cmpMetricConfigs[k].type === 'bar');
+      const showPrLine = activeMetrics.includes('pr');
+      const showIrrLine = activeMetrics.includes('irr');
+      const maxSelectedReached = activeMetrics.length >= 3;
+
       const getCmpVal = (b, key, fallbackFn) => {
         if (Object.prototype.hasOwnProperty.call(b, key)) {
           return b[key] !== null && b[key] !== undefined && Number(b[key]) > 0 ? Number(b[key]) : null;
         }
         return fallbackFn ? fallbackFn(b) : null;
       };
-      const cmpSeries = cmpBars.map((b) => ({
-        raw: b,
-        label: b.label,
-        actual: getCmpVal(b, cmpMetricCfg.actKey, cmpMetricCfg.fallbackAct),
-        projected: getCmpVal(b, cmpMetricCfg.projKey, null),
-        irrActual: getCmpVal(b, 'actual_cum_irr', null),
-        irrProjected: getCmpVal(b, 'projected_cum_irr', null),
-        actSites: Number(b[cmpMetricCfg.actSitesKey] || 0),
-        projSites: Number(b[cmpMetricCfg.projSitesKey] || 0),
-        irrActSites: Number(b.actual_irr_sites || 0),
-        irrProjSites: Number(b.projected_irr_sites || 0),
-      }));
-      const allMetricVals = [];
-      const allIrrVals = [];
-      cmpSeries.forEach((pt) => {
-        if (pt.actual !== null) allMetricVals.push(pt.actual);
-        if (pt.projected !== null) allMetricVals.push(pt.projected);
-        if (pt.irrActual !== null) allIrrVals.push(pt.irrActual);
-        if (pt.irrProjected !== null) allIrrVals.push(pt.irrProjected);
+      const cmpSeries = cmpBars.map((b) => {
+        const values = {};
+        metricOrder.forEach((mk) => {
+          const cfg = cmpMetricConfigs[mk];
+          values[mk] = {
+            proj: getCmpVal(b, cfg.projKey, null),
+            act: getCmpVal(b, cfg.actKey, cfg.fallbackAct),
+            projSites: Number(b[cfg.projSitesKey] || 0),
+            actSites: Number(b[cfg.actSitesKey] || 0),
+          };
+        });
+        return {
+          raw: b,
+          label: b.label,
+          values,
+          irrProjected: getCmpVal(b, 'projected_cum_irr', null),
+          irrActual: getCmpVal(b, 'actual_cum_irr', null),
+          irrProjSites: Number(b.projected_irr_sites || 0),
+          irrActSites: Number(b.actual_irr_sites || 0),
+        };
       });
-      const maxMetric = Math.max(...allMetricVals, 1);
-      const maxIrr = Math.max(...allIrrVals, 1);
-      const hasAnyCmpData = allMetricVals.length > 0 || allIrrVals.length > 0;
+
+      // Zoomed baseline helper so small differences stand out clearly
+      const makeZoomScale = (nums, minPct = 10, maxPct = 82) => {
+        const valid = nums.filter((v) => v !== null && v !== undefined && Number.isFinite(v) && v > 0);
+        if (!valid.length) return () => 0;
+        const minV = Math.min(...valid);
+        const maxV = Math.max(...valid);
+        let lo = minV * 0.85;
+        let hi = maxV * 1.04;
+        if (hi <= lo) {
+          lo = minV * 0.7;
+          hi = maxV * 1.15;
+        }
+        const span = Math.max(hi - lo, 1e-6);
+        return (v) => {
+          const t = (v - lo) / span;
+          return Math.max(minPct, Math.min(maxPct, minPct + t * (maxPct - minPct)));
+        };
+      };
+
+      const barScales = {};
+      activeBarMetrics.forEach((mk) => {
+        const nums = [];
+        cmpSeries.forEach((pt) => {
+          if (pt.values[mk].proj !== null) nums.push(pt.values[mk].proj);
+          if (pt.values[mk].act !== null) nums.push(pt.values[mk].act);
+        });
+        barScales[mk] = makeZoomScale(nums, 10, 80);
+      });
+
+      const irrNums = [];
+      if (showIrrLine) {
+        cmpSeries.forEach((pt) => {
+          if (pt.irrProjected !== null) irrNums.push(pt.irrProjected);
+          if (pt.irrActual !== null) irrNums.push(pt.irrActual);
+        });
+      }
+      const irrScale = makeZoomScale(irrNums, 16, 86);
+
+      const prNums = [];
+      if (showPrLine) {
+        cmpSeries.forEach((pt) => {
+          if (pt.values.pr.proj !== null) prNums.push(pt.values.pr.proj);
+          if (pt.values.pr.act !== null) prNums.push(pt.values.pr.act);
+        });
+      }
+      const prScale = makeZoomScale(prNums, 18, 88);
+
+      const hasAnyCmpData = activeMetrics.some((mk) =>
+        cmpSeries.some((pt) => pt.values[mk].proj !== null || pt.values[mk].act !== null)
+      );
+
       const fmtCell = (v, dec, suffix = '') =>
         v !== null && v !== undefined && Number(v) > 0 ? `${fmtNum(v, dec)}${suffix}` : '—';
       const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -655,27 +756,112 @@
         .map((y) => `<option value="${y}" ${this.cmp.year === y ? 'selected' : ''}>${y}</option>`)
         .join('');
 
+      const activeSummary = activeMetrics.length
+        ? activeMetrics.map((mk) => cmpMetricConfigs[mk].shortLabel).join(', ')
+        : 'Select a metric switch below';
+
+      const switchItemsHtml = metricOrder
+        .map((mk) => {
+          const cfg = cmpMetricConfigs[mk];
+          const isOn = activeMetrics.includes(mk);
+          const isDisabled = !isOn && maxSelectedReached;
+          return `<label class="ixd-switch-item ${isDisabled ? 'is-disabled' : ''}" title="${isDisabled ? 'Max 3 switches can be ON at a time' : cfg.label}">
+            <input type="checkbox" class="ixd-switch-input" data-ixd-cmp-switch="${mk}" ${isOn ? 'checked' : ''} ${isDisabled ? 'disabled' : ''} role="switch" aria-checked="${isOn ? 'true' : 'false'}" />
+            <span class="ixd-switch-track" aria-hidden="true"><span class="ixd-switch-thumb"></span></span>
+            <span class="ixd-switch-dot" style="background:${cfg.dotColor};" aria-hidden="true"></span>
+            <span class="ixd-switch-label">${cfg.label}</span>
+          </label>`;
+        })
+        .join('');
+
+      const legendItems = [];
+      activeBarMetrics.forEach((mk) => {
+        const cfg = cmpMetricConfigs[mk];
+        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-swatch ${cfg.projClass}"></i>Proj ${cfg.shortLabel}</span>`);
+        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-swatch ${cfg.actClass}"></i>Act ${cfg.shortLabel}</span>`);
+      });
+      if (showPrLine) {
+        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-line is-pr-proj"></i>Proj PR (%)</span>`);
+        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-line is-pr-act"></i>Act PR (%)</span>`);
+      }
+      if (showIrrLine) {
+        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-line is-irr-proj"></i>Proj Irr (kWh/m²)</span>`);
+        legendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-line is-irr-act"></i>Act Irr (kWh/m²)</span>`);
+      }
+
+      // Build SVG overlay polylines (0..1000 x, 0..100 y where 0=top, 100=bottom)
+      const nPts = cmpSeries.length || 1;
+      const svgW = 1000;
+      const svgH = 100;
+      const buildPolylineSegments = (getVal, scaleFn) => {
+        const pts = [];
+        cmpSeries.forEach((pt, idx) => {
+          const val = getVal(pt);
+          if (val !== null) {
+            const x = ((idx + 0.5) / nPts) * svgW;
+            const y = svgH - scaleFn(val);
+            pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+          }
+        });
+        return pts.length >= 2 ? pts.join(' ') : '';
+      };
+
+      const irrProjPoly = showIrrLine ? buildPolylineSegments((pt) => pt.irrProjected, irrScale) : '';
+      const irrActPoly = showIrrLine ? buildPolylineSegments((pt) => pt.irrActual, irrScale) : '';
+      const prProjPoly = showPrLine ? buildPolylineSegments((pt) => pt.values.pr.proj, prScale) : '';
+      const prActPoly = showPrLine ? buildPolylineSegments((pt) => pt.values.pr.act, prScale) : '';
+
+      const lineDotsHtml = [];
+      cmpSeries.forEach((pt, idx) => {
+        const leftPct = ((idx + 0.5) / nPts) * 100;
+        if (showIrrLine) {
+          if (pt.irrProjected !== null) {
+            const bottomPct = irrScale(pt.irrProjected);
+            lineDotsHtml.push(
+              `<span class="ixd-line-marker is-irr-proj" style="left:${leftPct.toFixed(3)}%;bottom:${bottomPct.toFixed(2)}%;" title="${pt.label} · Proj Irr: ${fmtNum(pt.irrProjected, 2)} kWh/m²"><i class="ixd-line-dot"></i><em class="ixd-line-val is-above">${fmtNum(pt.irrProjected, 0)}</em></span>`
+            );
+          }
+          if (pt.irrActual !== null) {
+            const bottomPct = irrScale(pt.irrActual);
+            lineDotsHtml.push(
+              `<span class="ixd-line-marker is-irr-act" style="left:${leftPct.toFixed(3)}%;bottom:${bottomPct.toFixed(2)}%;" title="${pt.label} · Act Irr: ${fmtNum(pt.irrActual, 2)} kWh/m²"><i class="ixd-line-dot"></i><em class="ixd-line-val is-below">${fmtNum(pt.irrActual, 0)}</em></span>`
+            );
+          }
+        }
+        if (showPrLine) {
+          if (pt.values.pr.proj !== null) {
+            const bottomPct = prScale(pt.values.pr.proj);
+            lineDotsHtml.push(
+              `<span class="ixd-line-marker is-pr-proj" style="left:${leftPct.toFixed(3)}%;bottom:${bottomPct.toFixed(2)}%;" title="${pt.label} · Proj PR: ${fmtNum(pt.values.pr.proj, 1)}%"><i class="ixd-line-dot"></i><em class="ixd-line-val is-above">${fmtNum(pt.values.pr.proj, 1)}%</em></span>`
+            );
+          }
+          if (pt.values.pr.act !== null) {
+            const bottomPct = prScale(pt.values.pr.act);
+            lineDotsHtml.push(
+              `<span class="ixd-line-marker is-pr-act" style="left:${leftPct.toFixed(3)}%;bottom:${bottomPct.toFixed(2)}%;" title="${pt.label} · Act PR: ${fmtNum(pt.values.pr.act, 1)}%"><i class="ixd-line-dot"></i><em class="ixd-line-val is-below">${fmtNum(pt.values.pr.act, 1)}%</em></span>`
+            );
+          }
+        }
+      });
+
       const monthlyGenerationCardHtml = `
             <article class="ixd-card ixd-glass ixd-gen-cmp-card">
               <div class="ixd-card-head ixd-gen-cmp-head">
                 <div>
                   <h2>Performance vs Irradiation</h2>
-                  <p class="sub">${cmpMetricCfg.label} &amp; Cumulative Irradiation (kWh/m²) · ${cmpData.subtitle}</p>
+                  <p class="sub">${activeSummary} · ${cmpData.subtitle}</p>
                 </div>
                 <div class="ixd-gen-cmp-legend" aria-label="Chart legend">
-                  <span class="ixd-legend-item"><i class="ixd-legend-swatch is-projected"></i>Proj ${cmpMetricCfg.unit || 'Val'}</span>
-                  <span class="ixd-legend-item"><i class="ixd-legend-swatch is-actual"></i>Act ${cmpMetricCfg.unit || 'Val'}</span>
-                  <span class="ixd-legend-item"><i class="ixd-legend-swatch is-irr-proj"></i>Proj Irr (kWh/m²)</span>
-                  <span class="ixd-legend-item"><i class="ixd-legend-swatch is-irr-act"></i>Act Irr (kWh/m²)</span>
+                  ${legendItems.join('')}
                 </div>
               </div>
+
+              <div class="ixd-switch-row" role="group" aria-label="Select up to 3 comparison metrics">
+                ${switchItemsHtml}
+                <span class="ixd-switch-counter">${activeMetrics.length}/3 ON</span>
+              </div>
+
               <div class="ixd-cmp-tools ixd-gen-cmp-tools">
-                <select class="ixd-cmp-select" data-ixd-cmp="metric" aria-label="Comparison metric">
-                  <option value="gen" ${cmpMetricKey === 'gen' ? 'selected' : ''}>Inverter Generation (MWh)</option>
-                  <option value="net_billed" ${cmpMetricKey === 'net_billed' ? 'selected' : ''}>Net Billed (MWh)</option>
-                  <option value="pr" ${cmpMetricKey === 'pr' ? 'selected' : ''}>PR (%)</option>
-                  <option value="revenue" ${cmpMetricKey === 'revenue' ? 'selected' : ''}>Revenue (₹)</option>
-                </select>
                 <select class="ixd-cmp-select" data-ixd-cmp="mode" aria-label="Comparison mode">
                   <option value="year" ${this.cmp.mode === 'year' ? 'selected' : ''}>Monthly (Full Year)</option>
                   <option value="month_yoy" ${this.cmp.mode === 'month_yoy' ? 'selected' : ''}>Same Month Across Years</option>
@@ -723,71 +909,74 @@
           : ''
         }
               </div>
-              <div class="ixd-gen-cmp-scroll">
-                <div class="ixd-gen-cmp-plot ixd-gen-cmp-plot-4">
-                  ${hasAnyCmpData
-          ? `<div class="ixd-gen-cmp-chart ixd-gen-cmp-chart-4" role="img" aria-label="Performance vs Irradiation — ${cmpMetricCfg.label} and Cumulative Irradiation Projected vs Actual">
-                      ${cmpSeries
-            .map((pt) => {
-              const formatBarVal = (v) => (cmpMetricCfg.fmtBar ? cmpMetricCfg.fmtBar(v) : fmtNum(v, cmpMetricCfg.dec));
-              const formatTipVal = (v) =>
-                cmpMetricCfg.fmtTip ? cmpMetricCfg.fmtTip(v) : `${fmtNum(v, cmpMetricCfg.tipDec)} ${cmpMetricCfg.unit}`;
-              const tipParts = [pt.label];
-              if (pt.projected !== null) {
-                tipParts.push(`Proj ${cmpMetricCfg.label}: ${formatTipVal(pt.projected)}${pt.projSites ? ` (${pt.projSites} site${pt.projSites === 1 ? '' : 's'})` : ''}`);
-              }
-              if (pt.actual !== null) {
-                tipParts.push(`Act ${cmpMetricCfg.label}: ${formatTipVal(pt.actual)}${pt.actSites ? ` (${pt.actSites} site${pt.actSites === 1 ? '' : 's'})` : ''}`);
-              }
-              if (pt.irrProjected !== null) {
-                tipParts.push(`Proj Irr: ${fmtNum(pt.irrProjected, 2)} kWh/m²${pt.irrProjSites ? ` (${pt.irrProjSites} site${pt.irrProjSites === 1 ? '' : 's'})` : ''}`);
-              }
-              if (pt.irrActual !== null) {
-                tipParts.push(`Act Irr: ${fmtNum(pt.irrActual, 2)} kWh/m²${pt.irrActSites ? ` (${pt.irrActSites} site${pt.irrActSites === 1 ? '' : 's'})` : ''}`);
-              }
-              const projH = pt.projected !== null ? Math.max(4, Math.round((pt.projected / maxMetric) * 76)) : 0;
-              const actH = pt.actual !== null ? Math.max(4, Math.round((pt.actual / maxMetric) * 76)) : 0;
-              const irrProjH = pt.irrProjected !== null ? Math.max(4, Math.round((pt.irrProjected / maxIrr) * 76)) : 0;
-              const irrActH = pt.irrActual !== null ? Math.max(4, Math.round((pt.irrActual / maxIrr) * 76)) : 0;
 
-              const projBarHtml = pt.projected !== null
-                ? `<div class="ixd-cmp-bar-slot is-quad">
-                    <span class="ixd-cmp-val is-projected is-quad-val">${formatBarVal(pt.projected)}</span>
-                    <div class="ixd-cmp-bar is-projected" style="height:${projH}%;"></div>
-                  </div>`
-                : '';
-              const actBarHtml = pt.actual !== null
-                ? `<div class="ixd-cmp-bar-slot is-quad">
-                    <span class="ixd-cmp-val is-actual is-quad-val">${formatBarVal(pt.actual)}</span>
-                    <div class="ixd-cmp-bar is-actual" style="height:${actH}%;"></div>
-                  </div>`
-                : '';
-              const irrProjBarHtml = pt.irrProjected !== null
-                ? `<div class="ixd-cmp-bar-slot is-quad">
-                    <span class="ixd-cmp-val is-irr-proj is-quad-val">${fmtNum(pt.irrProjected, 0)}</span>
-                    <div class="ixd-cmp-bar is-irr-proj" style="height:${irrProjH}%;"></div>
-                  </div>`
-                : '';
-              const irrActBarHtml = pt.irrActual !== null
-                ? `<div class="ixd-cmp-bar-slot is-quad">
-                    <span class="ixd-cmp-val is-irr-act is-quad-val">${fmtNum(pt.irrActual, 0)}</span>
-                    <div class="ixd-cmp-bar is-irr-act" style="height:${irrActH}%;"></div>
-                  </div>`
-                : '';
-              const pairDivider = (projBarHtml || actBarHtml) && (irrProjBarHtml || irrActBarHtml)
-                ? '<span class="ixd-cmp-pair-gap" aria-hidden="true"></span>'
-                : '';
-              return `<div class="ixd-gen-cmp-group is-quad" title="${tipParts.join(' · ')}">${projBarHtml}${actBarHtml}${pairDivider}${irrProjBarHtml}${irrActBarHtml}</div>`;
+              <div class="ixd-gen-cmp-full">
+                ${hasAnyCmpData
+          ? `<div class="ixd-hybrid-wrap" role="img" aria-label="Performance vs Irradiation hybrid bar and line chart">
+                      <div class="ixd-hybrid-bars">
+                        ${cmpSeries
+            .map((pt) => {
+              const tipParts = [pt.label];
+              activeMetrics.forEach((mk) => {
+                const cfg = cmpMetricConfigs[mk];
+                const v = pt.values[mk];
+                const fmtTipVal = (x) => (cfg.fmtTip ? cfg.fmtTip(x) : `${fmtNum(x, cfg.tipDec)} ${cfg.unit}`);
+                if (v.proj !== null) tipParts.push(`Proj ${cfg.shortLabel}: ${fmtTipVal(v.proj)}`);
+                if (v.act !== null) tipParts.push(`Act ${cfg.shortLabel}: ${fmtTipVal(v.act)}`);
+              });
+
+              const barSlots = [];
+              activeBarMetrics.forEach((mk, mIdx) => {
+                const cfg = cmpMetricConfigs[mk];
+                const v = pt.values[mk];
+                const sc = barScales[mk];
+                const fmtBarVal = (x) => (cfg.fmtBar ? cfg.fmtBar(x) : fmtNum(x, cfg.dec));
+                if (mIdx > 0 && barSlots.length) {
+                  barSlots.push('<span class="ixd-cmp-pair-gap" aria-hidden="true"></span>');
+                }
+                if (v.proj !== null) {
+                  const h = sc(v.proj);
+                  barSlots.push(
+                    `<div class="ixd-cmp-bar-slot ixd-hybrid-slot">
+                      <span class="ixd-cmp-val ${cfg.projClass} ixd-hybrid-val">${fmtBarVal(v.proj)}</span>
+                      <div class="ixd-cmp-bar ${cfg.projClass}" style="height:${h.toFixed(1)}%;"></div>
+                    </div>`
+                  );
+                }
+                if (v.act !== null) {
+                  const h = sc(v.act);
+                  barSlots.push(
+                    `<div class="ixd-cmp-bar-slot ixd-hybrid-slot">
+                      <span class="ixd-cmp-val ${cfg.actClass} ixd-hybrid-val">${fmtBarVal(v.act)}</span>
+                      <div class="ixd-cmp-bar ${cfg.actClass}" style="height:${h.toFixed(1)}%;"></div>
+                    </div>`
+                  );
+                }
+              });
+
+              return `<div class="ixd-gen-cmp-group ixd-hybrid-group" title="${tipParts.join(' · ')}">${barSlots.join('')}</div>`;
             })
             .join('')}
+                      </div>
+
+                      <svg class="ixd-hybrid-lines" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="none" aria-hidden="true">
+                        ${irrProjPoly ? `<polyline class="ixd-line-path is-irr-proj" points="${irrProjPoly}" vector-effect="non-scaling-stroke" />` : ''}
+                        ${irrActPoly ? `<polyline class="ixd-line-path is-irr-act" points="${irrActPoly}" vector-effect="non-scaling-stroke" />` : ''}
+                        ${prProjPoly ? `<polyline class="ixd-line-path is-pr-proj" points="${prProjPoly}" vector-effect="non-scaling-stroke" />` : ''}
+                        ${prActPoly ? `<polyline class="ixd-line-path is-pr-act" points="${prActPoly}" vector-effect="non-scaling-stroke" />` : ''}
+                      </svg>
+
+                      <div class="ixd-hybrid-markers" aria-hidden="true">
+                        ${lineDotsHtml.join('')}
+                      </div>
                     </div>
-                    <div class="ixd-gen-cmp-axis is-quad">
+                    <div class="ixd-gen-cmp-axis ixd-hybrid-axis">
                       ${cmpSeries.map((pt) => `<span>${pt.label}</span>`).join('')}
                     </div>`
-          : `<div class="ixd-gen-cmp-empty">No uploaded actual or projected ${cmpMetricCfg.label.toLowerCase()} or cumulative irradiation data available for this selection.</div>`
+          : `<div class="ixd-gen-cmp-empty">${activeMetrics.length ? 'No uploaded actual or projected data available for this selection.' : 'Toggle a metric switch above to plot comparison data.'}</div>`
         }
-                </div>
               </div>
+
               <details class="twin">
                 <summary>Show comparison table</summary>
                 <table>
@@ -1226,15 +1415,25 @@
         });
       });
 
+      this.viewEl.querySelectorAll('[data-ixd-cmp-switch]').forEach((chk) => {
+        chk.addEventListener('change', () => {
+          const mk = chk.getAttribute('data-ixd-cmp-switch');
+          const cur = Array.isArray(this.cmp.metrics) ? [...this.cmp.metrics] : [];
+          if (chk.checked) {
+            if (!cur.includes(mk) && cur.length < 3) cur.push(mk);
+          } else {
+            const idx = cur.indexOf(mk);
+            if (idx >= 0) cur.splice(idx, 1);
+          }
+          this.cmp.metrics = cur;
+          this._renderOverview();
+          this._bindRangeButtons();
+        });
+      });
+
       this.viewEl.querySelectorAll('[data-ixd-cmp]').forEach((sel) => {
         sel.addEventListener('change', () => {
           const key = sel.getAttribute('data-ixd-cmp');
-          if (key === 'metric') {
-            this.cmp.metric = sel.value;
-            this._renderOverview();
-            this._bindRangeButtons();
-            return;
-          }
           this.cmp[key] = key === 'mode' ? sel.value : parseInt(sel.value, 10);
           this._fetchData();
         });
