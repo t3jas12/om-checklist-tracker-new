@@ -1044,13 +1044,64 @@
                           <div class="ixd-hybrid-bars">
                             ${cmpSeries
             .map((pt, idx) => {
+              const lineYInMonth = [];
+              if (showIrrLine) {
+                if (pt.irrProjected !== null) lineYInMonth.push(irrScale(pt.irrProjected));
+                if (pt.irrActual !== null) lineYInMonth.push(irrScale(pt.irrActual));
+              }
+
+              // Choose a clear vertical position inside (or just above) a bar away from crossing lines
+              const pickBarLabelPos = (barH) => {
+                if (!lineYInMonth.length) return { cls: '', style: '' };
+                const topCenter = Math.max(4, barH - 5);
+                const nearTop = lineYInMonth.some((ly) => Math.abs(ly - topCenter) < 11);
+                if (!nearTop) return { cls: '', style: '' };
+                if (barH < 20) {
+                  // Very short bar overlapped by line -> float label cleanly above bar
+                  const aboveY = barH + 5;
+                  const clearAbove = !lineYInMonth.some((ly) => Math.abs(ly - aboveY) < 8);
+                  if (clearAbove) {
+                    return { cls: 'is-above-bar', style: '' };
+                  }
+                  return { cls: 'is-bottom-inside', style: '' };
+                }
+                // Pick the vertical slot inside the bar furthest from any Irradiation line point
+                const candidates = [barH * 0.62, barH * 0.42, barH * 0.24, 10].filter((c) => c >= 6 && c <= barH - 8);
+                let bestC = candidates[0] || Math.max(6, barH * 0.35);
+                let bestDist = -1;
+                candidates.forEach((c) => {
+                  const minD = Math.min(...lineYInMonth.map((ly) => Math.abs(ly - c)));
+                  if (minD > bestDist) {
+                    bestDist = minD;
+                    bestC = c;
+                  }
+                });
+                const bottomPctOfBar = Math.max(8, Math.min(82, (bestC / barH) * 100));
+                return { cls: 'is-shifted', style: `bottom:${bottomPctOfBar.toFixed(1)}%;` };
+              };
+
+              const fmtInnerVal = (cfg, x) => {
+                if (activeBarMetrics.length < 2) {
+                  return cfg.fmtBar ? cfg.fmtBar(x) : fmtNum(x, cfg.dec);
+                }
+                const n = Number(x || 0);
+                if (cfg.key === 'revenue') {
+                  if (Math.abs(n) >= 1e7) return `₹${(n / 1e7).toFixed(1)}C`;
+                  if (Math.abs(n) >= 1e5) return `₹${Math.round(n / 1e5)}L`;
+                  if (Math.abs(n) >= 1e3) return `₹${Math.round(n / 1e3)}k`;
+                  return `₹${Math.round(n)}`;
+                }
+                if (cfg.key === 'pr') return `${fmtNum(n, 0)}%`;
+                if (Math.abs(n) >= 1000) return `${(n / 1000).toFixed(1)}k`;
+                return fmtNum(n, 0);
+              };
+
               const edgeCls = idx <= 1 ? 'is-left' : idx >= cmpSeries.length - 2 ? 'is-right' : '';
               const barSlots = [];
               activeBarMetrics.forEach((mk, mIdx) => {
                 const cfg = cmpMetricConfigs[mk];
                 const v = pt.values[mk];
                 const sc = barScales[mk];
-                const fmtBarVal = (x) => (cfg.fmtBar ? cfg.fmtBar(x) : fmtNum(x, cfg.dec));
                 const fmtTipVal = (x) => (cfg.fmtTip ? cfg.fmtTip(x) : `${fmtNum(x, cfg.tipDec)} ${cfg.unit}`);
                 if (mIdx > 0 && barSlots.length) {
                   barSlots.push('<span class="ixd-cmp-pair-gap" aria-hidden="true"></span>');
@@ -1058,12 +1109,13 @@
                 if (v.proj !== null) {
                   const h = sc(v.proj);
                   const col = getColor(`${mk}_proj`);
+                  const lblPos = pickBarLabelPos(h);
                   const sitesMeta = v.projSites ? `<div class="ixd-mini-tip-meta">${v.projSites} site${v.projSites === 1 ? '' : 's'}</div>` : '';
                   const valCls = activeBarMetrics.length >= 2 ? 'is-compact' : '';
                   barSlots.push(
                     `<div class="ixd-cmp-bar-slot ixd-hybrid-slot">
                       <div class="ixd-cmp-bar ixd-bar-polished ixd-bar-interactive" style="height:${h.toFixed(2)}%;background:${barGrad(col)};">
-                        <span class="ixd-bar-inner-val ${valCls}">${fmtBarVal(v.proj)}</span>
+                        <span class="ixd-bar-inner-val ${valCls} ${lblPos.cls}" style="${lblPos.style}">${fmtInnerVal(cfg, v.proj)}</span>
                         <span class="ixd-mini-tip ${edgeCls}">
                           <span class="ixd-mini-tip-head"><i style="background:${col};"></i>${pt.label} · Proj ${cfg.shortLabel}</span>
                           <strong class="ixd-mini-tip-val">${fmtTipVal(v.proj)}</strong>
@@ -1077,6 +1129,7 @@
                 if (v.act !== null) {
                   const h = sc(v.act);
                   const col = getColor(`${mk}_act`);
+                  const lblPos = pickBarLabelPos(h);
                   let varLine = '';
                   if (v.proj !== null && v.proj > 0) {
                     const vp = ((v.act - v.proj) / v.proj) * 100;
@@ -1087,7 +1140,7 @@
                   barSlots.push(
                     `<div class="ixd-cmp-bar-slot ixd-hybrid-slot">
                       <div class="ixd-cmp-bar ixd-bar-polished ixd-bar-interactive" style="height:${h.toFixed(2)}%;background:${barGrad(col)};">
-                        <span class="ixd-bar-inner-val ${valCls}">${fmtBarVal(v.act)}</span>
+                        <span class="ixd-bar-inner-val ${valCls} ${lblPos.cls}" style="${lblPos.style}">${fmtInnerVal(cfg, v.act)}</span>
                         <span class="ixd-mini-tip ${edgeCls}">
                           <span class="ixd-mini-tip-head"><i style="background:${col};"></i>${pt.label} · Act ${cfg.shortLabel}</span>
                           <strong class="ixd-mini-tip-val">${fmtTipVal(v.act)}</strong>
