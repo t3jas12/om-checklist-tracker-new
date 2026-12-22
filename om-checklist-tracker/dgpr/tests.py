@@ -1163,6 +1163,8 @@ class DgprSystemTests(TestCase):
         self.assertEqual(dec["projected_net_billed_mwh"], 31.0)
         self.assertEqual(dec["actual_avg_irr"], 4.5)
         self.assertEqual(dec["projected_avg_irr"], 5.0)
+        self.assertEqual(dec["actual_cum_irr"], 9.0)
+        self.assertEqual(dec["projected_cum_irr"], 155.0)
         self.assertEqual(dec["actual_pr_pct"], round((3000.0 / (550.0 * 9.0)) * 100.0, 1))
         self.assertEqual(dec["projected_pr_pct"], 80.0)
 
@@ -1171,9 +1173,11 @@ class DgprSystemTests(TestCase):
         self.assertIsNone(nov["actual_gen_mwh"])
         self.assertIsNone(nov["actual_net_billed_mwh"])
         self.assertIsNone(nov["actual_avg_irr"])
+        self.assertIsNone(nov["actual_cum_irr"])
         self.assertIsNone(nov["actual_pr_pct"])
         self.assertEqual(nov["projected_gen_mwh"], 30.0)
         self.assertEqual(nov["projected_avg_irr"], 4.0)
+        self.assertEqual(nov["projected_cum_irr"], 120.0)
         self.assertEqual(nov["projected_pr_pct"], 78.0)
 
         # Oct has actual only (projected is None)
@@ -1181,9 +1185,11 @@ class DgprSystemTests(TestCase):
         self.assertEqual(oct_b["actual_gen_mwh"], 1.76)
         self.assertEqual(oct_b["actual_net_billed_mwh"], 1.0)
         self.assertEqual(oct_b["actual_avg_irr"], 4.0)
+        self.assertEqual(oct_b["actual_cum_irr"], 4.0)
         self.assertEqual(oct_b["actual_pr_pct"], round((1760.0 / (550.0 * 4.0)) * 100.0, 1))
         self.assertIsNone(oct_b["projected_gen_mwh"])
         self.assertIsNone(oct_b["projected_avg_irr"])
+        self.assertIsNone(oct_b["projected_cum_irr"])
         self.assertIsNone(oct_b["projected_pr_pct"])
 
         # Jan has neither actual nor projected
@@ -1212,8 +1218,8 @@ class DgprSystemTests(TestCase):
 
         page_resp = self.client.get("/analytics/")
         self.assertEqual(page_resp.status_code, 200)
-        self.assertContains(page_resp, "solar-analytics.css?v=15")
-        self.assertContains(page_resp, "solar-analytics.js?v=79")
+        self.assertContains(page_resp, "solar-analytics.css?v=16")
+        self.assertContains(page_resp, "solar-analytics.js?v=80")
 
     def test_dgpr_excel_diff_color_coding_and_dashboard_alerts(self):
         from datetime import date, timedelta

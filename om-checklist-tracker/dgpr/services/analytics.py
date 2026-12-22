@@ -145,6 +145,7 @@ def build_monthly_comparison(
         tgt_pr_vals = defaultdict(list)
         tgt_pr_sites = defaultdict(set)
         tgt_irr_daily_vals = defaultdict(list)
+        tgt_irr_sum_by_bucket_site = defaultdict(lambda: defaultdict(float))
         tgt_irr_sites = defaultdict(set)
         for row in DgprMonthlyTarget.objects.filter(**tgt_filter).values(
             "site_id", "year", "month", "projected_generation_kwh", "projected_pr", "projected_gii"
@@ -167,6 +168,7 @@ def build_monthly_comparison(
             if p_gii is not None and float(p_gii) > 0:
                 dim = monthrange(row["year"], row["month"])[1]
                 tgt_irr_daily_vals[bkey].append(float(p_gii) / dim)
+                tgt_irr_sum_by_bucket_site[bkey][sid] += float(p_gii)
                 tgt_irr_sites[bkey].add(sid)
 
         bars = []
@@ -189,6 +191,12 @@ def build_monthly_comparison(
                 if rec_irr_pos_cnt[bkey] > 0
                 else None
             )
+            # Cumulative irradiation (kWh/m²): summed over days per site, averaged across sites when multiple selected
+            actual_cum_irr = (
+                round(sum(irr_site_map.values()) / len(irr_site_map), 2)
+                if irr_site_map
+                else None
+            )
 
             # Capacity-weighted PR across sites with both positive DC capacity, irradiation, and generation
             pr_num = 0.0
@@ -208,6 +216,12 @@ def build_monthly_comparison(
             projected_avg_irr = (
                 round(sum(tgt_irr_daily_vals[bkey]) / len(tgt_irr_daily_vals[bkey]), 2)
                 if tgt_irr_daily_vals[bkey]
+                else None
+            )
+            tgt_irr_site_map = tgt_irr_sum_by_bucket_site.get(bkey, {})
+            projected_cum_irr = (
+                round(sum(tgt_irr_site_map.values()) / len(tgt_irr_site_map), 2)
+                if tgt_irr_site_map
                 else None
             )
             projected_pr_pct = (
@@ -241,6 +255,8 @@ def build_monthly_comparison(
                     "projected_net_billed_mwh": projected_net_billed_mwh,
                     "actual_avg_irr": actual_avg_irr,
                     "projected_avg_irr": projected_avg_irr,
+                    "actual_cum_irr": actual_cum_irr,
+                    "projected_cum_irr": projected_cum_irr,
                     "actual_pr_pct": actual_pr_pct,
                     "projected_pr_pct": projected_pr_pct,
                     "actual_revenue_inr": actual_revenue_inr,

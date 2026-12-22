@@ -1213,6 +1213,14 @@ details.twin {
   background: linear-gradient(180deg, #10b981, #059669);
 }
 
+.ixd-legend-swatch.is-irr-proj {
+  background: linear-gradient(180deg, #a78bfa, #7c3aed);
+}
+
+.ixd-legend-swatch.is-irr-act {
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+}
+
 .ixd-gen-cmp-tools {
   margin-top: 12px;
   margin-bottom: 18px;
@@ -1228,13 +1236,17 @@ details.twin {
   min-width: 640px;
 }
 
+.ixd-gen-cmp-plot-4 {
+  min-width: 960px;
+}
+
 .ixd-gen-cmp-chart {
-  height: 270px;
-  padding-top: 34px;
+  height: 290px;
+  padding-top: 48px;
   padding-bottom: 0;
   display: flex;
   align-items: flex-end;
-  gap: 14px;
+  gap: 8px;
   border-bottom: 1px solid var(--edge-hi, var(--grid));
   background: linear-gradient(
     to bottom,
@@ -1259,8 +1271,19 @@ details.twin {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: 5px;
+  gap: 3px;
   cursor: default;
+}
+
+.ixd-gen-cmp-group.is-quad {
+  min-width: 68px;
+  gap: 2px;
+}
+
+.ixd-cmp-pair-gap {
+  display: inline-block;
+  width: 3px;
+  flex: 0 0 3px;
 }
 
 .ixd-cmp-bar-slot {
@@ -1273,13 +1296,25 @@ details.twin {
   justify-content: flex-end;
 }
 
+.ixd-cmp-bar-slot.is-quad {
+  max-width: 24px;
+  min-width: 10px;
+}
+
 .ixd-cmp-val {
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 700;
-  line-height: 1.15;
+  line-height: 1.1;
   margin-bottom: 4px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.ixd-cmp-val.is-quad-val {
+  font-size: 8.5px;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  margin-bottom: 5px;
 }
 
 .ixd-cmp-val.is-projected {
@@ -1290,6 +1325,14 @@ details.twin {
   color: #10b981;
 }
 
+.ixd-cmp-val.is-irr-proj {
+  color: #a78bfa;
+}
+
+.ixd-cmp-val.is-irr-act {
+  color: #38bdf8;
+}
+
 .ixd[data-theme="light"] .ixd-cmp-val.is-projected {
   color: #b45309;
 }
@@ -1298,10 +1341,18 @@ details.twin {
   color: #047857;
 }
 
+.ixd[data-theme="light"] .ixd-cmp-val.is-irr-proj {
+  color: #6d28d9;
+}
+
+.ixd[data-theme="light"] .ixd-cmp-val.is-irr-act {
+  color: #0369a1;
+}
+
 .ixd-cmp-bar {
   width: 100%;
-  min-width: 10px;
-  border-radius: 6px 6px 2px 2px;
+  min-width: 8px;
+  border-radius: 5px 5px 2px 2px;
   transition: transform 0.2s ease, filter 0.2s ease;
 }
 
@@ -1313,6 +1364,14 @@ details.twin {
   background: linear-gradient(180deg, #34d399, #059669);
 }
 
+.ixd-cmp-bar.is-irr-proj {
+  background: linear-gradient(180deg, #c4b5fd, #7c3aed);
+}
+
+.ixd-cmp-bar.is-irr-act {
+  background: linear-gradient(180deg, #7dd3fc, #0284c7);
+}
+
 .ixd-gen-cmp-group:hover .ixd-cmp-bar {
   transform: translateY(-3px);
   filter: brightness(1.08);
@@ -1320,7 +1379,7 @@ details.twin {
 
 .ixd-gen-cmp-axis {
   display: flex;
-  gap: 14px;
+  gap: 8px;
   margin-top: 8px;
 }
 
@@ -1332,6 +1391,10 @@ details.twin {
   font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
+}
+
+.ixd-gen-cmp-axis.is-quad span {
+  min-width: 68px;
 }
 
 .ixd-gen-cmp-empty {
