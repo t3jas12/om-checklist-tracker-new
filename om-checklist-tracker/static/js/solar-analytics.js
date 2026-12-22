@@ -565,9 +565,9 @@
       };
       const cmpMetricConfigs = {
         gen: {
-          label: 'Generation (MWh)',
+          label: 'Inverter Generation (MWh)',
           unit: 'MWh',
-          dec: 1,
+          dec: 0,
           tipDec: 2,
           actKey: 'actual_gen_mwh',
           projKey: 'projected_gen_mwh',
@@ -578,24 +578,13 @@
         net_billed: {
           label: 'Net Billed (MWh)',
           unit: 'MWh',
-          dec: 1,
+          dec: 0,
           tipDec: 2,
           actKey: 'actual_net_billed_mwh',
           projKey: 'projected_net_billed_mwh',
           actSitesKey: 'actual_net_sites',
           projSitesKey: 'projected_net_sites',
           fallbackAct: (b) => (Number(b.net_billed_mwh || 0) > 0 ? Number(b.net_billed_mwh) : null),
-        },
-        avg_irr: {
-          label: 'Avg Irradiation (kWh/m²)',
-          unit: 'kWh/m²',
-          dec: 2,
-          tipDec: 2,
-          actKey: 'actual_avg_irr',
-          projKey: 'projected_avg_irr',
-          actSitesKey: 'actual_irr_sites',
-          projSitesKey: 'projected_irr_sites',
-          fallbackAct: (b) => (Number(b.avg_irr || 0) > 0 ? Number(b.avg_irr) : null),
         },
         pr: {
           label: 'PR (%)',
@@ -635,16 +624,24 @@
         label: b.label,
         actual: getCmpVal(b, cmpMetricCfg.actKey, cmpMetricCfg.fallbackAct),
         projected: getCmpVal(b, cmpMetricCfg.projKey, null),
+        irrActual: getCmpVal(b, 'actual_cum_irr', null),
+        irrProjected: getCmpVal(b, 'projected_cum_irr', null),
         actSites: Number(b[cmpMetricCfg.actSitesKey] || 0),
         projSites: Number(b[cmpMetricCfg.projSitesKey] || 0),
+        irrActSites: Number(b.actual_irr_sites || 0),
+        irrProjSites: Number(b.projected_irr_sites || 0),
       }));
-      const allCmpVals = [];
+      const allMetricVals = [];
+      const allIrrVals = [];
       cmpSeries.forEach((pt) => {
-        if (pt.actual !== null) allCmpVals.push(pt.actual);
-        if (pt.projected !== null) allCmpVals.push(pt.projected);
+        if (pt.actual !== null) allMetricVals.push(pt.actual);
+        if (pt.projected !== null) allMetricVals.push(pt.projected);
+        if (pt.irrActual !== null) allIrrVals.push(pt.irrActual);
+        if (pt.irrProjected !== null) allIrrVals.push(pt.irrProjected);
       });
-      const maxCmp = Math.max(...allCmpVals, 1);
-      const hasAnyCmpData = allCmpVals.length > 0;
+      const maxMetric = Math.max(...allMetricVals, 1);
+      const maxIrr = Math.max(...allIrrVals, 1);
+      const hasAnyCmpData = allMetricVals.length > 0 || allIrrVals.length > 0;
       const fmtCell = (v, dec, suffix = '') =>
         v !== null && v !== undefined && Number(v) > 0 ? `${fmtNum(v, dec)}${suffix}` : '—';
       const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -662,19 +659,20 @@
             <article class="ixd-card ixd-glass ixd-gen-cmp-card">
               <div class="ixd-card-head ixd-gen-cmp-head">
                 <div>
-                  <h2>${cmpData.title}</h2>
-                  <p class="sub">${cmpMetricCfg.label} · ${cmpData.subtitle}</p>
+                  <h2>Performance vs Irradiation</h2>
+                  <p class="sub">${cmpMetricCfg.label} &amp; Cumulative Irradiation (kWh/m²) · ${cmpData.subtitle}</p>
                 </div>
                 <div class="ixd-gen-cmp-legend" aria-label="Chart legend">
-                  <span class="ixd-legend-item"><i class="ixd-legend-swatch is-projected"></i>Projected</span>
-                  <span class="ixd-legend-item"><i class="ixd-legend-swatch is-actual"></i>Actual</span>
+                  <span class="ixd-legend-item"><i class="ixd-legend-swatch is-projected"></i>Proj ${cmpMetricCfg.unit || 'Val'}</span>
+                  <span class="ixd-legend-item"><i class="ixd-legend-swatch is-actual"></i>Act ${cmpMetricCfg.unit || 'Val'}</span>
+                  <span class="ixd-legend-item"><i class="ixd-legend-swatch is-irr-proj"></i>Proj Irr (kWh/m²)</span>
+                  <span class="ixd-legend-item"><i class="ixd-legend-swatch is-irr-act"></i>Act Irr (kWh/m²)</span>
                 </div>
               </div>
               <div class="ixd-cmp-tools ixd-gen-cmp-tools">
                 <select class="ixd-cmp-select" data-ixd-cmp="metric" aria-label="Comparison metric">
-                  <option value="gen" ${cmpMetricKey === 'gen' ? 'selected' : ''}>Generation (MWh)</option>
+                  <option value="gen" ${cmpMetricKey === 'gen' ? 'selected' : ''}>Inverter Generation (MWh)</option>
                   <option value="net_billed" ${cmpMetricKey === 'net_billed' ? 'selected' : ''}>Net Billed (MWh)</option>
-                  <option value="avg_irr" ${cmpMetricKey === 'avg_irr' ? 'selected' : ''}>Avg Irradiation (kWh/m²)</option>
                   <option value="pr" ${cmpMetricKey === 'pr' ? 'selected' : ''}>PR (%)</option>
                   <option value="revenue" ${cmpMetricKey === 'revenue' ? 'selected' : ''}>Revenue (₹)</option>
                 </select>
@@ -726,9 +724,9 @@
         }
               </div>
               <div class="ixd-gen-cmp-scroll">
-                <div class="ixd-gen-cmp-plot">
+                <div class="ixd-gen-cmp-plot ixd-gen-cmp-plot-4">
                   ${hasAnyCmpData
-          ? `<div class="ixd-gen-cmp-chart" role="img" aria-label="${cmpData.title} — ${cmpMetricCfg.label} Projected vs Actual">
+          ? `<div class="ixd-gen-cmp-chart ixd-gen-cmp-chart-4" role="img" aria-label="Performance vs Irradiation — ${cmpMetricCfg.label} and Cumulative Irradiation Projected vs Actual">
                       ${cmpSeries
             .map((pt) => {
               const formatBarVal = (v) => (cmpMetricCfg.fmtBar ? cmpMetricCfg.fmtBar(v) : fmtNum(v, cmpMetricCfg.dec));
@@ -736,37 +734,57 @@
                 cmpMetricCfg.fmtTip ? cmpMetricCfg.fmtTip(v) : `${fmtNum(v, cmpMetricCfg.tipDec)} ${cmpMetricCfg.unit}`;
               const tipParts = [pt.label];
               if (pt.projected !== null) {
-                tipParts.push(`Projected: ${formatTipVal(pt.projected)}${pt.projSites ? ` (${pt.projSites} site${pt.projSites === 1 ? '' : 's'})` : ''}`);
+                tipParts.push(`Proj ${cmpMetricCfg.label}: ${formatTipVal(pt.projected)}${pt.projSites ? ` (${pt.projSites} site${pt.projSites === 1 ? '' : 's'})` : ''}`);
               }
               if (pt.actual !== null) {
-                tipParts.push(`Actual: ${formatTipVal(pt.actual)}${pt.actSites ? ` (${pt.actSites} site${pt.actSites === 1 ? '' : 's'})` : ''}`);
+                tipParts.push(`Act ${cmpMetricCfg.label}: ${formatTipVal(pt.actual)}${pt.actSites ? ` (${pt.actSites} site${pt.actSites === 1 ? '' : 's'})` : ''}`);
               }
-              if (pt.projected !== null && pt.actual !== null && pt.projected > 0) {
-                const vPct = ((pt.actual - pt.projected) / pt.projected) * 100;
-                tipParts.push(`Variance: ${vPct >= 0 ? '+' : ''}${fmtNum(vPct, 1)}%`);
+              if (pt.irrProjected !== null) {
+                tipParts.push(`Proj Irr: ${fmtNum(pt.irrProjected, 2)} kWh/m²${pt.irrProjSites ? ` (${pt.irrProjSites} site${pt.irrProjSites === 1 ? '' : 's'})` : ''}`);
               }
-              const projH = pt.projected !== null ? Math.max(4, Math.round((pt.projected / maxCmp) * 76)) : 0;
-              const actH = pt.actual !== null ? Math.max(4, Math.round((pt.actual / maxCmp) * 76)) : 0;
+              if (pt.irrActual !== null) {
+                tipParts.push(`Act Irr: ${fmtNum(pt.irrActual, 2)} kWh/m²${pt.irrActSites ? ` (${pt.irrActSites} site${pt.irrActSites === 1 ? '' : 's'})` : ''}`);
+              }
+              const projH = pt.projected !== null ? Math.max(4, Math.round((pt.projected / maxMetric) * 76)) : 0;
+              const actH = pt.actual !== null ? Math.max(4, Math.round((pt.actual / maxMetric) * 76)) : 0;
+              const irrProjH = pt.irrProjected !== null ? Math.max(4, Math.round((pt.irrProjected / maxIrr) * 76)) : 0;
+              const irrActH = pt.irrActual !== null ? Math.max(4, Math.round((pt.irrActual / maxIrr) * 76)) : 0;
+
               const projBarHtml = pt.projected !== null
-                ? `<div class="ixd-cmp-bar-slot">
-                    <span class="ixd-cmp-val is-projected">${formatBarVal(pt.projected)}</span>
+                ? `<div class="ixd-cmp-bar-slot is-quad">
+                    <span class="ixd-cmp-val is-projected is-quad-val">${formatBarVal(pt.projected)}</span>
                     <div class="ixd-cmp-bar is-projected" style="height:${projH}%;"></div>
                   </div>`
                 : '';
               const actBarHtml = pt.actual !== null
-                ? `<div class="ixd-cmp-bar-slot">
-                    <span class="ixd-cmp-val is-actual">${formatBarVal(pt.actual)}</span>
+                ? `<div class="ixd-cmp-bar-slot is-quad">
+                    <span class="ixd-cmp-val is-actual is-quad-val">${formatBarVal(pt.actual)}</span>
                     <div class="ixd-cmp-bar is-actual" style="height:${actH}%;"></div>
                   </div>`
                 : '';
-              return `<div class="ixd-gen-cmp-group" title="${tipParts.join(' · ')}">${projBarHtml}${actBarHtml}</div>`;
+              const irrProjBarHtml = pt.irrProjected !== null
+                ? `<div class="ixd-cmp-bar-slot is-quad">
+                    <span class="ixd-cmp-val is-irr-proj is-quad-val">${fmtNum(pt.irrProjected, 0)}</span>
+                    <div class="ixd-cmp-bar is-irr-proj" style="height:${irrProjH}%;"></div>
+                  </div>`
+                : '';
+              const irrActBarHtml = pt.irrActual !== null
+                ? `<div class="ixd-cmp-bar-slot is-quad">
+                    <span class="ixd-cmp-val is-irr-act is-quad-val">${fmtNum(pt.irrActual, 0)}</span>
+                    <div class="ixd-cmp-bar is-irr-act" style="height:${irrActH}%;"></div>
+                  </div>`
+                : '';
+              const pairDivider = (projBarHtml || actBarHtml) && (irrProjBarHtml || irrActBarHtml)
+                ? '<span class="ixd-cmp-pair-gap" aria-hidden="true"></span>'
+                : '';
+              return `<div class="ixd-gen-cmp-group is-quad" title="${tipParts.join(' · ')}">${projBarHtml}${actBarHtml}${pairDivider}${irrProjBarHtml}${irrActBarHtml}</div>`;
             })
             .join('')}
                     </div>
-                    <div class="ixd-gen-cmp-axis">
+                    <div class="ixd-gen-cmp-axis is-quad">
                       ${cmpSeries.map((pt) => `<span>${pt.label}</span>`).join('')}
                     </div>`
-          : `<div class="ixd-gen-cmp-empty">No uploaded actual or projected ${cmpMetricCfg.label.toLowerCase()} data available for this selection.</div>`
+          : `<div class="ixd-gen-cmp-empty">No uploaded actual or projected ${cmpMetricCfg.label.toLowerCase()} or cumulative irradiation data available for this selection.</div>`
         }
                 </div>
               </div>
@@ -776,12 +794,12 @@
                   <thead>
                     <tr>
                       <th>Period</th>
-                      <th>Gen Act (MWh)</th>
-                      <th>Gen Proj (MWh)</th>
+                      <th>Inv Gen Act (MWh)</th>
+                      <th>Inv Gen Proj (MWh)</th>
                       <th>Net Billed Act (MWh)</th>
                       <th>Net Billed Proj (MWh)</th>
-                      <th>Avg Irr Act (kWh/m²)</th>
-                      <th>Avg Irr Proj (kWh/m²)</th>
+                      <th>Cum Irr Act (kWh/m²)</th>
+                      <th>Cum Irr Proj (kWh/m²)</th>
                       <th>PR Act (%)</th>
                       <th>PR Proj (%)</th>
                       <th>Rev Act (₹)</th>
@@ -800,8 +818,8 @@
                         <td>${fmtCell(getCmpVal(pt.raw, 'projected_gen_mwh', null), 2)}</td>
                         <td>${fmtCell(getCmpVal(pt.raw, 'actual_net_billed_mwh', cmpMetricConfigs.net_billed.fallbackAct), 2)}</td>
                         <td>${fmtCell(getCmpVal(pt.raw, 'projected_net_billed_mwh', null), 2)}</td>
-                        <td>${fmtCell(getCmpVal(pt.raw, 'actual_avg_irr', cmpMetricConfigs.avg_irr.fallbackAct), 2)}</td>
-                        <td>${fmtCell(getCmpVal(pt.raw, 'projected_avg_irr', null), 2)}</td>
+                        <td>${fmtCell(getCmpVal(pt.raw, 'actual_cum_irr', null), 2)}</td>
+                        <td>${fmtCell(getCmpVal(pt.raw, 'projected_cum_irr', null), 2)}</td>
                         <td>${fmtCell(getCmpVal(pt.raw, 'actual_pr_pct', null), 1, '%')}</td>
                         <td>${fmtCell(getCmpVal(pt.raw, 'projected_pr_pct', null), 1, '%')}</td>
                         <td>${revAct !== null ? fmtInrExact(revAct) : '—'}</td>
