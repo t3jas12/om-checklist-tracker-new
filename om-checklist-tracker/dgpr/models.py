@@ -321,3 +321,30 @@ class DgprUploadLog(models.Model):
 
     def __str__(self):
         return f"{self.site.name} · {self.file_name} ({self.status})"
+
+
+class DgprAlertResolution(models.Model):
+    """Tracks Resolved / Not Resolved status and optional note for a DGPR alert."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="dgpr_alert_resolutions")
+    alert_date = models.DateField(db_index=True)
+    alert_type = models.CharField(max_length=40, default="net_billed_diff")
+    is_resolved = models.BooleanField(default=False)
+    note = models.TextField(blank=True, default="")
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-alert_date", "site__name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["site", "alert_date", "alert_type"],
+                name="unique_dgpr_alert_resolution",
+            )
+        ]
+
+    def __str__(self):
+        status = "Resolved" if self.is_resolved else "Not Resolved"
+        return f"{self.site.name} · {self.alert_date} ({self.alert_type}) — {status}"

@@ -696,9 +696,16 @@
     }
   </style>
   <section class="panel cal-drill-card" style="padding:12px;">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
       <div class="eyebrow" style="color:#ef4444;margin:0;">ALERTS</div>
-      <select id="id_repeat_alert_site" aria-label="Filter alerts by site" style="padding:3px 6px;font-size:11px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:110px;">
+      <span id="alert-active-count" style="padding:1px 7px;border-radius:999px;background:rgba(220,38,38,0.14);color:#ef4444;font-size:10px;font-weight:800;">{{ repeated_issue_alerts|length }}</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:8px;">
+      <select id="id_alert_type" aria-label="Select alert system" style="padding:4px 6px;font-size:11px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%;">
+        <option value="checklist">Checklist Alerts ({{ repeated_issue_alerts|length }})</option>
+        <option value="dgpr">DGPR Alerts ({{ dgpr_alerts|length }})</option>
+      </select>
+      <select id="id_repeat_alert_site" aria-label="Filter alerts by site" style="padding:4px 6px;font-size:11px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%;">
         <option value="">All Sites</option>
         {% for s in all_sites %}
           <option value="{{ s.id }}">{{ s.name }}</option>
@@ -706,54 +713,125 @@
       </select>
     </div>
 
-    {% if repeated_issue_alerts %}
-      <div id="repeat-alert-list" style="display:grid;gap:6px;max-height:360px;overflow-y:auto;">
-        {% for al in repeated_issue_alerts %}
-          <div data-alert-site="{{ al.site_id }}" style="padding:8px 10px;border-radius:10px;background:{% if al.is_resolved %}rgba(16,185,129,0.08){% else %}rgba(220,38,38,0.08){% endif %};border:1px solid {% if al.is_resolved %}rgba(16,185,129,0.28){% else %}rgba(220,38,38,0.25){% endif %};font-size:11.5px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-              <strong style="color:var(--ink);">{{ al.site_name }}</strong>
-              <span style="padding:1px 6px;border-radius:999px;background:rgba(220,38,38,0.18);color:#ef4444;font-weight:700;font-size:10px;white-space:nowrap;">{{ al.consecutive_days }} day{{ al.consecutive_days|pluralize }} in a row{% if al.days_count > al.consecutive_days %} ({{ al.days_count }} total){% endif %}</span>
-            </div>
-            <div style="color:var(--muted);font-size:10.5px;margin-top:3px;">Checklist: <strong style="color:var(--ink);">{{ al.template_name }}</strong></div>
-            <div style="color:var(--ink);margin-top:3px;font-weight:600;line-height:1.3;">{{ al.item_label }}</div>
-            <div style="color:#ef4444;font-size:10.5px;margin-top:2px;line-height:1.3;">Flagging: {{ al.flag_detail }}</div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:5px;flex-wrap:wrap;">
-              <span style="color:var(--muted);font-size:10px;">
-                {% if al.days_count > 1 %}
-                  First flagged: {{ al.first_date|date:'d M Y' }} · Latest: {{ al.last_date|date:'d M Y' }}
+    <div id="checklist-alerts-pane">
+      {% if repeated_issue_alerts %}
+        <div id="repeat-alert-list" style="display:grid;gap:6px;max-height:360px;overflow-y:auto;">
+          {% for al in repeated_issue_alerts %}
+            <div data-alert-site="{{ al.site_id }}" style="padding:8px 10px;border-radius:10px;background:{% if al.is_resolved %}rgba(16,185,129,0.08){% else %}rgba(220,38,38,0.08){% endif %};border:1px solid {% if al.is_resolved %}rgba(16,185,129,0.28){% else %}rgba(220,38,38,0.25){% endif %};font-size:11.5px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <strong style="color:var(--ink);">{{ al.site_name }}</strong>
+                <span style="padding:1px 6px;border-radius:999px;background:rgba(220,38,38,0.18);color:#ef4444;font-weight:700;font-size:10px;white-space:nowrap;">{{ al.consecutive_days }} day{{ al.consecutive_days|pluralize }} in a row{% if al.days_count > al.consecutive_days %} ({{ al.days_count }} total){% endif %}</span>
+              </div>
+              <div style="color:var(--muted);font-size:10.5px;margin-top:3px;">Checklist: <strong style="color:var(--ink);">{{ al.template_name }}</strong></div>
+              <div style="color:var(--ink);margin-top:3px;font-weight:600;line-height:1.3;">{{ al.item_label }}</div>
+              <div style="color:#ef4444;font-size:10.5px;margin-top:2px;line-height:1.3;">Flagging: {{ al.flag_detail }}</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:5px;flex-wrap:wrap;">
+                <span style="color:var(--muted);font-size:10px;">
+                  {% if al.days_count > 1 %}
+                    First flagged: {{ al.first_date|date:'d M Y' }} · Latest: {{ al.last_date|date:'d M Y' }}
+                  {% else %}
+                    Flagged: {{ al.last_date|date:'d M Y' }}
+                  {% endif %}
+                </span>
+                {% if al.is_resolved %}
+                  <span style="padding:1px 6px;border-radius:999px;background:rgba(16,185,129,0.18);color:#10b981;font-weight:700;font-size:10px;white-space:nowrap;">✓ Resolved</span>
                 {% else %}
-                  Flagged: {{ al.last_date|date:'d M Y' }}
+                  <span style="padding:1px 6px;border-radius:999px;background:rgba(220,38,38,0.16);color:#ef4444;font-weight:700;font-size:10px;white-space:nowrap;">Not Resolved</span>
                 {% endif %}
-              </span>
-              {% if al.is_resolved %}
-                <span style="padding:1px 6px;border-radius:999px;background:rgba(16,185,129,0.18);color:#10b981;font-weight:700;font-size:10px;white-space:nowrap;">✓ Resolved</span>
-              {% else %}
-                <span style="padding:1px 6px;border-radius:999px;background:rgba(220,38,38,0.16);color:#ef4444;font-weight:700;font-size:10px;white-space:nowrap;">Not Resolved</span>
-              {% endif %}
+              </div>
             </div>
-          </div>
-        {% endfor %}
-      </div>
-      <p id="repeat-alert-empty" class="muted" style="display:none;font-size:11px;margin:4px 0 0;">No alerts for selected site.</p>
-    {% else %}
-      <p class="muted" style="font-size:11px;margin:2px 0 0;">All clear — no active alerts.</p>
-    {% endif %}
+          {% endfor %}
+        </div>
+        <p id="repeat-alert-empty" class="muted" style="display:none;font-size:11px;margin:4px 0 0;">No checklist alerts for selected site.</p>
+      {% else %}
+        <p class="muted" style="font-size:11px;margin:2px 0 0;">All clear — no active checklist alerts.</p>
+      {% endif %}
+    </div>
+
+    <div id="dgpr-alerts-pane" style="display:none;">
+      {% if dgpr_alerts %}
+        <div id="dgpr-alert-list" style="display:grid;gap:6px;max-height:420px;overflow-y:auto;">
+          {% for al in dgpr_alerts %}
+            <div data-alert-site="{{ al.site_id }}" style="padding:8px 10px;border-radius:10px;background:{% if al.is_resolved %}rgba(16,185,129,0.08){% else %}rgba(220,38,38,0.08){% endif %};border:1px solid {% if al.is_resolved %}rgba(16,185,129,0.28){% else %}rgba(220,38,38,0.28){% endif %};font-size:11.5px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <strong style="color:var(--ink);">{{ al.site_name }}</strong>
+                <span style="padding:1px 6px;border-radius:999px;background:{% if al.is_resolved %}rgba(16,185,129,0.18){% else %}rgba(220,38,38,0.18){% endif %};color:{% if al.is_resolved %}#10b981{% else %}#ef4444{% endif %};font-weight:800;font-size:10px;white-space:nowrap;">{{ al.diff_pct_display }}</span>
+              </div>
+              <div style="color:var(--ink);margin-top:3px;font-weight:600;line-height:1.3;">Net Billed vs Inverter Gen</div>
+              <div style="color:{% if al.is_resolved %}var(--muted){% else %}#ef4444{% endif %};font-size:10.5px;margin-top:2px;line-height:1.35;">
+                Net Billed: <strong>{{ al.net_billed_kwh }}</strong> kWh · Inv Gen: <strong>{{ al.inverter_gen_kwh }}</strong> kWh ({{ al.diff_kwh_display }} kWh)
+              </div>
+              {% if al.missing_inverters_count %}
+                <div style="margin-top:4px;padding:3px 6px;border-radius:6px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.35);color:#b45309;font-size:10px;font-weight:700;line-height:1.3;">
+                  ⚠ {{ al.missing_inverters_count }} inverter{{ al.missing_inverters_count|pluralize }} missing reading{{ al.missing_inverters_count|pluralize }} ({{ al.missing_inverters_summary }})
+                </div>
+              {% endif %}
+              {% if al.is_resolved and al.note %}
+                <div style="margin-top:4px;font-size:10px;color:#059669;line-height:1.3;">
+                  Note: {{ al.note }}{% if al.updated_by_name %} — {{ al.updated_by_name }}{% endif %}
+                </div>
+              {% endif %}
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:5px;">
+                <span style="color:var(--muted);font-size:10px;">{{ al.date|date:'d M Y' }}</span>
+                <a href="{% url 'dgpr:dashboard' %}?site={{ al.site_id }}&month={{ al.month_str }}" style="font-size:10px;font-weight:700;color:{% if al.is_resolved %}#10b981{% else %}#ef4444{% endif %};text-decoration:none;white-space:nowrap;">Open DGPR →</a>
+              </div>
+              <form method="post" action="{% url 'dgpr:toggle-alert-status' %}" style="margin-top:6px;display:grid;gap:4px;">
+                {% csrf_token %}
+                <input type="hidden" name="site_id" value="{{ al.site_id }}" />
+                <input type="hidden" name="alert_date" value="{{ al.date_iso }}" />
+                <input type="hidden" name="alert_type" value="{{ al.alert_type }}" />
+                <input type="hidden" name="next" value="{{ request.get_full_path }}" />
+                <input type="text" name="note" value="{{ al.note }}" placeholder="Optional note (e.g. meter reset)..." style="width:100%;padding:3px 6px;font-size:10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);" />
+                <div style="display:flex;gap:5px;">
+                  <button type="submit" name="status" value="1" style="flex:1;padding:3px 6px;border-radius:7px;border:1px solid {% if al.is_resolved %}#10b981{% else %}var(--line){% endif %};background:{% if al.is_resolved %}rgba(16,185,129,0.2){% else %}var(--bg){% endif %};color:{% if al.is_resolved %}#10b981{% else %}var(--ink){% endif %};font-size:10px;font-weight:700;cursor:pointer;">Resolved</button>
+                  <button type="submit" name="status" value="0" style="flex:1;padding:3px 6px;border-radius:7px;border:1px solid {% if not al.is_resolved %}#ef4444{% else %}var(--line){% endif %};background:{% if not al.is_resolved %}rgba(220,38,38,0.18){% else %}var(--bg){% endif %};color:{% if not al.is_resolved %}#ef4444{% else %}var(--ink){% endif %};font-size:10px;font-weight:700;cursor:pointer;">Not Resolved</button>
+                </div>
+              </form>
+            </div>
+          {% endfor %}
+        </div>
+        <p id="dgpr-alert-empty" class="muted" style="display:none;font-size:11px;margin:4px 0 0;">No DGPR alerts for selected site.</p>
+      {% else %}
+        <p class="muted" style="font-size:11px;margin:2px 0 0;">All clear — no Net Billed vs Inverter Gen alerts (&gt;5% or &lt;-10%).</p>
+      {% endif %}
+    </div>
+
     <script>
       (function () {
-        var sel = document.getElementById('id_repeat_alert_site');
-        var list = document.getElementById('repeat-alert-list');
-        var empty = document.getElementById('repeat-alert-empty');
-        if (!sel || !list) return;
-        sel.addEventListener('change', function () {
-          var sid = sel.value;
+        var typeSel = document.getElementById('id_alert_type');
+        var siteSel = document.getElementById('id_repeat_alert_site');
+        var countBadge = document.getElementById('alert-active-count');
+        var chkPane = document.getElementById('checklist-alerts-pane');
+        var dgprPane = document.getElementById('dgpr-alerts-pane');
+
+        function applyFilters() {
+          var mode = typeSel ? typeSel.value : 'checklist';
+          var sid = siteSel ? siteSel.value : '';
+          if (chkPane) chkPane.style.display = mode === 'checklist' ? '' : 'none';
+          if (dgprPane) dgprPane.style.display = mode === 'dgpr' ? '' : 'none';
+
+          var activeList = mode === 'dgpr'
+            ? document.getElementById('dgpr-alert-list')
+            : document.getElementById('repeat-alert-list');
+          var activeEmpty = mode === 'dgpr'
+            ? document.getElementById('dgpr-alert-empty')
+            : document.getElementById('repeat-alert-empty');
+
           var shown = 0;
-          list.querySelectorAll('[data-alert-site]').forEach(function (el) {
-            var match = !sid || el.getAttribute('data-alert-site') === sid;
-            el.style.display = match ? '' : 'none';
-            if (match) shown++;
-          });
-          if (empty) empty.style.display = shown === 0 ? 'block' : 'none';
-        });
+          if (activeList) {
+            activeList.querySelectorAll('[data-alert-site]').forEach(function (el) {
+              var match = !sid || el.getAttribute('data-alert-site') === sid;
+              el.style.display = match ? '' : 'none';
+              if (match) shown++;
+            });
+            if (activeEmpty) activeEmpty.style.display = shown === 0 ? 'block' : 'none';
+          }
+          if (countBadge) countBadge.textContent = String(shown);
+        }
+
+        if (typeSel) typeSel.addEventListener('change', applyFilters);
+        if (siteSel) siteSel.addEventListener('change', applyFilters);
+        applyFilters();
       })();
     </script>
     <script>

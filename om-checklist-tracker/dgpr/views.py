@@ -802,3 +802,44 @@ def save_lowest_inverter_remark(request):
     )
     messages.success(request, f"Saved lowest performing inverter remark for {site.name} ({month_name}).")
     return _dgpr_redirect(site.id, month_str, tab="remarks")
+
+
+@_dgpr_required
+@require_POST
+def toggle_alert_status(request):
+    from django.utils.http import url_has_allowed_host_and_scheme
+    from .models import DgprAlertResolution
+
+    site = _get_site_or_404(request.POST.get("site_id"))
+    if not request.user.is_staff and not can_access_dgpr(request.user, site=site):
+        raise PermissionDenied
+
+    raw_date = (request.POST.get("alert_date") or "").strip()
+    alert_type = (request.POST.get("alert_type") or "net_billed_diff").strip()[:40]
+    try:
+        alert_date = datetime.strptime(raw_date, "%Y-%m-%d").date()
+    except ValueError:
+        messages.error(request, "Invalid alert date.")
+        return redirect("dashboard")
+
+    raw_status = request.POST.get("status")
+    is_resolved = raw_status == "1"
+    note = (request.POST.get("note") or "").strip()[:500]
+
+    DgprAlertResolution.objects.update_or_create(
+        site=site,
+        alert_date=alert_date,
+        alert_type=alert_type,
+        defaults={
+            "is_resolved": is_resolved,
+            "note": note,
+            "updated_by": request.user,
+        },
+    )
+    status_lbl = "Resolved" if is_resolved else "Not Resolved"
+    messages.success(request, f"Marked DGPR alert for {site.name} ({alert_date:%d %b %Y}) as {status_lbl}.")
+
+    next_url = (request.POST.get("next") or request.META.get("HTTP_REFERER") or "").strip()
+    if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+        return redirect(next_url)
+    return redirect("dashboard")

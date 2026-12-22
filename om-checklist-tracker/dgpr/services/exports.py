@@ -20,6 +20,10 @@ _CLEAR_FILL = PatternFill(fill_type=None)
 _DAY_BEST_FILL = PatternFill("solid", fgColor="E2EFDA")
 _DAY_WORST_FILL = PatternFill("solid", fgColor="FEE2E2")
 _NEGATIVE_FILL = PatternFill("solid", fgColor="FFF2CC")
+_DIFF_WARN_FILL = PatternFill("solid", fgColor="FFE699")
+_DIFF_WARN_FONT = Font(name="Calibri", bold=True, size=11, color="7F6000")
+_DIFF_ALERT_FILL = PatternFill("solid", fgColor="FFC7CE")
+_DIFF_ALERT_FONT = Font(name="Calibri", bold=True, size=11, color="9C0006")
 
 
 def _highlight_daily_best_worst(
@@ -440,7 +444,11 @@ def build_dgpr_excel_bytes(site, year, month):
 
     # Net Billed Vs Inverter Generation Difference
     _setup_merged_row(diff_row, "Net Billed Vs Inverter Generation Difference", bold=True, yellow=True)
-    for di in range(n_days):
+    month_net_sum = 0.0
+    month_gen_sum = 0.0
+    has_month_net = False
+    has_month_gen = False
+    for di, d in enumerate(dates):
         col = first_day_col + di
         cl = get_column_letter(col)
         c = ws1.cell(
@@ -451,6 +459,29 @@ def build_dgpr_excel_bytes(site, year, month):
         c.font = _BODY_FONT
         c.alignment = _RIGHT
         c.number_format = "0.0%"
+
+        day_net = data["daily"][d]["net_billed"]
+        day_inv_vals = [
+            data["daily"][d]["inverters"][inv.id]["gen"]
+            for inv in inverters
+            if data["daily"][d]["inverters"][inv.id]["gen"] is not None
+        ]
+        if day_net is not None:
+            month_net_sum += float(day_net)
+            has_month_net = True
+        if day_inv_vals:
+            day_gen_total = sum(float(v) for v in day_inv_vals)
+            month_gen_sum += day_gen_total
+            has_month_gen = True
+            if day_net is not None and day_gen_total > 0:
+                diff_ratio = (float(day_net) - day_gen_total) / day_gen_total
+                if diff_ratio > 0.05 or diff_ratio < -0.10:
+                    c.fill = _DIFF_ALERT_FILL
+                    c.font = _DIFF_ALERT_FONT
+                elif (0.02 < diff_ratio <= 0.05) or (-0.10 <= diff_ratio < -0.08):
+                    c.fill = _DIFF_WARN_FILL
+                    c.font = _DIFF_WARN_FONT
+
     cd_tot = ws1.cell(
         diff_row,
         total_col,
@@ -459,6 +490,38 @@ def build_dgpr_excel_bytes(site, year, month):
     cd_tot.font = _BOLD_FONT
     cd_tot.alignment = _RIGHT
     cd_tot.number_format = "0.0%"
+    if has_month_net and has_month_gen and month_gen_sum > 0:
+        tot_diff_ratio = (month_net_sum - month_gen_sum) / month_gen_sum
+        if tot_diff_ratio > 0.05 or tot_diff_ratio < -0.10:
+            cd_tot.fill = _DIFF_ALERT_FILL
+            cd_tot.font = _DIFF_ALERT_FONT
+        elif (0.02 < tot_diff_ratio <= 0.05) or (-0.10 <= tot_diff_ratio < -0.08):
+            cd_tot.fill = _DIFF_WARN_FILL
+            cd_tot.font = _DIFF_WARN_FONT
+
+    # Dynamic Excel conditional formatting for Net Billed Vs Inverter Generation Difference
+    # Red: > 5% or < -10% (alert); Yellow: (2% to 5%] or [-10% to -8%) (warning)
+    diff_cf_range = f"{first_dl}{diff_row}:{tot_cl}{diff_row}"
+    ws1.conditional_formatting.add(
+        diff_cf_range,
+        FormulaRule(
+            formula=[f"AND(ISNUMBER({first_dl}{diff_row}),OR({first_dl}{diff_row}>0.05,{first_dl}{diff_row}<-0.1))"],
+            stopIfTrue=True,
+            fill=_DIFF_ALERT_FILL,
+            font=_DIFF_ALERT_FONT,
+        ),
+    )
+    ws1.conditional_formatting.add(
+        diff_cf_range,
+        FormulaRule(
+            formula=[
+                f"AND(ISNUMBER({first_dl}{diff_row}),OR(AND({first_dl}{diff_row}>0.02,{first_dl}{diff_row}<=0.05),AND({first_dl}{diff_row}>=-0.1,{first_dl}{diff_row}<-0.08)))"
+            ],
+            stopIfTrue=True,
+            fill=_DIFF_WARN_FILL,
+            font=_DIFF_WARN_FONT,
+        ),
+    )
 
     # PR Main Meter: Net Billed / (Total DC Capacity * Irradiation)
     _setup_merged_row(pr_main_row, "PR Main Meter", bold=True, yellow=True)

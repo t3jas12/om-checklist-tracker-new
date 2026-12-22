@@ -1215,4 +1215,170 @@ class DgprSystemTests(TestCase):
         self.assertContains(page_resp, "solar-analytics.css?v=15")
         self.assertContains(page_resp, "solar-analytics.js?v=79")
 
+    def test_dgpr_excel_diff_color_coding_and_dashboard_alerts(self):
+        from datetime import date, timedelta
+        from io import BytesIO
+        from django.utils import timezone
+        from openpyxl import load_workbook
+        from dgpr.services.exports import build_dgpr_excel_bytes
+
+        today = timezone.localdate()
+        # Ensure inverter exists for self.dhansa
+        inv = DgprInverter.objects.filter(site=self.dhansa, is_active=True).first()
+        if not inv:
+            inv = DgprInverter.objects.create(
+                site=self.dhansa,
+                sr_no=1,
+                name="INV-01",
+                inverter_capacity_kw=500.0,
+                total_modules=1000,
+                module_wp_kw=0.55,
+            )
+
+        d_normal = today - timedelta(days=3)  # -2.0% -> uncolored
+        d_warn = today - timedelta(days=2)    # +3.5% -> yellow
+        d_alert = today - timedelta(days=1)   # +6.0% -> red + alert
+
+        for d, net_val in [(d_normal, 980.0), (d_warn, 1035.0), (d_alert, 1060.0)]:
+            rec, _ = DgprDailyRecord.objects.update_or_create(
+                site=self.dhansa,
+                date=d,
+                defaults={"net_billed": net_val, "irradiation": 4.5},
+            )
+            DgprInverterGeneration.objects.update_or_create(
+                daily_record=rec,
+                inverter=inv,
+                defaults={"generation_kwh": 1000.0},
+            )
+
+        # Verify Excel export color coding on Sheet 1 (GENERATION)
+        raw_xlsx = build_dgpr_excel_bytes(self.dhansa, d_alert.year, d_alert.month)
+        wb = load_workbook(BytesIO(raw_xlsx))
+        ws1 = wb["GENERATION"]
+
+        diff_row = None
+        for r in range(1, ws1.max_row + 1):
+            if str(ws1.cell(r, 1).value or "").strip() == "Net Billed Vs Inverter Generation Difference":
+                diff_row = r
+                break
+        self.assertIsNotNone(diff_row)
+
+        def _col_for(target_date):
+            for c in range(6, ws1.max_column):
+                val = ws1.cell(2, c).value
+                if isinstance(val, date) and val == target_date:
+                    return c
+            return 6 + (target_date.day - 1)
+
+        if d_normal.month == d_alert.month:
+            c_norm = _col_for(d_normal)
+            self.assertNotIn((ws1.cell(diff_row, c_norm).fill.fgColor.rgb or "").upper(), ("00FFE699", "FFFFE699", "00FFC7CE", "FFFFC7CE"))
+        if d_warn.month == d_alert.month:
+            c_warn = _col_for(d_warn)
+            self.assertTrue((ws1.cell(diff_row, c_warn).fill.fgColor.rgb or "").upper().endswith("FFE699"))
+        c_alert = _col_for(d_alert)
+        self.assertTrue((ws1.cell(diff_row, c_alert).fill.fgColor.rgb or "").upper().endswith("FFC7CE"))
+
+        # Conditional formatting rules exist on diff_row
+        cf_formulas = [
+            f
+            for cf in ws1.conditional_formatting
+            if str(cf.sqref).endswith(str(diff_row))
+            for rule in cf.rules
+            for f in (rule.formula or [])
+        ]
+        self.assertTrue(any(">0.05" in f for f in cf_formulas))
+        self.assertTrue(any(">0.02" in f and "<=0.05" in f for f in cf_formulas))
+
+        # Verify Admin dashboard dropdown and DGPR alert
+        self.client.force_login(self.admin)
+        resp = self.client.get("/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'id="id_alert_type"')
+        self.assertContains(resp, "Checklist Alerts")
+        self.assertContains(resp, "DGPR Alerts")
+        self.assertContains(resp, "+6.0%")
+        self.assertContains(resp, "Net Billed vs Inverter Gen")
+        self.assertNotContains(resp, "+3.5%")
+
+        # Add second active inverter so missing-inverter detection triggers
+        inv2 = DgprInverter.objects.create(
+            site=self.dhansa,
+            sr_no=2,
+            name="INV-02",
+            inverter_capacity_kw=500.0,
+            total_modules=1000,
+            module_wp_kw=0.55,
+        )
+        # Add negative warning (-9.0%) and negative alert (-12.0%) days
+        d_neg_warn = today - timedelta(days=5)   # -9.0% -> yellow in Excel, no alert
+        d_neg_alert = today - timedelta(days=4)  # -12.0% -> red in Excel + alert
+        for d, net_val in [(d_neg_warn, 910.0), (d_neg_alert, 880.0)]:
+            rec, _ = DgprDailyRecord.objects.update_or_create(
+                site=self.dhansa,
+                date=d,
+                defaults={"net_billed": net_val, "irradiation": 4.5},
+            )
+            DgprInverterGeneration.objects.update_or_create(
+                daily_record=rec,
+                inverter=inv,
+                defaults={"generation_kwh": 500.0},
+            )
+            DgprInverterGeneration.objects.update_or_create(
+                daily_record=rec,
+                inverter=inv2,
+                defaults={"generation_kwh": 500.0},
+            )
+
+        # Verify negative Excel fills & conditional formatting
+        raw_xlsx_neg = build_dgpr_excel_bytes(self.dhansa, d_neg_alert.year, d_neg_alert.month)
+        wb_neg = load_workbook(BytesIO(raw_xlsx_neg))
+        ws1_neg = wb_neg["GENERATION"]
+        diff_row_neg = next(
+            r for r in range(1, ws1_neg.max_row + 1)
+            if str(ws1_neg.cell(r, 1).value or "").strip() == "Net Billed Vs Inverter Generation Difference"
+        )
+        if d_neg_warn.month == d_neg_alert.month:
+            c_nw = 6 + (d_neg_warn.day - 1)
+            self.assertTrue((ws1_neg.cell(diff_row_neg, c_nw).fill.fgColor.rgb or "").upper().endswith("FFE699"))
+        c_na = 6 + (d_neg_alert.day - 1)
+        self.assertTrue((ws1_neg.cell(diff_row_neg, c_na).fill.fgColor.rgb or "").upper().endswith("FFC7CE"))
+        cf_formulas_neg = [
+            f
+            for cf in ws1_neg.conditional_formatting
+            if str(cf.sqref).endswith(str(diff_row_neg))
+            for rule in cf.rules
+            for f in (rule.formula or [])
+        ]
+        self.assertTrue(any("<-0.1" in f for f in cf_formulas_neg))
+        self.assertTrue(any("<-0.08" in f for f in cf_formulas_neg))
+
+        # Dashboard shows -12.0% alert and missing INV-02 warning on d_alert
+        resp2 = self.client.get("/")
+        self.assertEqual(resp2.status_code, 200)
+        self.assertContains(resp2, "-12.0%")
+        self.assertNotContains(resp2, "-9.0%")
+        self.assertContains(resp2, "1 inverter missing reading (INV-02)")
+
+        # Mark d_alert as Resolved with a note via /dgpr/alerts/toggle/
+        toggle_resp = self.client.post(
+            "/dgpr/alerts/toggle/",
+            {
+                "site_id": self.dhansa.pk,
+                "alert_date": d_alert.isoformat(),
+                "alert_type": "net_billed_diff",
+                "status": "1",
+                "note": "Verified missing INV-02 log",
+                "next": "/",
+            },
+            follow=True,
+        )
+        self.assertEqual(toggle_resp.status_code, 200)
+        self.assertContains(toggle_resp, "Verified missing INV-02 log")
+        from dgpr.models import DgprAlertResolution
+        res = DgprAlertResolution.objects.get(site=self.dhansa, alert_date=d_alert, alert_type="net_billed_diff")
+        self.assertTrue(res.is_resolved)
+        self.assertEqual(res.note, "Verified missing INV-02 log")
+
+
 
