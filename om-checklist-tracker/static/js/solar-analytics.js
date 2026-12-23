@@ -76,6 +76,28 @@
         years: 5,
       };
       this.cmpColorPopoverOpen = false;
+      this.cleanSiteId = '';
+      this.cleanWindow = (initialData.cleaning_impact && initialData.cleaning_impact.window_days) || 3;
+      this.cleanMetrics = ['pr']; // up to 3 active from: 'pr' | 'gen' | 'export' | 'irr' | 'money'
+      this.cleanColorPopoverOpen = false;
+      this.defaultCleanColors = {
+        pr_pre: '#64748b',
+        pr_post: '#10b981',
+        gen_pre: '#f59e0b',
+        gen_post: '#0ea5e9',
+        export_pre: '#818cf8',
+        export_post: '#14b8a6',
+        irr_pre: '#b45309',
+        irr_post: '#ef4444',
+        money_pos: '#10b981',
+        money_neg: '#ef4444',
+      };
+      try {
+        const savedCleanCols = JSON.parse(localStorage.getItem('ixd-clean-colors-v1') || '{}');
+        this.cleanColors = { ...this.defaultCleanColors, ...(savedCleanCols && typeof savedCleanCols === 'object' ? savedCleanCols : {}) };
+      } catch (err) {
+        this.cleanColors = { ...this.defaultCleanColors };
+      }
       this.defaultCmpColors = {
         gen_proj: '#f59e0b',
         gen_act: '#10b981',
@@ -232,6 +254,7 @@
       if (this.maxIrrPeriod) params.set('max_irr_period', this.maxIrrPeriod);
       if (this.maxIrrSite) params.set('max_irr_site', this.maxIrrSite);
       if (this.maxIrrGranularity) params.set('max_irr_granularity', this.maxIrrGranularity);
+      if (this.cleanWindow) params.set('clean_window', String(this.cleanWindow));
       try {
         const res = await fetch(`/api/analytics/?${params.toString()}`);
         if (!res.ok) return;
@@ -2065,8 +2088,248 @@
       const daily = this.data.daily || [];
       const maxClean = Math.max(...daily.map((d) => d.cleaned || 0), 1);
 
+      const cleanData = this.data.cleaning_impact || { window_days: this.cleanWindow || 3, events: [], summary: {} };
+      const allEvents = Array.isArray(cleanData.events) ? cleanData.events : [];
+      const filteredEvents = this.cleanSiteId
+        ? allEvents.filter((ev) => String(ev.site_id) === String(this.cleanSiteId))
+        : allEvents;
+      const showSitePrefix = !this.cleanSiteId && sites.length > 1;
+
+      const fmtInrSigned = (v) => {
+        if (v === null || v === undefined) return '—';
+        const n = Number(v);
+        const abs = Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+        return `${n >= 0 ? '+' : '-'}₹${abs}`;
+      };
+      const fmtInrCompact = (v) => {
+        const n = Number(v || 0);
+        const sign = n < 0 ? '-' : '';
+        const abs = Math.abs(n);
+        if (abs >= 1e5) return `${sign}₹${(abs / 1e5).toFixed(1)}L`;
+        if (abs >= 1e3) return `${sign}₹${(abs / 1e3).toFixed(1)}k`;
+        return `${sign}₹${Math.round(abs)}`;
+      };
+      const fmtSigned = (v, dec = 1, suffix = '') => {
+        if (v === null || v === undefined) return '—';
+        const n = Number(v);
+        return `${n >= 0 ? '+' : ''}${fmtNum(n, dec)}${suffix}`;
+      };
+      const getCleanCol = (k) => (this.cleanColors && this.cleanColors[k]) || this.defaultCleanColors[k];
+      const barGrad = (hex) => `linear-gradient(180deg, ${hex}, color-mix(in srgb, ${hex} 72%, #000000))`;
+
+      // Filtered KPI summary strip
+      const evCount = filteredEvents.length;
+      const evModulesTotal = filteredEvents.reduce((acc, e) => acc + Number(e.total_cleaned || 0), 0);
+      const prGainList = filteredEvents.map((e) => e.pr_gain_pts).filter((v) => v !== null && v !== undefined);
+      const avgPrGain = prGainList.length ? prGainList.reduce((a, b) => a + b, 0) / prGainList.length : null;
+      const kwhSavedList = filteredEvents.map((e) => e.est_kwh_saved).filter((v) => v !== null && v !== undefined);
+      const totalKwhSaved = kwhSavedList.length ? kwhSavedList.reduce((a, b) => a + b, 0) : null;
+      const moneyList = filteredEvents.map((e) => e.money_saved_inr).filter((v) => v !== null && v !== undefined);
+      const totalMoneySaved = moneyList.length ? moneyList.reduce((a, b) => a + b, 0) : null;
+
+      // Cleaning Impact Chart config (pill switches, default PR ON, max 3 ON)
+      const cleanMetricConfigs = {
+        pr: {
+          key: 'pr',
+          label: 'PR (%)',
+          shortLabel: 'PR',
+          unit: '%',
+          isSignedDelta: false,
+          preKey: 'pre_pr',
+          postKey: 'post_pr',
+          gainTxt: (ev) => (ev.pr_gain_pts !== null ? `${fmtSigned(ev.pr_gain_pts, 1, ' pts')}${ev.pr_gain_pct !== null ? ` (${fmtSigned(ev.pr_gain_pct, 1, '%')})` : ''}` : '—'),
+          fmtBar: (v) => `${fmtNum(v, 1)}%`,
+          fmtTip: (v) => `${fmtNum(v, 1)}%`,
+        },
+        gen: {
+          key: 'gen',
+          label: 'Inverter Gen (kWh/d)',
+          shortLabel: 'Gen',
+          unit: 'kWh/d',
+          isSignedDelta: false,
+          preKey: 'pre_gen_kwh',
+          postKey: 'post_gen_kwh',
+          gainTxt: (ev) => (ev.gen_gain_kwh !== null ? `${fmtSigned(ev.gen_gain_kwh, 0, ' kWh')}${ev.gen_gain_pct !== null ? ` (${fmtSigned(ev.gen_gain_pct, 1, '%')})` : ''}` : '—'),
+          fmtBar: (v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(1)}k` : fmtNum(v, 0)),
+          fmtTip: (v) => `${fmtNum(v, 1)} kWh/d`,
+        },
+        export: {
+          key: 'export',
+          label: 'Net Billed (kWh/d)',
+          shortLabel: 'Export',
+          unit: 'kWh/d',
+          isSignedDelta: false,
+          preKey: 'pre_export_kwh',
+          postKey: 'post_export_kwh',
+          gainTxt: (ev) => (ev.export_gain_kwh !== null ? `${fmtSigned(ev.export_gain_kwh, 0, ' kWh')}${ev.export_gain_pct !== null ? ` (${fmtSigned(ev.export_gain_pct, 1, '%')})` : ''}` : '—'),
+          fmtBar: (v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(1)}k` : fmtNum(v, 0)),
+          fmtTip: (v) => `${fmtNum(v, 1)} kWh/d`,
+        },
+        irr: {
+          key: 'irr',
+          label: 'Irradiation (kWh/m²/d)',
+          shortLabel: 'Irr',
+          unit: 'kWh/m²/d',
+          isSignedDelta: false,
+          preKey: 'pre_irr',
+          postKey: 'post_irr',
+          gainTxt: (ev) => (ev.irr_diff !== null ? `${fmtSigned(ev.irr_diff, 2)}${ev.irr_diff_pct !== null ? ` (${fmtSigned(ev.irr_diff_pct, 1, '%')})` : ''}` : '—'),
+          fmtBar: (v) => fmtNum(v, 2),
+          fmtTip: (v) => `${fmtNum(v, 2)} kWh/m²/d`,
+        },
+        money: {
+          key: 'money',
+          label: 'Money Saved (₹/d)',
+          shortLabel: 'Money Saved',
+          unit: '₹/d',
+          isSignedDelta: true,
+          valKey: 'money_saved_inr',
+          fmtBar: (v) => fmtInrCompact(v),
+          fmtTip: (v) => `${fmtInrSigned(v)}/d`,
+        },
+      };
+      const cleanOrder = ['pr', 'gen', 'export', 'irr', 'money'];
+      const activeCleanMetrics = (Array.isArray(this.cleanMetrics) ? this.cleanMetrics : ['pr'])
+        .filter((k) => cleanMetricConfigs[k])
+        .slice(0, 3);
+      this.cleanMetrics = activeCleanMetrics;
+      const cleanMaxReached = activeCleanMetrics.length >= 3;
+
+      const cleanSwitchesHtml = cleanOrder
+        .map((mk) => {
+          const cfg = cleanMetricConfigs[mk];
+          const isOn = activeCleanMetrics.includes(mk);
+          const isDisabled = !isOn && cleanMaxReached;
+          return `<label class="ixd-switch-item ${isDisabled ? 'is-disabled' : ''}" title="${isDisabled ? 'Max 3 switches can be ON at a time' : cfg.label}">
+            <input type="checkbox" class="ixd-switch-input" data-ixd-clean-switch="${mk}" ${isOn ? 'checked' : ''} ${isDisabled ? 'disabled' : ''} role="switch" aria-checked="${isOn ? 'true' : 'false'}" />
+            <span class="ixd-switch-track" aria-hidden="true"><span class="ixd-switch-thumb"></span></span>
+            <span class="ixd-switch-label">${cfg.label}</span>
+          </label>`;
+        })
+        .join('');
+
+      const cleanLegendItems = [];
+      activeCleanMetrics.forEach((mk) => {
+        const cfg = cleanMetricConfigs[mk];
+        if (cfg.isSignedDelta) {
+          cleanLegendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-swatch" style="background:${barGrad(getCleanCol('money_pos'))};"></i>Saved (+₹)</span>`);
+          cleanLegendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-swatch" style="background:${barGrad(getCleanCol('money_neg'))};"></i>Loss (-₹)</span>`);
+        } else {
+          cleanLegendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-swatch" style="background:${barGrad(getCleanCol(`${mk}_pre`))};"></i>Pre ${cfg.shortLabel}</span>`);
+          cleanLegendItems.push(`<span class="ixd-legend-item"><i class="ixd-legend-swatch" style="background:${barGrad(getCleanCol(`${mk}_post`))};"></i>Post ${cfg.shortLabel}</span>`);
+        }
+      });
+
+      const cleanColorRowsHtml = cleanOrder
+        .filter((mk) => activeCleanMetrics.includes(mk))
+        .map((mk) => {
+          const cfg = cleanMetricConfigs[mk];
+          const k1 = cfg.isSignedDelta ? 'money_pos' : `${mk}_pre`;
+          const k2 = cfg.isSignedDelta ? 'money_neg' : `${mk}_post`;
+          const l1 = cfg.isSignedDelta ? '+₹' : 'Pre';
+          const l2 = cfg.isSignedDelta ? '-₹' : 'Post';
+          return `<div class="ixd-color-row">
+            <span class="ixd-color-row-label">${cfg.shortLabel}</span>
+            <div class="ixd-color-row-pickers">
+              <label class="ixd-color-chip"><input type="color" data-ixd-clean-color="${k1}" value="${getCleanCol(k1)}" /><span>${l1}</span></label>
+              <label class="ixd-color-chip"><input type="color" data-ixd-clean-color="${k2}" value="${getCleanCol(k2)}" /><span>${l2}</span></label>
+            </div>
+          </div>`;
+        })
+        .join('');
+
+      // Chart series (oldest -> newest left-to-right, up to 16 most recent cleaning dates)
+      const chartEvents = filteredEvents.slice(0, 16).reverse();
+      const makeCleanAxis = (nums, allowSigned = false) => {
+        const valid = nums.filter((v) => v !== null && v !== undefined && Number.isFinite(v));
+        if (!valid.length) return { fn: () => 0, ticks: [], unit: '', lo: 0, hi: 1 };
+        const minV = Math.min(...valid);
+        const maxV = Math.max(...valid);
+        if (allowSigned) {
+          const absMax = Math.max(Math.abs(minV), Math.abs(maxV), 1);
+          const mag = Math.pow(10, Math.floor(Math.log10(absMax)));
+          const niceMax = Math.ceil((absMax * 1.12) / mag) * mag;
+          return {
+            lo: 0,
+            hi: niceMax,
+            ticks: [
+              { val: 0, pct: 0 },
+              { val: niceMax * 0.5, pct: 50 },
+              { val: niceMax, pct: 100 },
+            ],
+            fn: (v) => Math.max(6, Math.min(96, (Math.abs(v) / niceMax) * 100)),
+          };
+        }
+        const rawLo = minV === maxV ? minV * 0.8 : Math.max(0, minV * 0.85);
+        const rawHi = minV === maxV ? maxV * 1.12 : maxV * 1.06;
+        const rawStep = Math.max((rawHi - rawLo) / 4, 1e-6);
+        const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+        const frac = rawStep / mag;
+        const niceFrac = frac <= 1 ? 1 : frac <= 2 ? 2 : frac <= 2.5 ? 2.5 : frac <= 5 ? 5 : 10;
+        const step = niceFrac * mag;
+        const lo = Math.max(0, Math.floor(rawLo / step) * step);
+        const hi = Math.ceil(rawHi / step) * step;
+        const span = Math.max(hi - lo, 1e-6);
+        const ticks = [];
+        for (let t = lo; t <= hi + step * 0.001; t += step) {
+          const pct = ((t - lo) / span) * 100;
+          if (pct >= -0.1 && pct <= 100.1) ticks.push({ val: t, pct: Math.max(0, Math.min(100, pct)) });
+        }
+        return { lo, hi, ticks, fn: (v) => Math.max(4, Math.min(100, ((v - lo) / span) * 100)) };
+      };
+
+      const cleanScales = {};
+      activeCleanMetrics.forEach((mk) => {
+        const cfg = cleanMetricConfigs[mk];
+        const nums = [];
+        chartEvents.forEach((ev) => {
+          if (cfg.isSignedDelta) {
+            if (ev[cfg.valKey] !== null) nums.push(ev[cfg.valKey]);
+          } else {
+            if (ev[cfg.preKey] !== null) nums.push(ev[cfg.preKey]);
+            if (ev[cfg.postKey] !== null) nums.push(ev[cfg.postKey]);
+          }
+        });
+        cleanScales[mk] = makeCleanAxis(nums, cfg.isSignedDelta);
+      });
+
+      const primaryCleanMk = activeCleanMetrics[0] || null;
+      const primaryCleanCfg = primaryCleanMk ? cleanMetricConfigs[primaryCleanMk] : null;
+      const primaryCleanAxis = primaryCleanMk ? cleanScales[primaryCleanMk] : null;
+      const cleanAxisTicksHtml = primaryCleanAxis && primaryCleanAxis.ticks.length
+        ? primaryCleanAxis.ticks
+            .map((tk) => {
+              const txt = primaryCleanCfg.key === 'money'
+                ? fmtInrCompact(tk.val)
+                : primaryCleanCfg.key === 'pr'
+                  ? `${fmtNum(tk.val, tk.val % 1 === 0 ? 0 : 1)}%`
+                  : primaryCleanCfg.key === 'irr'
+                    ? fmtNum(tk.val, 1)
+                    : fmtNum(tk.val, Math.abs(tk.val) >= 100 || tk.val % 1 === 0 ? 0 : 1);
+              return `<span class="ixd-y-tick" style="bottom:${tk.pct.toFixed(2)}%;">${txt}</span>`;
+            })
+            .join('')
+        : '';
+      const cleanGridHtml = primaryCleanAxis && primaryCleanAxis.ticks.length
+        ? primaryCleanAxis.ticks
+            .filter((tk) => tk.pct > 0.5)
+            .map((tk) => `<span class="ixd-h-gridline" style="bottom:${tk.pct.toFixed(2)}%;"></span>`)
+            .join('')
+        : '';
+
+      const hasCleanChartData = chartEvents.length > 0 && activeCleanMetrics.length > 0;
+      const totalBarCols = activeCleanMetrics.reduce((a, mk) => a + (cleanMetricConfigs[mk].isSignedDelta ? 1 : 2), 0);
+
+      const siteFilterOptsHtml = [
+        `<option value="">All Sites (${sites.length})</option>`,
+        ...sites.map((st) => `<option value="${st.id}" ${String(this.cleanSiteId) === String(st.id) ? 'selected' : ''}>${st.name}</option>`),
+      ].join('');
+
+      const buildInvsBadgeText = (ev) =>
+        (ev.cleaned_items || []).map((ci) => `${ci.name}: ${fmtInt(ci.modules)}`).join(', ');
+
       this.viewEl.innerHTML = `
-        ${this._rangeToolbarHtml('O&M Compliance & Cleaning', 'On-time DPGR filings, daily checklists, and module cleaning progress')}
+        ${this._rangeToolbarHtml('O&M Compliance & Cleaning', 'On-time DPGR filings, daily checklists, and module cleaning impact')}
         <div class="ixd-stack">
           <section class="ixd-grid-3">
             <article class="ixd-card ixd-glass ixd-tile">
@@ -2085,6 +2348,254 @@
               ${deltaBadge(s.modules_cleaned, s.prev_modules_cleaned, '')}
             </article>
           </section>
+
+          <!-- Pre vs Post Cleaning Impact Bar Graph -->
+          <div class="ixd-row-full">
+            <article class="ixd-card ixd-glass ixd-gen-cmp-card">
+              <div class="ixd-card-head ixd-gen-cmp-head">
+                <div>
+                  <h2>Pre vs Post Cleaning Impact</h2>
+                  <p class="sub">Weather-normalized comparison across ${this.cleanWindow}-day window before &amp; after each cleaning date · Hover any bar for inverter details</p>
+                </div>
+                <div class="ixd-gen-cmp-head-right">
+                  <div class="ixd-gen-cmp-legend" aria-label="Cleaning chart legend">
+                    ${cleanLegendItems.join('')}
+                  </div>
+                  <div class="ixd-color-popover-wrap">
+                    <button type="button" class="ixd-cmp-select ixd-color-btn" data-ixd-clean-color-toggle aria-expanded="${this.cleanColorPopoverOpen ? 'true' : 'false'}" title="Customize bar colors">
+                      <span>🎨 Colors</span>
+                    </button>
+                    <div class="ixd-color-popover" data-ixd-clean-color-popover style="display:${this.cleanColorPopoverOpen ? 'block' : 'none'};">
+                      <div class="ixd-color-popover-head">
+                        <strong>Series Colors</strong>
+                        <button type="button" class="ixd-color-reset-btn" data-ixd-clean-color-reset>Reset</button>
+                      </div>
+                      ${cleanColorRowsHtml || '<div class="ixd-color-empty">Enable a KPI switch to customize its colors.</div>'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ixd-clean-kpi-strip">
+                <div class="ixd-clean-kpi">
+                  <span class="k">Cleaning Dates</span>
+                  <strong class="v">${fmtInt(evCount)}</strong>
+                  <small>${fmtInt(evModulesTotal)} modules total</small>
+                </div>
+                <div class="ixd-clean-kpi">
+                  <span class="k">Avg PR Gain</span>
+                  <strong class="v ${avgPrGain !== null ? (avgPrGain >= 0 ? 'is-pos' : 'is-neg') : ''}">${avgPrGain !== null ? fmtSigned(avgPrGain, 2, ' pts') : '—'}</strong>
+                  <small>${this.cleanWindow}d pre vs ${this.cleanWindow}d post</small>
+                </div>
+                <div class="ixd-clean-kpi">
+                  <span class="k">Est. Energy Uplift</span>
+                  <strong class="v ${totalKwhSaved !== null ? (totalKwhSaved >= 0 ? 'is-pos' : 'is-neg') : ''}">${totalKwhSaved !== null ? fmtSigned(totalKwhSaved, 1, ' kWh/d') : '—'}</strong>
+                  <small>Weather-normalized (ΔPR)</small>
+                </div>
+                <div class="ixd-clean-kpi">
+                  <span class="k">Est. Money Saved</span>
+                  <strong class="v ${totalMoneySaved !== null ? (totalMoneySaved >= 0 ? 'is-pos' : 'is-neg') : ''}">${totalMoneySaved !== null ? `${fmtInrSigned(totalMoneySaved)}/d` : 'N/A'}</strong>
+                  <small>${totalMoneySaved !== null ? 'Sum across listed dates' : 'Configure tariff in DPGR'}</small>
+                </div>
+              </div>
+
+              <div class="ixd-switch-row" role="group" aria-label="Select up to 3 cleaning impact KPIs">
+                ${cleanSwitchesHtml}
+                <span class="ixd-switch-counter">${activeCleanMetrics.length}/3 ON</span>
+              </div>
+
+              <div class="ixd-cmp-tools ixd-gen-cmp-tools">
+                <select class="ixd-cmp-select" data-ixd-clean-site aria-label="Filter cleaning impact by site">
+                  ${siteFilterOptsHtml}
+                </select>
+                <select class="ixd-cmp-select" data-ixd-clean-window aria-label="Pre and post window days">
+                  <option value="1" ${this.cleanWindow === 1 ? 'selected' : ''}>Window: ±1 valid day</option>
+                  <option value="3" ${this.cleanWindow === 3 ? 'selected' : ''}>Window: ±3 valid days</option>
+                  <option value="5" ${this.cleanWindow === 5 ? 'selected' : ''}>Window: ±5 valid days</option>
+                </select>
+              </div>
+
+              <div class="ixd-gen-cmp-full">
+                ${hasCleanChartData
+          ? `<div class="ixd-chart-frame ${primaryCleanAxis && primaryCleanAxis.ticks.length ? 'has-left-axis' : ''}">
+                      ${primaryCleanAxis && primaryCleanAxis.ticks.length
+            ? `<div class="ixd-y-axis is-left" aria-hidden="true">
+                            <span class="ixd-axis-unit">${primaryCleanCfg.unit}</span>
+                            <div class="ixd-y-axis-ticks">${cleanAxisTicksHtml}</div>
+                          </div>`
+            : ''
+          }
+                      <div class="ixd-chart-plot-col">
+                        <div class="ixd-hybrid-wrap ${totalBarCols >= 4 ? 'is-multi-bar' : ''}" role="img" aria-label="Pre vs Post cleaning impact bar chart">
+                          <div class="ixd-h-gridlines" aria-hidden="true">${cleanGridHtml}</div>
+                          <div class="ixd-hybrid-bars">
+                            ${chartEvents
+            .map((ev, idx) => {
+              const edgeCls = idx <= 1 ? 'is-left' : idx >= chartEvents.length - 2 ? 'is-right' : '';
+              const invTxt = buildInvsBadgeText(ev);
+              const winMeta = `<div class="ixd-mini-tip-meta">Window: ${ev.pre_days}d pre / ${ev.post_days}d post${ev.confidence === 'low' ? ' (Low conf.)' : ''}</div>`;
+              const modMeta = `<div class="ixd-mini-tip-meta">Cleaned: ${fmtInt(ev.total_cleaned)} mod · ${invTxt}</div>`;
+              const barSlots = [];
+              activeCleanMetrics.forEach((mk, mIdx) => {
+                const cfg = cleanMetricConfigs[mk];
+                const sc = cleanScales[mk].fn;
+                if (mIdx > 0 && barSlots.length) barSlots.push('<span class="ixd-cmp-pair-gap" aria-hidden="true"></span>');
+                if (cfg.isSignedDelta) {
+                  const val = ev[cfg.valKey];
+                  if (val !== null && val !== undefined) {
+                    const col = getCleanCol(val >= 0 ? 'money_pos' : 'money_neg');
+                    const h = sc(val);
+                    barSlots.push(
+                      `<div class="ixd-cmp-bar-slot ixd-hybrid-slot">
+                        <div class="ixd-cmp-bar ixd-bar-polished ixd-bar-interactive" style="height:${h.toFixed(2)}%;background:${barGrad(col)};">
+                          <span class="ixd-bar-inner-val ${totalBarCols >= 4 ? 'is-compact' : ''}">${cfg.fmtBar(val)}</span>
+                          <span class="ixd-mini-tip ${edgeCls}">
+                            <span class="ixd-mini-tip-head"><i style="background:${col};"></i>${ev.site_name} · ${ev.date_label}</span>
+                            <strong class="ixd-mini-tip-val">${cfg.fmtTip(val)}</strong>
+                            ${ev.est_kwh_saved !== null ? `<div class="ixd-mini-tip-meta">Energy Δ: ${fmtSigned(ev.est_kwh_saved, 1, ' kWh/d')}</div>` : ''}
+                            ${modMeta}${winMeta}
+                          </span>
+                        </div>
+                      </div>`
+                    );
+                  }
+                } else {
+                  const preV = ev[cfg.preKey];
+                  const postV = ev[cfg.postKey];
+                  if (preV !== null && preV !== undefined) {
+                    const col = getCleanCol(`${mk}_pre`);
+                    const h = sc(preV);
+                    barSlots.push(
+                      `<div class="ixd-cmp-bar-slot ixd-hybrid-slot">
+                        <div class="ixd-cmp-bar ixd-bar-polished ixd-bar-interactive" style="height:${h.toFixed(2)}%;background:${barGrad(col)};">
+                          <span class="ixd-bar-inner-val ${totalBarCols >= 4 ? 'is-compact' : ''}">${cfg.fmtBar(preV)}</span>
+                          <span class="ixd-mini-tip ${edgeCls}">
+                            <span class="ixd-mini-tip-head"><i style="background:${col};"></i>${ev.site_name} · Pre ${cfg.shortLabel}</span>
+                            <strong class="ixd-mini-tip-val">${cfg.fmtTip(preV)}</strong>
+                            <div class="ixd-mini-tip-meta">Date: ${ev.date_label}</div>
+                            ${modMeta}${winMeta}
+                          </span>
+                        </div>
+                      </div>`
+                    );
+                  }
+                  if (postV !== null && postV !== undefined) {
+                    const col = getCleanCol(`${mk}_post`);
+                    const h = sc(postV);
+                    const gainStr = cfg.gainTxt(ev);
+                    const gainPos = preV !== null ? postV >= preV : true;
+                    barSlots.push(
+                      `<div class="ixd-cmp-bar-slot ixd-hybrid-slot">
+                        <div class="ixd-cmp-bar ixd-bar-polished ixd-bar-interactive" style="height:${h.toFixed(2)}%;background:${barGrad(col)};">
+                          <span class="ixd-bar-inner-val ${totalBarCols >= 4 ? 'is-compact' : ''}">${cfg.fmtBar(postV)}</span>
+                          <span class="ixd-mini-tip ${edgeCls}">
+                            <span class="ixd-mini-tip-head"><i style="background:${col};"></i>${ev.site_name} · Post ${cfg.shortLabel}</span>
+                            <strong class="ixd-mini-tip-val">${cfg.fmtTip(postV)}</strong>
+                            ${preV !== null ? `<div class="ixd-mini-tip-meta">Pre: ${cfg.fmtTip(preV)}</div>` : ''}
+                            <div class="ixd-mini-tip-sub ${gainPos ? 'is-up' : 'is-dn'}">Gain: ${gainStr}</div>
+                            ${modMeta}${winMeta}
+                          </span>
+                        </div>
+                      </div>`
+                    );
+                  }
+                }
+              });
+              return `<div class="ixd-gen-cmp-group ixd-hybrid-group">${barSlots.join('')}</div>`;
+            })
+            .join('')}
+                          </div>
+                        </div>
+                        <div class="ixd-gen-cmp-axis ixd-hybrid-axis">
+                          ${chartEvents.map((ev) => `<span><i class="ixd-x-tick" aria-hidden="true"></i>${showSitePrefix ? `${ev.site_name.split(' ')[0]} · ` : ''}${ev.short_label}</span>`).join('')}
+                        </div>
+                      </div>
+                    </div>`
+          : `<div class="ixd-gen-cmp-empty">${activeCleanMetrics.length ? 'No module cleaning dates found in this date range / site filter.' : 'Toggle a KPI switch above to plot Pre vs Post cleaning data.'}</div>`
+        }
+              </div>
+            </article>
+          </div>
+
+          <!-- Pre vs Post Cleaning Detailed Table -->
+          <div class="ixd-row-full">
+            <article class="ixd-card ixd-glass">
+              <div class="ixd-card-head ixd-gen-cmp-head">
+                <div>
+                  <h2>Cleaning Impact Log (Pre vs Post)</h2>
+                  <p class="sub">Exact inverters &amp; modules cleaned on each date with weather-normalized recovery and ₹ impact</p>
+                </div>
+                <select class="ixd-cmp-select" data-ixd-clean-site aria-label="Filter cleaning table by site">
+                  ${siteFilterOptsHtml}
+                </select>
+              </div>
+              <div class="ixd-clean-table-wrap">
+                ${filteredEvents.length
+          ? `<table class="ixd-clean-table">
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Site</th>
+                          <th>Cleaned (Inverter: Modules)</th>
+                          <th>Window</th>
+                          <th>PR (%)<br /><small>Pre → Post (Δ)</small></th>
+                          <th>Gen (kWh/d)<br /><small>Pre → Post (Δ%)</small></th>
+                          <th>Export (kWh/d)<br /><small>Pre → Post (Δ%)</small></th>
+                          <th>Irr (kWh/m²/d)<br /><small>Pre → Post</small></th>
+                          <th>Money Saved<br /><small>(₹/day)</small></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${filteredEvents
+            .map((ev) => {
+              const pills = (ev.cleaned_items || [])
+                .map((ci) => `<span class="ixd-inv-clean-pill">${ci.name}: <strong>${fmtInt(ci.modules)}</strong></span>`)
+                .join('');
+              const prCls = ev.pr_gain_pts !== null ? (ev.pr_gain_pts >= 0 ? 'is-pos' : 'is-neg') : '';
+              const genCls = ev.gen_gain_pct !== null ? (ev.gen_gain_pct >= 0 ? 'is-pos' : 'is-neg') : '';
+              const expCls = ev.export_gain_pct !== null ? (ev.export_gain_pct >= 0 ? 'is-pos' : 'is-neg') : '';
+              const mCls = ev.money_saved_inr !== null ? (ev.money_saved_inr >= 0 ? 'is-pos' : 'is-neg') : '';
+              return `<tr>
+                            <td style="white-space:nowrap;font-weight:700;">${ev.date_label}</td>
+                            <td style="white-space:nowrap;">${ev.site_name}</td>
+                            <td class="ixd-inv-pills-cell">
+                              <div class="ixd-inv-pills">${pills}</div>
+                              <div class="ixd-inv-pill-total">Total: <strong>${fmtInt(ev.total_cleaned)}</strong> modules</div>
+                            </td>
+                            <td style="white-space:nowrap;">
+                              <span>${ev.pre_days}d / ${ev.post_days}d</span>
+                              ${ev.confidence === 'low' ? '<span class="ixd-conf-badge is-low" title="Fewer than 2 valid days in Pre or Post window">Low</span>' : '<span class="ixd-conf-badge is-ok">OK</span>'}
+                            </td>
+                            <td style="white-space:nowrap;">
+                              <div>${ev.pre_pr !== null ? `${fmtNum(ev.pre_pr, 1)}%` : '—'} → ${ev.post_pr !== null ? `${fmtNum(ev.post_pr, 1)}%` : '—'}</div>
+                              <div class="ixd-gain-line ${prCls}">${ev.pr_gain_pts !== null ? `${fmtSigned(ev.pr_gain_pts, 1, ' pts')}${ev.pr_gain_pct !== null ? ` (${fmtSigned(ev.pr_gain_pct, 1, '%')})` : ''}` : '—'}</div>
+                            </td>
+                            <td style="white-space:nowrap;">
+                              <div>${ev.pre_gen_kwh !== null ? fmtNum(ev.pre_gen_kwh, 0) : '—'} → ${ev.post_gen_kwh !== null ? fmtNum(ev.post_gen_kwh, 0) : '—'}</div>
+                              <div class="ixd-gain-line ${genCls}">${ev.gen_gain_kwh !== null ? `${fmtSigned(ev.gen_gain_kwh, 0, ' kWh')}${ev.gen_gain_pct !== null ? ` (${fmtSigned(ev.gen_gain_pct, 1, '%')})` : ''}` : '—'}</div>
+                            </td>
+                            <td style="white-space:nowrap;">
+                              <div>${ev.pre_export_kwh !== null ? fmtNum(ev.pre_export_kwh, 0) : '—'} → ${ev.post_export_kwh !== null ? fmtNum(ev.post_export_kwh, 0) : '—'}</div>
+                              <div class="ixd-gain-line ${expCls}">${ev.export_gain_kwh !== null ? `${fmtSigned(ev.export_gain_kwh, 0, ' kWh')}${ev.export_gain_pct !== null ? ` (${fmtSigned(ev.export_gain_pct, 1, '%')})` : ''}` : '—'}</div>
+                            </td>
+                            <td style="white-space:nowrap;">
+                              <div>${ev.pre_irr !== null ? fmtNum(ev.pre_irr, 2) : '—'} → ${ev.post_irr !== null ? fmtNum(ev.post_irr, 2) : '—'}</div>
+                              <div class="ixd-gain-line">${ev.irr_diff !== null ? `${fmtSigned(ev.irr_diff, 2)}${ev.irr_diff_pct !== null ? ` (${fmtSigned(ev.irr_diff_pct, 1, '%')})` : ''}` : '—'}</div>
+                            </td>
+                            <td style="white-space:nowrap;">
+                              <div class="ixd-money-val ${mCls}">${ev.money_saved_inr !== null ? fmtInrSigned(ev.money_saved_inr) : 'N/A'}</div>
+                              <div class="ixd-gain-line">${ev.est_kwh_saved !== null ? `${fmtSigned(ev.est_kwh_saved, 1, ' kWh/d')}` : '—'}</div>
+                            </td>
+                          </tr>`;
+            })
+            .join('')}
+                      </tbody>
+                    </table>`
+          : `<div class="ixd-gen-cmp-empty">No module cleaning records in this period for the selected site.</div>`
+        }
+              </div>
+            </article>
+          </div>
 
           <div class="ixd-row-c">
             <article class="ixd-card ixd-glass">
@@ -2144,6 +2655,73 @@
           </div>
         </div>
       `;
+
+      // Bind Cleaning Impact controls (switches, site filters, window selector, colors popover)
+      this.viewEl.querySelectorAll('[data-ixd-clean-switch]').forEach((chk) => {
+        chk.addEventListener('change', () => {
+          const mk = chk.getAttribute('data-ixd-clean-switch');
+          const cur = Array.isArray(this.cleanMetrics) ? [...this.cleanMetrics] : [];
+          if (chk.checked) {
+            if (!cur.includes(mk) && cur.length < 3) cur.push(mk);
+          } else {
+            const idx = cur.indexOf(mk);
+            if (idx >= 0) cur.splice(idx, 1);
+          }
+          this.cleanMetrics = cur;
+          this._renderCompliance();
+          this._bindRangeButtons();
+        });
+      });
+
+      this.viewEl.querySelectorAll('[data-ixd-clean-site]').forEach((sel) => {
+        sel.addEventListener('change', () => {
+          this.cleanSiteId = sel.value;
+          this._renderCompliance();
+          this._bindRangeButtons();
+        });
+      });
+
+      const winSel = this.viewEl.querySelector('[data-ixd-clean-window]');
+      if (winSel) {
+        winSel.addEventListener('change', () => {
+          this.cleanWindow = parseInt(winSel.value, 10) || 3;
+          this._fetchData();
+        });
+      }
+
+      const cBtn = this.viewEl.querySelector('[data-ixd-clean-color-toggle]');
+      const cPop = this.viewEl.querySelector('[data-ixd-clean-color-popover]');
+      if (cBtn && cPop) {
+        cBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.cleanColorPopoverOpen = !this.cleanColorPopoverOpen;
+          cPop.style.display = this.cleanColorPopoverOpen ? 'block' : 'none';
+          cBtn.setAttribute('aria-expanded', this.cleanColorPopoverOpen ? 'true' : 'false');
+        });
+        cPop.addEventListener('click', (e) => e.stopPropagation());
+      }
+      this.viewEl.querySelectorAll('[data-ixd-clean-color]').forEach((inp) => {
+        inp.addEventListener('input', () => {
+          const k = inp.getAttribute('data-ixd-clean-color');
+          this.cleanColors[k] = inp.value;
+          try {
+            localStorage.setItem('ixd-clean-colors-v1', JSON.stringify(this.cleanColors));
+          } catch (err) {}
+          this._renderCompliance();
+          this._bindRangeButtons();
+        });
+      });
+      const cReset = this.viewEl.querySelector('[data-ixd-clean-color-reset]');
+      if (cReset) {
+        cReset.addEventListener('click', () => {
+          this.cleanColors = { ...this.defaultCleanColors };
+          try {
+            localStorage.removeItem('ixd-clean-colors-v1');
+          } catch (err) {}
+          this._renderCompliance();
+          this._bindRangeButtons();
+        });
+      }
     }
 
     _renderInverters() {

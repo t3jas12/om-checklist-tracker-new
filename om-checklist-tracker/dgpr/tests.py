@@ -1218,8 +1218,8 @@ class DgprSystemTests(TestCase):
 
         page_resp = self.client.get("/analytics/")
         self.assertEqual(page_resp.status_code, 200)
-        self.assertContains(page_resp, "solar-analytics.css?v=23")
-        self.assertContains(page_resp, "solar-analytics.js?v=88")
+        self.assertContains(page_resp, "solar-analytics.css?v=24")
+        self.assertContains(page_resp, "solar-analytics.js?v=89")
 
     def test_dgpr_excel_diff_color_coding_and_dashboard_alerts(self):
         from datetime import date, timedelta
@@ -1385,6 +1385,63 @@ class DgprSystemTests(TestCase):
         res = DgprAlertResolution.objects.get(site=self.dhansa, alert_date=d_alert, alert_type="net_billed_diff")
         self.assertTrue(res.is_resolved)
         self.assertEqual(res.note, "Verified missing INV-02 log")
+
+    def test_analytics_cleaning_impact_pre_post_and_money_saved(self):
+        from datetime import date
+        from dgpr.models import DgprSiteSetting
+
+        DgprSiteSetting.objects.update_or_create(site=self.dhansa, defaults={"tariff_inr": 5.0})
+        inv1 = DgprInverter.objects.create(
+            site=self.dhansa, sr_no=1, name="INV-01",
+            inverter_capacity_kw=500.0, total_modules=1000, module_wp_kw=0.55,
+        )
+        inv2 = DgprInverter.objects.create(
+            site=self.dhansa, sr_no=2, name="INV-02",
+            inverter_capacity_kw=500.0, total_modules=1000, module_wp_kw=0.55,
+        )
+        # Total DC capacity = 1100 kWp
+        # Pre days: Dec 1, Dec 2 (PR ~ 70%)
+        # Clean day: Dec 3 (INV-01: 400 modules, INV-02: 300 modules)
+        # Post days: Dec 4, Dec 5 (PR ~ 75%)
+        rows = [
+            (date(2026, 12, 1), 4.0, 3080.0, 2900.0, 0, 0),
+            (date(2026, 12, 2), 4.0, 3080.0, 2900.0, 0, 0),
+            (date(2026, 12, 3), 4.0, 3100.0, 2950.0, 400, 300),
+            (date(2026, 12, 4), 5.0, 4125.0, 3950.0, 0, 0),
+            (date(2026, 12, 5), 5.0, 4125.0, 3950.0, 0, 0),
+        ]
+        for d, irr, gen_tot, net_b, c1, c2 in rows:
+            rec, _ = DgprDailyRecord.objects.update_or_create(
+                site=self.dhansa, date=d, defaults={"irradiation": irr, "net_billed": net_b}
+            )
+            DgprInverterGeneration.objects.update_or_create(
+                daily_record=rec, inverter=inv1, defaults={"generation_kwh": gen_tot / 2.0, "modules_cleaned": c1}
+            )
+            DgprInverterGeneration.objects.update_or_create(
+                daily_record=rec, inverter=inv2, defaults={"generation_kwh": gen_tot / 2.0, "modules_cleaned": c2}
+            )
+
+        self.client.force_login(self.admin)
+        resp = self.client.get(
+            f"/api/analytics/?site={self.dhansa.pk}&start_date=2026-12-01&end_date=2026-12-05&clean_window=3"
+        )
+        self.assertEqual(resp.status_code, 200)
+        ci = resp.json()["cleaning_impact"]
+        self.assertEqual(ci["window_days"], 3)
+        self.assertEqual(len(ci["events"]), 1)
+        ev = ci["events"][0]
+        self.assertEqual(ev["date"], "2026-12-03")
+        self.assertEqual(ev["total_cleaned"], 700)
+        self.assertEqual([(c["name"], c["modules"]) for c in ev["cleaned_items"]], [("INV-01", 400), ("INV-02", 300)])
+        self.assertEqual(ev["pre_days"], 2)
+        self.assertEqual(ev["post_days"], 2)
+        self.assertEqual(ev["confidence"], "high")
+        self.assertEqual(ev["pre_pr"], 70.0)
+        self.assertEqual(ev["post_pr"], 75.0)
+        self.assertEqual(ev["pr_gain_pts"], 5.0)
+        # Weather-normalized gain: 5% * 1100 kWp * 5.0 irr = 275.0 kWh/d -> * 5.0 ₹ = 1375.0 ₹/d
+        self.assertEqual(ev["est_kwh_saved"], 275.0)
+        self.assertEqual(ev["money_saved_inr"], 1375.0)
 
 
 
