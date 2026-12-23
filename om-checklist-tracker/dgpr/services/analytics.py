@@ -1071,9 +1071,6 @@ def build_solar_analytics_payload(
         "site_name": best_irr["site__name"] if best_irr else "",
     }
 
-    from .cleaning_impact import compute_cleaning_impact
-    cleaning_impact = compute_cleaning_impact(sites=sites, start_date=start_date, end_date=end_date, window_days=7)
-
     payload = {
         "range_days": effective_days,
         "custom_range": custom_range_active,
@@ -1083,7 +1080,6 @@ def build_solar_analytics_payload(
         "year": anchor_year,
         "available_years": available_years,
         "comparison": comparison,
-        "cleaning_impact": cleaning_impact,
         "summary": {
             **cur_tot,
             "prev_gen_mwh": prev_tot["gen_mwh"],
