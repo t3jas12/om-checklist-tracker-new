@@ -328,6 +328,209 @@ def build_monthly_comparison(
     }
 
 
+def build_cleaning_impact(site_ids, sites, site_dc_kwp, start_date, end_date, window_days=3):
+    """Build per-date module cleaning Pre vs Post comparison events across selected sites."""
+    from collections import defaultdict
+
+    window_days = window_days if window_days in (1, 3, 5) else 3
+    if not site_ids:
+        return {
+            "window_days": window_days,
+            "summary": {
+                "events_count": 0,
+                "total_modules_cleaned": 0,
+                "avg_pr_gain_pts": None,
+                "total_kwh_saved": None,
+                "total_money_saved_inr": None,
+                "has_tariff": False,
+                "best_label": "",
+                "best_pr_gain_pts": None,
+            },
+            "events": [],
+        }
+
+    tariff_by_site = {
+        r["site_id"]: float(r["tariff_inr"])
+        for r in DgprSiteSetting.objects.filter(site_id__in=site_ids, tariff_inr__gt=0).values(
+            "site_id", "tariff_inr"
+        )
+    }
+    site_name_map = {s.id: s.name for s in sites}
+
+    fetch_start = start_date - timedelta(days=14)
+    fetch_end = end_date + timedelta(days=14)
+
+    rec_qs = (
+        DgprDailyRecord.objects.filter(site_id__in=site_ids, date__range=(fetch_start, fetch_end))
+        .prefetch_related("inverter_generations__inverter")
+        .order_by("site_id", "date")
+    )
+
+    by_site_dates = defaultdict(list)
+    for rec in rec_qs:
+        sid = rec.site_id
+        dc_kwp = float(site_dc_kwp.get(sid, 0.0) or 0.0)
+        irr = float(rec.irradiation or 0.0) if rec.irradiation is not None else 0.0
+        net_billed = float(rec.net_billed or 0.0) if rec.net_billed is not None else 0.0
+
+        gen_total = 0.0
+        cleaned_items = []
+        total_cleaned = 0
+        for ig in rec.inverter_generations.all():
+            if ig.generation_kwh is not None and float(ig.generation_kwh) > 0:
+                gen_total += float(ig.generation_kwh)
+            mc = int(ig.modules_cleaned or 0)
+            if mc > 0:
+                inv = ig.inverter
+                cleaned_items.append(
+                    {
+                        "sr_no": inv.sr_no,
+                        "name": inv.name,
+                        "modules": mc,
+                        "total_modules": int(inv.total_modules or 0),
+                    }
+                )
+                total_cleaned += mc
+
+        cleaned_items.sort(key=lambda x: (x["sr_no"], x["name"]))
+        is_valid = gen_total > 0 and irr > 0 and dc_kwp > 0
+        pr_pct = min(100.0, (gen_total / (dc_kwp * irr)) * 100.0) if is_valid else None
+        by_site_dates[sid].append(
+            {
+                "date": rec.date,
+                "irr": irr if irr > 0 else None,
+                "gen_kwh": gen_total if gen_total > 0 else None,
+                "export_kwh": net_billed if net_billed > 0 else None,
+                "pr_pct": pr_pct,
+                "dc_kwp": dc_kwp,
+                "is_valid": is_valid,
+                "total_cleaned": total_cleaned,
+                "cleaned_items": cleaned_items,
+            }
+        )
+
+    events = []
+    pr_gains = []
+    kwh_saved_vals = []
+    money_saved_vals = []
+    total_modules_all = 0
+
+    for sid, day_list in by_site_dates.items():
+        day_list.sort(key=lambda x: x["date"])
+        tariff = tariff_by_site.get(sid)
+        sname = site_name_map.get(sid, f"Site {sid}")
+        for idx, day_row in enumerate(day_list):
+            d = day_row["date"]
+            if not (start_date <= d <= end_date):
+                continue
+            if day_row["total_cleaned"] <= 0:
+                continue
+
+            pre_valid = [r for r in day_list[:idx] if r["is_valid"] and (d - r["date"]).days <= 14][-window_days:]
+            post_valid = [r for r in day_list[idx + 1 :] if r["is_valid"] and (r["date"] - d).days <= 14][:window_days]
+
+            def _avg(rows, key):
+                vals = [r[key] for r in rows if r[key] is not None]
+                return (sum(vals) / len(vals)) if vals else None
+
+            pre_pr = _avg(pre_valid, "pr_pct")
+            post_pr = _avg(post_valid, "pr_pct")
+            pre_gen = _avg(pre_valid, "gen_kwh")
+            post_gen = _avg(post_valid, "gen_kwh")
+            pre_exp = _avg(pre_valid, "export_kwh")
+            post_exp = _avg(post_valid, "export_kwh")
+            pre_irr = _avg(pre_valid, "irr")
+            post_irr = _avg(post_valid, "irr")
+
+            pr_gain_pts = round(post_pr - pre_pr, 2) if (pre_pr is not None and post_pr is not None) else None
+            pr_gain_pct = round(((post_pr - pre_pr) / pre_pr) * 100.0, 1) if (pre_pr and post_pr is not None) else None
+            gen_gain_kwh = round(post_gen - pre_gen, 1) if (pre_gen is not None and post_gen is not None) else None
+            gen_gain_pct = round(((post_gen - pre_gen) / pre_gen) * 100.0, 1) if (pre_gen and post_gen is not None) else None
+            exp_gain_kwh = round(post_exp - pre_exp, 1) if (pre_exp is not None and post_exp is not None) else None
+            exp_gain_pct = round(((post_exp - pre_exp) / pre_exp) * 100.0, 1) if (pre_exp and post_exp is not None) else None
+            irr_diff = round(post_irr - pre_irr, 2) if (pre_irr is not None and post_irr is not None) else None
+            irr_diff_pct = round(((post_irr - pre_irr) / pre_irr) * 100.0, 1) if (pre_irr and post_irr is not None) else None
+
+            # Weather-normalized energy recovered (kWh/day) based on PR change at post-clean irradiation
+            dc_kwp = day_row["dc_kwp"]
+            est_kwh_saved = None
+            money_saved_inr = None
+            if pr_gain_pts is not None and post_irr is not None and dc_kwp > 0:
+                est_kwh_saved = round(((post_pr - pre_pr) / 100.0) * dc_kwp * post_irr, 1)
+                if tariff:
+                    money_saved_inr = round(est_kwh_saved * tariff, 2)
+
+            if pr_gain_pts is not None:
+                pr_gains.append(pr_gain_pts)
+            if est_kwh_saved is not None:
+                kwh_saved_vals.append(est_kwh_saved)
+            if money_saved_inr is not None:
+                money_saved_vals.append(money_saved_inr)
+            total_modules_all += day_row["total_cleaned"]
+
+            pre_days = len(pre_valid)
+            post_days = len(post_valid)
+            if window_days == 1:
+                confidence = "high" if (pre_days >= 1 and post_days >= 1) else "low"
+            else:
+                confidence = "high" if (pre_days >= 2 and post_days >= 2) else "low"
+
+            events.append(
+                {
+                    "id": f"{sid}-{d.isoformat()}",
+                    "site_id": sid,
+                    "site_name": sname,
+                    "date": d.isoformat(),
+                    "date_label": d.strftime("%d %b %Y"),
+                    "short_label": d.strftime("%d %b"),
+                    "total_cleaned": day_row["total_cleaned"],
+                    "cleaned_items": day_row["cleaned_items"],
+                    "pre_days": pre_days,
+                    "post_days": post_days,
+                    "confidence": confidence,
+                    "pre_pr": round(pre_pr, 1) if pre_pr is not None else None,
+                    "post_pr": round(post_pr, 1) if post_pr is not None else None,
+                    "pr_gain_pts": pr_gain_pts,
+                    "pr_gain_pct": pr_gain_pct,
+                    "pre_gen_kwh": round(pre_gen, 1) if pre_gen is not None else None,
+                    "post_gen_kwh": round(post_gen, 1) if post_gen is not None else None,
+                    "gen_gain_kwh": gen_gain_kwh,
+                    "gen_gain_pct": gen_gain_pct,
+                    "pre_export_kwh": round(pre_exp, 1) if pre_exp is not None else None,
+                    "post_export_kwh": round(post_exp, 1) if post_exp is not None else None,
+                    "export_gain_kwh": exp_gain_kwh,
+                    "export_gain_pct": exp_gain_pct,
+                    "pre_irr": round(pre_irr, 2) if pre_irr is not None else None,
+                    "post_irr": round(post_irr, 2) if post_irr is not None else None,
+                    "irr_diff": irr_diff,
+                    "irr_diff_pct": irr_diff_pct,
+                    "est_kwh_saved": est_kwh_saved,
+                    "money_saved_inr": money_saved_inr,
+                    "tariff_inr": tariff,
+                }
+            )
+
+    events.sort(key=lambda x: (x["date"], x["site_name"]), reverse=True)
+    # Find best PR recovery cycle
+    scored = [e for e in events if e["pr_gain_pts"] is not None]
+    best = max(scored, key=lambda x: x["pr_gain_pts"]) if scored else None
+
+    return {
+        "window_days": window_days,
+        "summary": {
+            "events_count": len(events),
+            "total_modules_cleaned": total_modules_all,
+            "avg_pr_gain_pts": round(sum(pr_gains) / len(pr_gains), 2) if pr_gains else None,
+            "total_kwh_saved": round(sum(kwh_saved_vals), 1) if kwh_saved_vals else None,
+            "total_money_saved_inr": round(sum(money_saved_vals), 2) if money_saved_vals else None,
+            "has_tariff": bool(tariff_by_site),
+            "best_label": f"{best['site_name']} · {best['date_label']}" if best else "",
+            "best_pr_gain_pts": best["pr_gain_pts"] if best else None,
+        },
+        "events": events,
+    }
+
+
 def build_solar_analytics_payload(
     user,
     range_days=1,
@@ -353,6 +556,7 @@ def build_solar_analytics_payload(
     max_irr_period=None,
     max_irr_site=None,
     max_irr_granularity="daily",
+    clean_window=3,
 ):
     """Aggregate live DGPR & Checklist data into a JSON-ready analytics payload."""
     from datetime import date as _date
@@ -384,7 +588,7 @@ def build_solar_analytics_payload(
             f"{cmp_month}:{cmp_quarter}:{cmp_half}:{cmp_from}:{cmp_to}:{cmp_years}:"
             f"{inv_month or ''}:{health_start or ''}:{health_end or ''}:{cmp_start or ''}:{cmp_end or ''}:"
             f"{max_gen_period or ''}:{max_gen_site or ''}:{max_gen_granularity or ''}:"
-            f"{max_irr_period or ''}:{max_irr_site or ''}:{max_irr_granularity or ''}"
+            f"{max_irr_period or ''}:{max_irr_site or ''}:{max_irr_granularity or ''}:{clean_window}"
         )
         cached = cache.get(cache_key)
         if cached is not None:
@@ -1071,6 +1275,15 @@ def build_solar_analytics_payload(
         "site_name": best_irr["site__name"] if best_irr else "",
     }
 
+    cleaning_impact = build_cleaning_impact(
+        site_ids=site_ids,
+        sites=sites,
+        site_dc_kwp=site_dc_kwp,
+        start_date=start_date,
+        end_date=end_date,
+        window_days=clean_window,
+    )
+
     payload = {
         "range_days": effective_days,
         "custom_range": custom_range_active,
@@ -1110,6 +1323,7 @@ def build_solar_analytics_payload(
         "inv_month": inv_month or "",
         "inv_period_label": inv_period_label,
         "available_inv_months": available_inv_months,
+        "cleaning_impact": cleaning_impact,
     }
     if cache_key:
         cache.set(cache_key, payload, timeout=cache_ttl)

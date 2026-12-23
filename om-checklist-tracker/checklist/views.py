@@ -4490,6 +4490,7 @@ def analytics_data_json(request):
         max_irr_period=request.GET.get("max_irr_period", "").strip() or None,
         max_irr_site=request.GET.get("max_irr_site", "").strip() or None,
         max_irr_granularity=request.GET.get("max_irr_granularity", "daily").strip() or "daily",
+        clean_window=_int_param("clean_window", 3),
     )
     return JsonResponse(payload)
 
