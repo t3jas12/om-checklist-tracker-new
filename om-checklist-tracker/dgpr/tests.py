@@ -1219,7 +1219,7 @@ class DgprSystemTests(TestCase):
         page_resp = self.client.get("/analytics/")
         self.assertEqual(page_resp.status_code, 200)
         self.assertContains(page_resp, "solar-analytics.css?v=24")
-        self.assertContains(page_resp, "solar-analytics.js?v=89")
+        self.assertContains(page_resp, "solar-analytics.js?v=90")
 
     def test_dgpr_excel_diff_color_coding_and_dashboard_alerts(self):
         from datetime import date, timedelta
