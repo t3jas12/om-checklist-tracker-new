@@ -2142,6 +2142,123 @@
               </div>
             </article>
           </div>
+
+          ${(() => {
+            const ci = this.data.cleaning_impact || { cycles: [], summary: {} };
+            const ciSum = ci.summary || {};
+            const cycles = ci.cycles || [];
+            const winDays = ciSum.window_days || 3;
+            const avgGainStr = ciSum.avg_pr_gain !== null && ciSum.avg_pr_gain !== undefined
+              ? `${ciSum.avg_pr_gain >= 0 ? '+' : ''}${fmtNum(ciSum.avg_pr_gain, 2)}%`
+              : '—';
+            const avgGainCls = (ciSum.avg_pr_gain || 0) >= 1.5 ? 'good' : ((ciSum.avg_pr_gain || 0) > 0 ? '' : 'bad');
+            const totalInr = ciSum.has_tariff
+              ? `₹${fmtInt(ciSum.total_est_gain_inr || 0)}`
+              : 'Set Tariff';
+
+            const statusBadge = (c) => {
+              if (c.status === 'effective') {
+                return `<span class="ixd-delta good" style="padding:2px 8px;font-size:11px;">Effective</span>`;
+              }
+              if (c.status === 'marginal') {
+                return `<span class="ixd-delta" style="padding:2px 8px;font-size:11px;color:var(--warn, #f59e0b);">Marginal</span>`;
+              }
+              if (c.status === 'low') {
+                return `<span class="ixd-delta bad" style="padding:2px 8px;font-size:11px;">Low Impact</span>`;
+              }
+              return `<span class="ixd-delta" style="padding:2px 8px;font-size:11px;">Pending</span>`;
+            };
+
+            const chartCycles = cycles.filter((c) => c.pr_before !== null && c.pr_after !== null).slice(0, 10).reverse();
+            const maxPr = Math.max(100, ...chartCycles.flatMap((c) => [c.pr_before || 0, c.pr_after || 0]));
+
+            return `
+              <article class="ixd-card ixd-glass" style="margin-top:16px;">
+                <div class="ixd-card-head">
+                  <div>
+                    <h2>Cleaning Impact (Before vs After PR%)</h2>
+                    <p class="sub">Compares average PR% ${winDays} days before vs ${winDays} days after each cleaning cycle</p>
+                  </div>
+                </div>
+
+                <section class="ixd-grid-3" style="margin-bottom:14px;">
+                  <div style="padding:12px 14px;border-radius:12px;border:1px solid var(--grid);background:var(--glass-soft, rgba(255,255,255,0.03));">
+                    <div class="label" style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;">Avg PR Gain / Wash</div>
+                    <div class="value" style="font-size:22px;font-weight:700;margin-top:4px;">${avgGainStr}</div>
+                    <span class="ixd-delta ${avgGainCls}"><span class="vs">${ciSum.completed_cycles || 0} completed cycle${(ciSum.completed_cycles || 0) === 1 ? '' : 's'}</span></span>
+                  </div>
+                  <div style="padding:12px 14px;border-radius:12px;border:1px solid var(--grid);background:var(--glass-soft, rgba(255,255,255,0.03));">
+                    <div class="label" style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;">Cycles Analyzed</div>
+                    <div class="value" style="font-size:22px;font-weight:700;margin-top:4px;">${ciSum.total_cycles || 0}</div>
+                    <span class="ixd-delta"><span class="vs">${ciSum.effective_count || 0} effective · ${ciSum.low_impact_count || 0} low-impact</span></span>
+                  </div>
+                  <div style="padding:12px 14px;border-radius:12px;border:1px solid var(--grid);background:var(--glass-soft, rgba(255,255,255,0.03));">
+                    <div class="label" style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;">Est. Cleaning Gain (₹)</div>
+                    <div class="value" style="font-size:22px;font-weight:700;margin-top:4px;">${totalInr}</div>
+                    <span class="ixd-delta"><span class="vs">${ciSum.best_site ? `Best: ${ciSum.best_site.name} (+${fmtNum(ciSum.best_site.avg_pr_gain, 1)}%)` : (ciSum.has_tariff ? 'Across completed cycles' : 'Set Tariff in DPGR Settings')}</span></span>
+                  </div>
+                </section>
+
+                ${chartCycles.length ? `
+                  <div style="display:flex;align-items:center;gap:14px;font-size:11px;color:var(--muted);margin-bottom:8px;">
+                    <span style="display:inline-flex;align-items:center;gap:5px;"><i style="width:10px;height:10px;border-radius:3px;background:var(--muted);opacity:0.55;display:inline-block;"></i>Before (${winDays}d avg)</span>
+                    <span style="display:inline-flex;align-items:center;gap:5px;"><i style="width:10px;height:10px;border-radius:3px;background:var(--cat-1);display:inline-block;"></i>After (${winDays}d avg)</span>
+                  </div>
+                  <div style="display:grid;grid-template-columns:repeat(${chartCycles.length}, minmax(60px, 1fr));gap:10px;align-items:end;height:140px;padding:12px 6px 4px;border-bottom:1px solid var(--grid);overflow-x:auto;">
+                    ${chartCycles.map((c) => {
+                      const bH = Math.max(4, Math.round(((c.pr_before || 0) / maxPr) * 96));
+                      const aH = Math.max(4, Math.round(((c.pr_after || 0) / maxPr) * 96));
+                      const sign = (c.pr_gain || 0) >= 0 ? '+' : '';
+                      const gainColor = (c.pr_gain || 0) >= 1.5 ? 'var(--cat-1)' : ((c.pr_gain || 0) > 0 ? 'var(--warn, #f59e0b)' : 'var(--bad, #e5534b)');
+                      return `<div style="display:flex;flex-direction:column;align-items:center;gap:4px;min-width:56px;" title="${c.site_name} (${c.cycle_label}): Before ${fmtNum(c.pr_before, 1)}% → After ${fmtNum(c.pr_after, 1)}% (${sign}${fmtNum(c.pr_gain, 1)}%)">
+                        <span style="font-size:10px;font-weight:700;color:${gainColor};">${sign}${fmtNum(c.pr_gain, 1)}%</span>
+                        <div style="display:flex;align-items:flex-end;gap:4px;height:96px;">
+                          <div style="width:14px;height:${bH}px;border-radius:4px 4px 0 0;background:var(--muted);opacity:0.45;"></div>
+                          <div style="width:14px;height:${aH}px;border-radius:4px 4px 0 0;background:var(--cat-1);"></div>
+                        </div>
+                        <span style="font-size:10px;color:var(--muted);white-space:nowrap;">${c.cycle_label}</span>
+                      </div>`;
+                    }).join('')}
+                  </div>
+                ` : ''}
+
+                ${cycles.length ? `
+                  <div style="overflow-x:auto;margin-top:14px;">
+                    <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+                      <thead>
+                        <tr style="border-bottom:1px solid var(--grid);color:var(--muted);font-size:11px;text-transform:uppercase;text-align:left;">
+                          <th style="padding:8px 6px;">Site</th>
+                          <th style="padding:8px 6px;">Cycle Dates</th>
+                          <th style="padding:8px 6px;">Modules Cleaned</th>
+                          <th style="padding:8px 6px;">PR Before (${winDays}d)</th>
+                          <th style="padding:8px 6px;">PR After (${winDays}d)</th>
+                          <th style="padding:8px 6px;">PR Gain</th>
+                          ${ciSum.has_tariff ? `<th style="padding:8px 6px;">Est. Gain (₹)</th>` : ''}
+                          <th style="padding:8px 6px;">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${cycles.map((c) => `
+                          <tr style="border-bottom:1px solid var(--grid);">
+                            <td style="padding:8px 6px;font-weight:600;">${c.site_name}</td>
+                            <td style="padding:8px 6px;">${c.cycle_label}</td>
+                            <td style="padding:8px 6px;">${fmtInt(c.modules_cleaned)}${c.total_modules ? ` / ${fmtInt(c.total_modules)}` : ''}</td>
+                            <td style="padding:8px 6px;">${c.pr_before !== null ? `${fmtNum(c.pr_before, 1)}%` : '—'}</td>
+                            <td style="padding:8px 6px;">${c.pr_after !== null ? `${fmtNum(c.pr_after, 1)}%` : '—'}</td>
+                            <td style="padding:8px 6px;font-weight:700;color:${c.pr_gain === null ? 'var(--muted)' : (c.pr_gain >= 1.5 ? 'var(--cat-1)' : (c.pr_gain > 0 ? 'var(--warn, #f59e0b)' : 'var(--bad, #e5534b)'))};">
+                              ${c.pr_gain !== null ? `${c.pr_gain >= 0 ? '+' : ''}${fmtNum(c.pr_gain, 2)}%` : '—'}
+                            </td>
+                            ${ciSum.has_tariff ? `<td style="padding:8px 6px;">${c.est_gain_inr !== null ? `₹${fmtInt(c.est_gain_inr)}` : '—'}</td>` : ''}
+                            <td style="padding:8px 6px;">${statusBadge(c)}</td>
+                          </tr>
+                        `).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                ` : `<p class="sub" style="margin-top:8px;">No module cleaning cycles logged in this period.</p>`}
+              </article>
+            `;
+          })()}
         </div>
       `;
     }
