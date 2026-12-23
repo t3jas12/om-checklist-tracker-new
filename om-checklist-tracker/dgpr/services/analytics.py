@@ -1072,7 +1072,7 @@ def build_solar_analytics_payload(
     }
 
     from .cleaning_impact import compute_cleaning_impact
-    cleaning_impact = compute_cleaning_impact(sites=sites, start_date=start_date, end_date=end_date, window_days=3)
+    cleaning_impact = compute_cleaning_impact(sites=sites, start_date=start_date, end_date=end_date, window_days=7)
 
     payload = {
         "range_days": effective_days,
