@@ -2405,9 +2405,6 @@
               </div>
 
               <div class="ixd-cmp-tools ixd-gen-cmp-tools">
-                <select class="ixd-cmp-select" data-ixd-clean-site aria-label="Filter cleaning impact by site">
-                  ${siteFilterOptsHtml}
-                </select>
                 <select class="ixd-cmp-select" data-ixd-clean-window aria-label="Pre and post window days">
                   <option value="1" ${this.cleanWindow === 1 ? 'selected' : ''}>Window: ±1 valid day</option>
                   <option value="3" ${this.cleanWindow === 3 ? 'selected' : ''}>Window: ±3 valid days</option>
