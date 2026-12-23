@@ -128,6 +128,15 @@ def compute_cleaning_impact(
             before_gens = [day_map[d]["gen_kwh"] for d in before_dates if d in day_map]
             after_gens = [day_map[d]["gen_kwh"] for d in after_dates if d in day_map]
 
+            before_yields = [
+                round(day_map[d]["gen_kwh"] / dc_kwp, 3)
+                for d in before_dates if d in day_map and dc_kwp > 0
+            ]
+            after_yields = [
+                round(day_map[d]["gen_kwh"] / dc_kwp, 3)
+                for d in after_dates if d in day_map and dc_kwp > 0
+            ]
+
             before_prs = [
                 p for d in before_dates if d in day_map
                 for p in [_inv_daily_pr(day_map[d]["gen_kwh"], day_map[d]["irr"], dc_kwp)]
@@ -142,6 +151,10 @@ def compute_cleaning_impact(
             gen_before = round(sum(before_gens) / len(before_gens), 1) if before_gens else None
             gen_after = round(sum(after_gens) / len(after_gens), 1) if after_gens else None
             gen_gain = round(gen_after - gen_before, 1) if (gen_before is not None and gen_after is not None) else None
+
+            yield_before = round(sum(before_yields) / len(before_yields), 2) if before_yields else None
+            yield_after = round(sum(after_yields) / len(after_yields), 2) if after_yields else None
+            yield_gain = round(yield_after - yield_before, 2) if (yield_before is not None and yield_after is not None) else None
 
             pr_before = round(sum(before_prs) / len(before_prs), 2) if before_prs else None
             pr_after = round(sum(after_prs) / len(after_prs), 2) if after_prs else None
@@ -187,6 +200,9 @@ def compute_cleaning_impact(
                 "gen_before": gen_before,
                 "gen_after": gen_after,
                 "gen_gain": gen_gain,
+                "yield_before": yield_before,
+                "yield_after": yield_after,
+                "yield_gain": yield_gain,
                 "pr_before": pr_before,
                 "pr_after": pr_after,
                 "pr_gain": pr_gain,
@@ -201,6 +217,12 @@ def compute_cleaning_impact(
 
     pr_completed = [c for c in cycles if c["pr_gain"] is not None]
     gen_completed = [c for c in cycles if c["gen_gain"] is not None]
+    yield_completed = [c for c in cycles if c["yield_gain"] is not None]
+    avg_yield_gain = (
+        round(sum(c["yield_gain"] for c in yield_completed) / len(yield_completed), 2)
+        if yield_completed
+        else None
+    )
     avg_pr_gain = (
         round(sum(c["pr_gain"] for c in pr_completed) / len(pr_completed), 2)
         if pr_completed
@@ -232,6 +254,7 @@ def compute_cleaning_impact(
             "completed_cycles": len(gen_completed),
             "avg_pr_gain": avg_pr_gain,
             "avg_gen_gain_kwh": avg_gen_gain_kwh,
+            "avg_yield_gain": avg_yield_gain,
             "effective_count": sum(1 for c in cycles if c["status"] == "effective"),
             "marginal_count": sum(1 for c in cycles if c["status"] == "marginal"),
             "low_impact_count": sum(1 for c in cycles if c["status"] == "low"),

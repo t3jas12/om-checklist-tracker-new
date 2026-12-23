@@ -2155,8 +2155,8 @@
             const avgGainStr = ciSum.avg_pr_gain !== null && ciSum.avg_pr_gain !== undefined
               ? `${ciSum.avg_pr_gain >= 0 ? '+' : ''}${fmtNum(ciSum.avg_pr_gain, 2)}%`
               : '—';
-            const avgGenStr = ciSum.avg_gen_gain_kwh !== null && ciSum.avg_gen_gain_kwh !== undefined
-              ? `${ciSum.avg_gen_gain_kwh >= 0 ? '+' : ''}${fmtNum(ciSum.avg_gen_gain_kwh, 1)} kWh`
+            const avgGenStr = ciSum.avg_yield_gain !== null && ciSum.avg_yield_gain !== undefined
+              ? `${ciSum.avg_yield_gain >= 0 ? '+' : ''}${fmtNum(ciSum.avg_yield_gain, 2)} kWh/kWp`
               : '—';
             const avgGainCls = (ciSum.avg_pr_gain || 0) >= 1.5 ? 'good' : ((ciSum.avg_pr_gain || 0) > 0 ? '' : 'bad');
             const totalInr = ciSum.has_tariff
@@ -2178,11 +2178,11 @@
 
             const isGenChart = ciMetric === 'gen';
             const chartCycles = cycles
-              .filter((c) => isGenChart ? (c.gen_before !== null && c.gen_after !== null) : (c.pr_before !== null && c.pr_after !== null))
+              .filter((c) => isGenChart ? (c.yield_before !== null && c.yield_after !== null) : (c.pr_before !== null && c.pr_after !== null))
               .slice(0, 10)
               .reverse();
             const maxVal = isGenChart
-              ? Math.max(1, ...chartCycles.flatMap((c) => [c.gen_before || 0, c.gen_after || 0]))
+              ? Math.max(0.5, ...chartCycles.flatMap((c) => [c.yield_before || 0, c.yield_after || 0]))
               : Math.max(100, ...chartCycles.flatMap((c) => [c.pr_before || 0, c.pr_after || 0]));
 
             return `
@@ -2190,20 +2190,20 @@
                 <div class="ixd-card-head" style="flex-wrap:wrap;gap:10px;">
                   <div>
                     <h2>Inverter Cleaning Impact (7d Before vs 7d After)</h2>
-                    <p class="sub">Average ${isGenChart ? 'Generation (kWh)' : (ciMetric === 'pr' ? 'PR (%)' : 'Generation & PR (%)')} for ${winDays} days before vs ${winDays} days after (incl. cleaning day)</p>
+                    <p class="sub">Average ${isGenChart ? 'kWh DC/kWp' : (ciMetric === 'pr' ? 'PR (%)' : 'kWh DC/kWp & PR (%)')} for ${winDays} days before vs ${winDays} days after (incl. cleaning day)</p>
                   </div>
                   <select class="ixd-select" data-ixd-ci-metric aria-label="Cleaning impact metric" style="padding:5px 10px;font-size:12px;">
-                    <option value="both" ${ciMetric === 'both' ? 'selected' : ''}>Both (Gen &amp; PR)</option>
-                    <option value="gen" ${ciMetric === 'gen' ? 'selected' : ''}>Generation (kWh)</option>
+                    <option value="both" ${ciMetric === 'both' ? 'selected' : ''}>Both (kWh/kWp &amp; PR)</option>
+                    <option value="gen" ${ciMetric === 'gen' ? 'selected' : ''}>kWh DC/kWp</option>
                     <option value="pr" ${ciMetric === 'pr' ? 'selected' : ''}>PR (%)</option>
                   </select>
                 </div>
 
                 <section class="ixd-grid-3" style="margin-bottom:14px;">
                   <div style="padding:12px 14px;border-radius:12px;border:1px solid var(--grid);background:var(--glass-soft, rgba(255,255,255,0.03));">
-                    <div class="label" style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;">Avg ${isGenChart ? 'Gen' : 'PR'} Gain / Wash</div>
+                    <div class="label" style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;">Avg ${isGenChart ? 'kWh/kWp' : 'PR'} Gain / Wash</div>
                     <div class="value" style="font-size:22px;font-weight:700;margin-top:4px;">${isGenChart ? avgGenStr : avgGainStr}</div>
-                    <span class="ixd-delta ${avgGainCls}"><span class="vs">${ciMetric === 'both' ? `Avg Gen: ${avgGenStr}` : `${ciSum.completed_cycles || 0} completed cycle${(ciSum.completed_cycles || 0) === 1 ? '' : 's'}`}</span></span>
+                    <span class="ixd-delta ${avgGainCls}"><span class="vs">${ciMetric === 'both' ? `Avg Yield: ${avgGenStr}` : `${ciSum.completed_cycles || 0} completed cycle${(ciSum.completed_cycles || 0) === 1 ? '' : 's'}`}</span></span>
                   </div>
                   <div style="padding:12px 14px;border-radius:12px;border:1px solid var(--grid);background:var(--glass-soft, rgba(255,255,255,0.03));">
                     <div class="label" style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;">Inverter Cycles</div>
@@ -2224,15 +2224,15 @@
                   </div>
                   <div style="display:grid;grid-template-columns:repeat(${chartCycles.length}, minmax(68px, 1fr));gap:10px;align-items:end;height:146px;padding:12px 6px 4px;border-bottom:1px solid var(--grid);overflow-x:auto;">
                     ${chartCycles.map((c) => {
-                      const bVal = isGenChart ? (c.gen_before || 0) : (c.pr_before || 0);
-                      const aVal = isGenChart ? (c.gen_after || 0) : (c.pr_after || 0);
-                      const gVal = isGenChart ? (c.gen_gain || 0) : (c.pr_gain || 0);
+                      const bVal = isGenChart ? (c.yield_before || 0) : (c.pr_before || 0);
+                      const aVal = isGenChart ? (c.yield_after || 0) : (c.pr_after || 0);
+                      const gVal = isGenChart ? (c.yield_gain || 0) : (c.pr_gain || 0);
                       const bH = Math.max(4, Math.round((bVal / maxVal) * 96));
                       const aH = Math.max(4, Math.round((aVal / maxVal) * 96));
                       const sign = gVal >= 0 ? '+' : '';
                       const gainColor = gVal > 0 ? 'var(--cat-1)' : 'var(--bad, #e5534b)';
-                      const topTxt = isGenChart ? `${sign}${fmtNum(gVal, 0)} kWh` : `${sign}${fmtNum(gVal, 1)}%`;
-                      return `<div style="display:flex;flex-direction:column;align-items:center;gap:4px;min-width:64px;" title="${c.site_name} · ${c.inverter_name} (${c.cycle_label}): Before ${isGenChart ? `${fmtNum(bVal, 1)} kWh` : `${fmtNum(bVal, 1)}%`} → After ${isGenChart ? `${fmtNum(aVal, 1)} kWh` : `${fmtNum(aVal, 1)}%`}">
+                      const topTxt = isGenChart ? `${sign}${fmtNum(gVal, 2)}` : `${sign}${fmtNum(gVal, 1)}%`;
+                      return `<div style="display:flex;flex-direction:column;align-items:center;gap:4px;min-width:64px;" title="${c.site_name} · ${c.inverter_name} (${c.cycle_label}): Before ${isGenChart ? `${fmtNum(bVal, 2)} kWh/kWp` : `${fmtNum(bVal, 1)}%`} → After ${isGenChart ? `${fmtNum(aVal, 2)} kWh/kWp` : `${fmtNum(aVal, 1)}%`}">
                         <span style="font-size:10px;font-weight:700;color:${gainColor};white-space:nowrap;">${topTxt}</span>
                         <div style="display:flex;align-items:flex-end;gap:4px;height:96px;">
                           <div style="width:14px;height:${bH}px;border-radius:4px 4px 0 0;background:var(--muted);opacity:0.45;"></div>
@@ -2254,7 +2254,7 @@
                           <th style="padding:8px 6px;">Inverter</th>
                           <th style="padding:8px 6px;">Cleaned On</th>
                           <th style="padding:8px 6px;">Modules</th>
-                          ${showGen ? `<th style="padding:8px 6px;">Gen Before (7d)</th><th style="padding:8px 6px;">Gen After (7d)</th><th style="padding:8px 6px;">Gen Gain</th>` : ''}
+                          ${showGen ? `<th style="padding:8px 6px;">kWh/kWp Before (7d)</th><th style="padding:8px 6px;">kWh/kWp After (7d)</th><th style="padding:8px 6px;">Yield Gain</th>` : ''}
                           ${showPr ? `<th style="padding:8px 6px;">PR Before (7d)</th><th style="padding:8px 6px;">PR After (7d)</th><th style="padding:8px 6px;">PR Gain</th>` : ''}
                           ${ciSum.has_tariff ? `<th style="padding:8px 6px;">Est. Gain (₹)</th>` : ''}
                           <th style="padding:8px 6px;">Status</th>
@@ -2268,10 +2268,10 @@
                             <td style="padding:8px 6px;white-space:nowrap;">${c.cycle_label}</td>
                             <td style="padding:8px 6px;">${fmtInt(c.modules_cleaned)}${c.total_modules ? ` / ${fmtInt(c.total_modules)}` : ''}</td>
                             ${showGen ? `
-                              <td style="padding:8px 6px;">${c.gen_before !== null ? `${fmtNum(c.gen_before, 1)} kWh` : '—'}</td>
-                              <td style="padding:8px 6px;">${c.gen_after !== null ? `${fmtNum(c.gen_after, 1)} kWh` : '—'}</td>
-                              <td style="padding:8px 6px;font-weight:700;color:${c.gen_gain === null ? 'var(--muted)' : (c.gen_gain > 0 ? 'var(--cat-1)' : 'var(--bad, #e5534b)')};">
-                                ${c.gen_gain !== null ? `${c.gen_gain >= 0 ? '+' : ''}${fmtNum(c.gen_gain, 1)} kWh` : '—'}
+                              <td style="padding:8px 6px;">${c.yield_before !== null ? `${fmtNum(c.yield_before, 2)}` : '—'}</td>
+                              <td style="padding:8px 6px;">${c.yield_after !== null ? `${fmtNum(c.yield_after, 2)}` : '—'}</td>
+                              <td style="padding:8px 6px;font-weight:700;color:${c.yield_gain === null ? 'var(--muted)' : (c.yield_gain > 0 ? 'var(--cat-1)' : 'var(--bad, #e5534b)')};">
+                                ${c.yield_gain !== null ? `${c.yield_gain >= 0 ? '+' : ''}${fmtNum(c.yield_gain, 2)}` : '—'}
                               </td>
                             ` : ''}
                             ${showPr ? `
