@@ -758,16 +758,18 @@ def build_solar_analytics_payload(
             targeted_pairs.append((sid, dt))
 
     scaled_target_mwh = round(dynamic_target_kwh / 1000.0, 2) if dynamic_target_kwh > 0 else None
+    targeted_site_ids = {sid for sid, _ in targeted_pairs}
+    logged_site_ids = {sid for sid, _ in site_logged_pairs}
     if scaled_target_mwh is not None and len(targeted_pairs) < len(site_logged_pairs):
         pair_q = Q()
         for sid, dt in targeted_pairs:
-            pair_q |= Q(site_id=sid, date=dt)
-        targeted_net_kwh = (
-            DgprDailyRecord.objects.filter(pair_q).aggregate(total=Sum("net_billed"))["total"] or 0.0
+            pair_q |= Q(daily_record__site_id=sid, daily_record__date=dt)
+        targeted_gen_kwh = (
+            DgprInverterGeneration.objects.filter(pair_q).aggregate(total=Sum("generation_kwh"))["total"] or 0.0
         )
-        target_actual_mwh = round(float(targeted_net_kwh) / 1000.0, 2)
+        target_actual_mwh = round(float(targeted_gen_kwh) / 1000.0, 2)
     else:
-        target_actual_mwh = cur_tot["net_billed_mwh"]
+        target_actual_mwh = cur_tot["gen_mwh"]
 
     logged_yms = {(dt.year, dt.month) for dt in all_logged_dates}
     if len(logged_yms) == 1:
@@ -775,6 +777,8 @@ def build_solar_analytics_payload(
         target_days_label = f"{logged_days}/{monthrange(yr, mo)[1]} days"
     else:
         target_days_label = f"{logged_days} logged day{'s' if logged_days != 1 else ''}"
+    if scaled_target_mwh is not None and len(logged_site_ids) > 1 and len(targeted_site_ids) < len(logged_site_ids):
+        target_days_label = f"{target_days_label} · {len(targeted_site_ids)}/{len(logged_site_ids)} sites"
     target_diff_mwh = (
         round(target_actual_mwh - scaled_target_mwh, 2)
         if scaled_target_mwh is not None and scaled_target_mwh > 0

@@ -1059,10 +1059,12 @@ class DgprSystemTests(TestCase):
         self.assertEqual(summary["logged_days"], 2)
         self.assertEqual(summary["target_days_label"], "2/31 days")
         self.assertEqual(summary["net_billed_mwh"], 2.4)
+        self.assertEqual(summary["gen_mwh"], 3.0)
         self.assertEqual(summary["target_mwh"], 2.0)
-        self.assertEqual(summary["target_pct"], 120.0)
-        self.assertEqual(summary["target_diff_mwh"], 0.4)
-        self.assertEqual(summary["target_diff_pct"], 20.0)
+        self.assertEqual(summary["target_actual_mwh"], 3.0)
+        self.assertEqual(summary["target_pct"], 150.0)
+        self.assertEqual(summary["target_diff_mwh"], 1.0)
+        self.assertEqual(summary["target_diff_pct"], 50.0)
 
         # Static comparison chart title with dynamic filter subtitle across modes
         for params, expected_sub_part in (
@@ -1114,8 +1116,8 @@ class DgprSystemTests(TestCase):
         self.assertEqual(fleet_resp.status_code, 200)
         fleet_sum = fleet_resp.json()["summary"]
         self.assertEqual(fleet_sum["target_mwh"], 2.0)
-        self.assertEqual(fleet_sum["target_actual_mwh"], 2.4)
-        self.assertEqual(fleet_sum["target_pct"], 120.0)
+        self.assertEqual(fleet_sum["target_actual_mwh"], 3.0)
+        self.assertEqual(fleet_sum["target_pct"], 150.0)
 
         # Site Comparison exposes both Gen Yield (specific_yield) & Export Yield (export_yield)
         dh_site = next(s for s in fleet_resp.json()["sites"] if s["id"] == self.dhansa.pk)
@@ -1219,7 +1221,7 @@ class DgprSystemTests(TestCase):
         page_resp = self.client.get("/analytics/")
         self.assertEqual(page_resp.status_code, 200)
         self.assertContains(page_resp, "solar-analytics.css?v=24")
-        self.assertContains(page_resp, "solar-analytics.js?v=90")
+        self.assertContains(page_resp, "solar-analytics.js?v=91")
 
     def test_dgpr_excel_diff_color_coding_and_dashboard_alerts(self):
         from datetime import date, timedelta
