@@ -1706,6 +1706,31 @@ details.twin {
   z-index: 1;
 }
 
+/* When hovering any bar, promote its tooltip above lines/markers and dim lines/dots */
+.ixd-hybrid-wrap:has(.ixd-bar-interactive:hover) .ixd-hybrid-bars {
+  z-index: 60;
+}
+
+.ixd-hybrid-wrap:has(.ixd-bar-interactive:hover) .ixd-hybrid-lines,
+.ixd-hybrid-wrap:has(.ixd-bar-interactive:hover) .ixd-hybrid-markers {
+  opacity: 0.22;
+}
+
+.ixd-hybrid-lines,
+.ixd-hybrid-markers {
+  transition: opacity 0.15s ease;
+}
+
+.ixd-bar-interactive:hover .ixd-mini-tip {
+  background: var(--glass-strong, #0f172a);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+.ixd[data-theme="light"] .ixd-bar-interactive:hover .ixd-mini-tip {
+  background: #ffffff;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.2);
+}
+
 .ixd-hybrid-group {
   flex: 1 1 0;
   min-width: 0;
