@@ -2991,26 +2991,27 @@ a.shift-cal-cell:hover {
 }
 
 .shift-cal-cell.is-unlocked {
-    background: #fffbeb;
-    border: 1.5px solid #d97706
+    background: #dc2626;
+    border: 1.5px solid #991b1b;
+    color: #ffffff;
 }
 
 .shift-cal-unlock-note {
     margin: 0 0 8px;
     padding: 6px 9px;
     border-radius: 7px;
-    background: #fffbeb;
-    border: 1px solid #fcd34d;
-    color: #92400e;
+    background: #fef2f2;
+    border: 1px solid #fca5a5;
+    color: #991b1b;
     font-size: 11px;
     font-weight: 600;
     line-height: 1.35;
 }
 
 html[data-theme="dark"] .shift-cal-unlock-note {
-    background: rgba(251, 191, 36, .14);
-    border-color: rgba(251, 191, 36, .45);
-    color: #fde68a;
+    background: rgba(220, 38, 38, .18);
+    border-color: rgba(248, 113, 113, .55);
+    color: #fecaca;
 }
 
 .shift-cal-cell.is-today {
@@ -3033,7 +3034,7 @@ html[data-theme="dark"] .shift-cal-unlock-note {
     top: 1px;
     right: 2px;
     font-size: 7.5px;
-    color: #d97706;
+    color: #fef08a;
     line-height: 1
 }
 
@@ -3100,8 +3101,8 @@ html[data-theme="dark"] .shift-cal-unlock-note {
 }
 
 .legend-swatch.unlocked {
-    background: #fffbeb;
-    border-color: #d97706
+    background: #dc2626;
+    border-color: #991b1b
 }
 
 .legend-swatch.missed {
@@ -4450,9 +4451,9 @@ html[data-theme="dark"] .shift-cal-cell.open {
 }
 
 html[data-theme="dark"] .shift-cal-cell.is-unlocked {
-    background: rgba(251, 191, 36, .16);
-    border-color: #fbbf24;
-    color: #fde68a
+    background: #dc2626;
+    border-color: #f87171;
+    color: #ffffff
 }
 
 html[data-theme="dark"] .shift-cal-gift {

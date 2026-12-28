@@ -24,7 +24,7 @@
       <p class="shift-cal-unlock-note">
         Admin unlocked
         {% if active_checklist_grants and active_dgpr_grants_count > 0 %}Checklists &amp; DPGR{% elif active_dgpr_grants_count > 0 %}DPGR{% else %}Checklists{% endif %}
-        backfill{% if deadline %} until {{ deadline|time:'H:i' }} IST{% endif %} — highlighted amber dates are open to fill.
+        backfill{% if deadline %} until {{ deadline|time:'H:i' }} IST{% endif %} — highlighted red dates are open to fill.
       </p>
     {% endif %}
 
