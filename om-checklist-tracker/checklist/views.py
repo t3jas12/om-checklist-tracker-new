@@ -4970,3 +4970,53 @@ def portfolio_live_json(request):
         "tree_rings": ov["tree_rings"],
         "tree_rings_total": ov["tree_rings_total"],
     })
+
+
+@login_required
+def admin_compliance_by_date_json(request):
+    """Return per-site checklist compliance counts (completed / total) for a given date."""
+    if not _is_admin(request.user):
+        return JsonResponse({"ok": False, "error": "Forbidden"}, status=403)
+
+    today = current_ist_datetime().date()
+    date_str = (request.GET.get("date") or "").strip()
+    if date_str:
+        try:
+            target_date = date.fromisoformat(date_str)
+        except ValueError:
+            return JsonResponse({"ok": False, "error": "Invalid date"}, status=400)
+    else:
+        target_date = today
+
+    all_sites = (
+        Site.objects.filter(active=True)
+        .prefetch_related("checklists")
+        .order_by("name")
+    )
+    subs_by_site = defaultdict(int)
+    for sid in Submission.objects.filter(
+        checklist_date=target_date,
+        site_id__in=[s.id for s in all_sites],
+    ).values_list("site_id", flat=True):
+        subs_by_site[sid] += 1
+
+    sites_payload = []
+    for site in all_sites:
+        assigned_count = sum(1 for sc in site.checklists.all() if sc.active)
+        total_req = assigned_count if assigned_count else 1
+        completed_count = subs_by_site.get(site.id, 0)
+        sites_payload.append({
+            "site_id": site.id,
+            "site_name": site.name,
+            "total": total_req,
+            "completed": completed_count,
+            "pending": max(0, total_req - completed_count),
+        })
+
+    return JsonResponse({
+        "ok": True,
+        "date": target_date.isoformat(),
+        "date_label": target_date.strftime("%b %d, %Y"),
+        "is_today": target_date == today,
+        "sites": sites_payload,
+    })
