@@ -4993,6 +4993,8 @@ def admin_compliance_by_date_json(request):
         .prefetch_related("checklists")
         .order_by("name")
     )
+    from collections import defaultdict
+
     subs_by_site = defaultdict(int)
     for sid in Submission.objects.filter(
         checklist_date=target_date,
