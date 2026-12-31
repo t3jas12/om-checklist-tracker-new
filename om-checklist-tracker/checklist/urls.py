@@ -19,6 +19,7 @@ urlpatterns = [
     path("api/analytics/", views.analytics_data_json, name="api-analytics"),
     path("api/offline-capacity/", views.offline_capacity_json, name="api-offline-capacity"),
     path("api/overview-live/", views.portfolio_live_json, name="api-overview-live"),
+    path("api/admin/compliance/", views.admin_compliance_by_date_json, name="api-admin-compliance"),
     path("api/analytics/inverter-remark/", views.save_inverter_remark, name="api-inverter-remark"),
     path("history/export/monthly/<str:file_type>/", views.operator_monthly_export, name="operator-monthly-export"),
     path("admin-settings/", views.admin_settings, name="admin-settings"),
