@@ -4990,23 +4990,36 @@ def admin_compliance_by_date_json(request):
 
     all_sites = (
         Site.objects.filter(active=True)
-        .prefetch_related("checklists")
+        .prefetch_related("checklists", "dgpr_inverters")
         .order_by("name")
     )
+    site_ids = [s.id for s in all_sites]
     from collections import defaultdict
 
     subs_by_site = defaultdict(int)
     for sid in Submission.objects.filter(
         checklist_date=target_date,
-        site_id__in=[s.id for s in all_sites],
+        site_id__in=site_ids,
     ).values_list("site_id", flat=True):
         subs_by_site[sid] += 1
+
+    dgpr_done_site_ids = set(
+        DgprDailyRecord.objects.filter(
+            date=target_date,
+            site_id__in=site_ids,
+        ).values_list("site_id", flat=True)
+    )
 
     sites_payload = []
     for site in all_sites:
         assigned_count = sum(1 for sc in site.checklists.all() if sc.active)
-        total_req = assigned_count if assigned_count else 1
-        completed_count = subs_by_site.get(site.id, 0)
+        normal_total = assigned_count if assigned_count else 1
+        normal_completed = subs_by_site.get(site.id, 0)
+        has_dgpr = any(inv.is_active for inv in site.dgpr_inverters.all())
+        dgpr_total = 1 if has_dgpr else 0
+        dgpr_completed = 1 if (has_dgpr and site.id in dgpr_done_site_ids) else 0
+        total_req = normal_total + dgpr_total
+        completed_count = normal_completed + dgpr_completed
         sites_payload.append({
             "site_id": site.id,
             "site_name": site.name,
