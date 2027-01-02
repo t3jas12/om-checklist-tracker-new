@@ -47,7 +47,7 @@
       this.root = root;
       this.data = initialData;
       this.activeTab = 'overview';
-      this.barMetric = 'specific_yield'; // 'specific_yield' | 'export_yield'
+      this.barMetric = 'export_yield'; // 'export_yield' | 'net_billed_mwh'
       this.selectedSiteIdx = null;
       this.selectedRange = initialData.range_days || 30;
       this.customStart = initialData.start_date || '';
@@ -66,7 +66,7 @@
       this.invSort = 'sr_no'; // 'sr_no' | 'pct_desc' | 'pct_asc'
       this.cmp = {
         mode: 'year',
-        metrics: ['gen', 'irr'], // up to 3 active from: 'gen' | 'net_billed' | 'pr' | 'revenue' | 'irr'
+        metrics: ['net_billed', 'irr'], // up to 3 active from: 'net_billed' | 'pr' | 'revenue' | 'irr'
         year: initialData.year || new Date().getFullYear(),
         month: 9,
         quarter: 4,
@@ -81,7 +81,7 @@
       this.taMetrics = new Set(['export', 'irr']);
       this.taDdOpen = false;
       this.taHoverKey = null;
-      this.cleanMetrics = ['pr']; // up to 3 active from: 'pr' | 'gen' | 'export' | 'irr' | 'money'
+      this.cleanMetrics = ['pr']; // up to 3 active from: 'pr' | 'export' | 'irr' | 'money'
       this.cleanColorPopoverOpen = false;
       this.defaultCleanColors = {
         pr_pre: '#64748b',
@@ -576,10 +576,8 @@
       const dash = ((pct / 100) * circ).toFixed(2);
 
       const metricLabels = {
-        specific_yield: { label: 'Gen Yield (kWh/kWp)', unit: 'kWh/kWp' },
         export_yield: { label: 'Export Yield (kWh/kWp)', unit: 'kWh/kWp' },
-        gen_mwh: { label: 'Inv Generation (MWh)', unit: 'MWh' },
-        net_billed_mwh: { label: 'Inv Export (MWh)', unit: 'MWh' },
+        net_billed_mwh: { label: 'Inverter Export (MWh)', unit: 'MWh' },
       };
 
       const maxSiteVal = Math.max(...sites.map((x) => x[this.barMetric] || 0), 1);
@@ -589,11 +587,10 @@
       // Monthly / Multi-Year comparison
       const cmpData = this.data.comparison || {
         mode: 'year',
-        title: 'Generation Comparison',
+        title: 'Export Comparison',
         subtitle: `Monthly (Full Year) · Jan – Dec ${this.data.year}`,
         bars: (this.data.monthly || []).map((m) => ({
           label: m.label || m.month,
-          total_mwh: m.total_mwh || 0,
           net_billed_mwh: m.net_billed_mwh || 0,
           avg_irr: m.avg_irr || 0,
         })),
@@ -628,8 +625,8 @@
         },
         net_billed: {
           key: 'net_billed',
-          shortLabel: 'Net Billed',
-          label: 'Net Billed (MWh)',
+          shortLabel: 'Inverter Export',
+          label: 'Inverter Export (MWh)',
           unit: 'MWh',
           type: 'bar',
           dec: 0,
@@ -697,9 +694,9 @@
           fallbackAct: () => null,
         },
       };
-      const metricOrder = ['gen', 'net_billed', 'pr', 'revenue', 'irr'];
-      const activeMetrics = (Array.isArray(this.cmp.metrics) ? this.cmp.metrics : ['gen', 'irr'])
-        .filter((k) => cmpMetricConfigs[k])
+      const metricOrder = ['net_billed', 'pr', 'revenue', 'irr'];
+      const activeMetrics = (Array.isArray(this.cmp.metrics) ? this.cmp.metrics : ['net_billed', 'irr'])
+        .filter((k) => cmpMetricConfigs[k] && metricOrder.includes(k))
         .slice(0, 3);
       this.cmp.metrics = activeMetrics;
       const activeBarMetrics = activeMetrics.filter((k) => cmpMetricConfigs[k].type === 'bar');
@@ -1216,10 +1213,8 @@
                   <thead>
                     <tr>
                       <th>Period</th>
-                      <th>Inv Gen Act (MWh)</th>
-                      <th>Inv Gen Proj (MWh)</th>
-                      <th>Net Billed Act (MWh)</th>
-                      <th>Net Billed Proj (MWh)</th>
+                      <th>Export Act (MWh)</th>
+                      <th>Export Proj (MWh)</th>
                       <th>Cum Irr Act (kWh/m²)</th>
                       <th>Cum Irr Proj (kWh/m²)</th>
                       <th>PR Act (%)</th>
@@ -1236,8 +1231,6 @@
               const revProj = getCmpVal(pt.raw, 'projected_revenue_inr', null);
               return `<tr>
                         <td>${pt.label}</td>
-                        <td>${fmtCell(getCmpVal(pt.raw, 'actual_gen_mwh', cmpMetricConfigs.gen.fallbackAct), 2)}</td>
-                        <td>${fmtCell(getCmpVal(pt.raw, 'projected_gen_mwh', null), 2)}</td>
                         <td>${fmtCell(getCmpVal(pt.raw, 'actual_net_billed_mwh', cmpMetricConfigs.net_billed.fallbackAct), 2)}</td>
                         <td>${fmtCell(getCmpVal(pt.raw, 'projected_net_billed_mwh', null), 2)}</td>
                         <td>${fmtCell(getCmpVal(pt.raw, 'actual_cum_irr', null), 2)}</td>
@@ -1285,8 +1278,8 @@
                   <h2>Site Comparison</h2>
                 </div>
                 <div class="ixd-seg ixd-glass" role="group" data-ixd-bar-metric>
-                  <button type="button" data-metric="specific_yield" aria-pressed="${this.barMetric === 'specific_yield'}">Gen Yield (kWh/kWp)</button>
                   <button type="button" data-metric="export_yield" aria-pressed="${this.barMetric === 'export_yield'}">Export Yield (kWh/kWp)</button>
+                  <button type="button" data-metric="net_billed_mwh" aria-pressed="${this.barMetric === 'net_billed_mwh'}">Export (MWh)</button>
                 </div>
               </div>
               <div style="display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap;margin-top:8px;">
@@ -1333,7 +1326,7 @@
                 const deltaTitle =
                   delta !== null && delta !== undefined ? ` (${delta >= 0 ? '+' : ''}${fmtNum(delta, 1)}% vs last month)` : '';
                 const hPct = barHeightPct(val);
-                const rawMeta = ` · Gen: ${fmtNum(site.gen_mwh, 2)} MWh · Export: ${fmtNum(site.net_billed_mwh, 2)} MWh${site.dc_kwp ? ` · DC: ${fmtNum(site.dc_kwp, 1)} kWp` : ''}`;
+                const rawMeta = ` · Export: ${fmtNum(site.net_billed_mwh, 2)} MWh${site.dc_kwp ? ` · DC: ${fmtNum(site.dc_kwp, 1)} kWp` : ''}`;
                 return `<div class="ixd-b-col ${this.selectedSiteIdx === idx ? 'on' : ''}" data-site-idx="${idx}" title="${site.name}: ${fmtNum(val, 2)} ${metricLabels[this.barMetric].unit}${deltaTitle}${rawMeta}" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;">
                             <span style="font:600 11px Manrope,sans-serif;color:var(--text);margin-bottom:4px;white-space:nowrap;">${fmtNum(val, 2)}${deltaHtml}</span>
                             <div class="ixd-b-bar" style="height:${hPct}%; background: linear-gradient(180deg, var(--cat-1), color-mix(in srgb, var(--cat-1) 40%, transparent));"></div>
@@ -1350,13 +1343,13 @@
                 <summary>Show site comparison table</summary>
                 <table>
                   <thead>
-                    <tr><th>Site</th><th>Gen Yield (kWh/kWp)</th><th>Export Yield (kWh/kWp)</th><th>Gen (MWh)</th><th>Export (MWh)</th><th>PR %</th></tr>
+                    <tr><th>Site</th><th>Export Yield (kWh/kWp)</th><th>Export (MWh)</th><th>PR %</th></tr>
                   </thead>
                   <tbody>
                     ${cmpSites
             .map(
               (st) =>
-                `<tr><td>${st.name}</td><td>${fmtNum(st.specific_yield, 2)}</td><td>${fmtNum(st.export_yield, 2)}</td><td>${fmtNum(st.gen_mwh, 2)}</td><td>${fmtNum(st.net_billed_mwh, 2)}</td><td>${fmtNum(st.pr_pct, 1)}%</td></tr>`
+                `<tr><td>${st.name}</td><td>${fmtNum(st.export_yield, 2)}</td><td>${fmtNum(st.net_billed_mwh, 2)}</td><td>${fmtNum(st.pr_pct, 1)}%</td></tr>`
             )
             .join('')}
                   </tbody>
@@ -1604,7 +1597,7 @@
       `;
 
       this.viewEl.innerHTML = `
-        ${this._rangeToolbarHtml('Solar Assets Overview', 'Live DPGR generation, irradiation, and compliance across sites')}
+        ${this._rangeToolbarHtml('Solar Assets Overview', 'Live DPGR export, irradiation, and compliance across sites')}
         <div class="ixd-stack">
           <section class="ixd-grid-4">
             <article class="ixd-card ixd-glass ixd-tile">
@@ -1613,10 +1606,10 @@
               ${deltaBadge(s.net_billed_mwh, s.prev_net_billed_mwh, 'MWh')}
             </article>
             <article class="ixd-card ixd-glass ixd-tile">
-              <div class="label" style="margin:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Maximum Generation in a Single Day</div>
+              <div class="label" style="margin:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Maximum Export in a Single Day</div>
               <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:5px;">
                 <button type="button" class="ixd-select" data-ixd-mg-till-date aria-pressed="${this.maxGenPeriod === 'all' ? 'true' : 'false'}" style="padding:1px 6px;font-size:10px;line-height:1.4;white-space:nowrap;cursor:pointer;flex-shrink:0;${this.maxGenPeriod === 'all' ? 'border-color:var(--mint);color:var(--mint);font-weight:700;' : ''}">Max Till Date</button>
-                <select class="ixd-select" data-ixd-mg-gran aria-label="Filter maximum single day generation by month, quarter, or year" style="padding:1px 4px;font-size:10px;line-height:1.4;min-width:0;flex:1;">
+                <select class="ixd-select" data-ixd-mg-gran aria-label="Filter maximum single day export by month, quarter, or year" style="padding:1px 4px;font-size:10px;line-height:1.4;min-width:0;flex:1;">
                   <option value="daily" ${!this.maxGenGranularity || this.maxGenGranularity === 'daily' ? 'selected' : ''}>All Periods</option>
                   <optgroup label="By Month (All Years)">
                     ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
@@ -1635,7 +1628,7 @@
                       .join('')}
                   </optgroup>
                 </select>
-                <select class="ixd-select" data-ixd-mg-site aria-label="Maximum generation plant" style="padding:1px 4px;font-size:10px;line-height:1.4;min-width:0;flex:1;">
+                <select class="ixd-select" data-ixd-mg-site aria-label="Maximum export plant" style="padding:1px 4px;font-size:10px;line-height:1.4;min-width:0;flex:1;">
                   <option value="" ${!this.maxGenSite ? 'selected' : ''}>All Plants</option>
                   ${sites.map((st) => `<option value="${st.id}" ${String(this.maxGenSite) === String(st.id) ? 'selected' : ''}>${st.name}</option>`).join('')}
                 </select>
@@ -1648,7 +1641,7 @@
                   </div>`
                 : ''}
               <div style="font-size:11.5px;color:var(--muted);margin-top:6px;">
-                ${this.data.max_gen && this.data.max_gen.date ? `${this.data.max_gen.site_name} · ${this.data.max_gen.date}` : 'No generation data'}
+                ${this.data.max_gen && this.data.max_gen.date ? `${this.data.max_gen.site_name} · ${this.data.max_gen.date}` : 'No export data'}
               </div>
             </article>
             <article class="ixd-card ixd-glass ixd-tile" style="grid-column: span 2;">
@@ -1681,8 +1674,8 @@
               </div>
               <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-top:8px;align-items:start;">
                 <div>
-                  <div style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.03em;">Specific Yield</div>
-                  <div class="value" style="margin-top:3px;">${fmtNum((this.data.max_irr && this.data.max_irr.specific_yield) || 0, 2)} kWh/kWp</div>
+                  <div style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.03em;">Export Yield</div>
+                  <div class="value" style="margin-top:3px;">${fmtNum((this.data.max_irr && (this.data.max_irr.export_yield ?? this.data.max_irr.specific_yield)) || 0, 2)} kWh/kWp</div>
                   <div style="font-size:11px;color:var(--muted);margin-top:4px;">Selected period avg</div>
                 </div>
                 <div style="border-left:1px solid var(--line, rgba(255,255,255,0.12));padding-left:14px;">
@@ -2231,7 +2224,7 @@
       const W = 720;
       const H = 220;
       const pad = { l: 48, r: 16, t: 18, b: 28 };
-      const vals = daily.map((d) => d.gen_mwh || 0).concat(daily.map((d) => d.prev_gen_mwh || 0));
+      const vals = daily.map((d) => d.net_mwh || 0).concat(daily.map((d) => d.prev_net_mwh || 0));
       const maxV = Math.max(...vals, 1);
 
       const xs = daily.map((_, i) =>
@@ -2240,31 +2233,31 @@
       const sy = (v) => pad.t + (H - pad.t - pad.b) * (1 - v / maxV);
 
       const linePath = xs.length
-        ? 'M' + xs.map((x, i) => `${x.toFixed(1)},${sy(daily[i].gen_mwh || 0).toFixed(1)}`).join('L')
+        ? 'M' + xs.map((x, i) => `${x.toFixed(1)},${sy(daily[i].net_mwh || 0).toFixed(1)}`).join('L')
         : '';
       const prevPath = xs.length
-        ? 'M' + xs.map((x, i) => `${x.toFixed(1)},${sy(daily[i].prev_gen_mwh || 0).toFixed(1)}`).join('L')
+        ? 'M' + xs.map((x, i) => `${x.toFixed(1)},${sy(daily[i].prev_net_mwh || 0).toFixed(1)}`).join('L')
         : '';
       const areaPath = xs.length
         ? `${linePath}L${xs[xs.length - 1].toFixed(1)},${H - pad.b}L${xs[0].toFixed(1)},${H - pad.b}Z`
         : '';
 
-      const totalSiteGen = Math.max(sites.reduce((a, b) => a + (b.gen_mwh || 0), 0), 0.01);
-      const maxYield = Math.max(...sites.map((s) => s.specific_yield || 0), 1);
+      const totalSiteExp = Math.max(sites.reduce((a, b) => a + (b.net_billed_mwh || 0), 0), 0.01);
+      const maxYield = Math.max(...sites.map((s) => s.export_yield || 0), 1);
 
       this.viewEl.innerHTML = `
-        ${this._rangeToolbarHtml('Generation Analysis', 'Daily output curve vs prior period and site-wise yield')}
+        ${this._rangeToolbarHtml('Export Analysis', 'Daily export curve vs prior period and site-wise export yield')}
         <div class="ixd-stack">
           <article class="ixd-card ixd-glass">
             <div class="ixd-card-head">
               <div>
-                <h2>Daily Inverter Generation (MWh)</h2>
+                <h2>Daily Inverter Export (MWh)</h2>
                 <p class="sub">Solid line: current period • Dashed line: previous ${this.selectedRange}d</p>
               </div>
-              <div style="font-weight:800;font-size:20px;">${fmtNum(this.data.summary.gen_mwh, 2)} MWh</div>
+              <div style="font-weight:800;font-size:20px;">${fmtNum(this.data.summary.net_billed_mwh, 2)} MWh</div>
             </div>
             <div class="ixd-chart-wrap">
-              <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;" aria-label="Daily generation curve">
+              <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;" aria-label="Daily export curve">
                 <defs>
                   <linearGradient id="ixd-genArea" x1="0" x2="0" y1="0" y2="1">
                     <stop offset="0" stop-color="var(--cat-1)" stop-opacity="0.32"/>
@@ -2296,24 +2289,24 @@
             <article class="ixd-card ixd-glass">
               <div class="ixd-card-head">
                 <div>
-                  <h2>Generation Share by Site</h2>
-                  <p class="sub">Percentage of fleet MWh generated</p>
+                  <h2>Export Share by Site</h2>
+                  <p class="sub">Percentage of fleet MWh exported</p>
                 </div>
               </div>
               <div class="ixd-rank-list">
                 ${(() => {
-          const genSites = sites
-            .filter((s) => (Number(s.gen_mwh) || 0) > 0)
-            .sort((a, b) => b.gen_mwh - a.gen_mwh);
-          if (!genSites.length) {
-            return '<p class="sub">No site generation data in this period.</p>';
+          const expSites = sites
+            .filter((s) => (Number(s.net_billed_mwh) || 0) > 0)
+            .sort((a, b) => b.net_billed_mwh - a.net_billed_mwh);
+          if (!expSites.length) {
+            return '<p class="sub">No site export data in this period.</p>';
           }
-          return genSites
+          return expSites
             .map((st, idx) => {
-              const share = (st.gen_mwh / totalSiteGen) * 100;
+              const share = (st.net_billed_mwh / totalSiteExp) * 100;
               return `<div class="ixd-rk">
                         <span>${st.name}</span>
-                        <span class="ixd-rk-val">${fmtNum(st.gen_mwh, 2)} MWh (${fmtNum(share, 1)}%)</span>
+                        <span class="ixd-rk-val">${fmtNum(st.net_billed_mwh, 2)} MWh (${fmtNum(share, 1)}%)</span>
                         <span class="ixd-rk-bar"><i style="width:${share.toFixed(1)}%; background:${CAT_COLORS[idx % CAT_COLORS.length]};"></i></span>
                       </div>`;
             })
@@ -2325,24 +2318,24 @@
             <article class="ixd-card ixd-glass">
               <div class="ixd-card-head">
                 <div>
-                  <h2>Specific Yield (kWh / kWp)</h2>
+                  <h2>Export Yield (kWh / kWp)</h2>
                   <p class="sub">Normalized by each plant's DC capacity</p>
                 </div>
               </div>
               <div class="ixd-rank-list">
                 ${(() => {
           const yieldSites = sites
-            .filter((s) => (Number(s.specific_yield) || 0) > 0)
-            .sort((a, b) => b.specific_yield - a.specific_yield);
+            .filter((s) => (Number(s.export_yield) || 0) > 0)
+            .sort((a, b) => b.export_yield - a.export_yield);
           if (!yieldSites.length) {
-            return '<p class="sub">No site yield data in this period.</p>';
+            return '<p class="sub">No site export yield data in this period.</p>';
           }
           return yieldSites
             .map((st, idx) => {
-              const w = (st.specific_yield / maxYield) * 100;
+              const w = (st.export_yield / maxYield) * 100;
               return `<div class="ixd-rk">
                         <span>${st.name} (${fmtPowerKpi(st.dc_kwp, 'kWp', 0)})</span>
-                        <span class="ixd-rk-val">${fmtNum(st.specific_yield, 2)} kWh/kWp</span>
+                        <span class="ixd-rk-val">${fmtNum(st.export_yield, 2)} kWh/kWp</span>
                         <span class="ixd-rk-bar"><i style="width:${w.toFixed(1)}%; background:${CAT_COLORS[(idx + 1) % CAT_COLORS.length]};"></i></span>
                       </div>`;
             })
@@ -2428,7 +2421,7 @@
         },
         export: {
           key: 'export',
-          label: 'Net Billed (kWh/d)',
+          label: 'Inverter Export (kWh/d)',
           shortLabel: 'Export',
           unit: 'kWh/d',
           isSignedDelta: false,
@@ -2461,9 +2454,9 @@
           fmtTip: (v) => `${fmtInrSigned(v)}/d`,
         },
       };
-      const cleanOrder = ['pr', 'gen', 'export', 'irr', 'money'];
+      const cleanOrder = ['pr', 'export', 'irr', 'money'];
       const activeCleanMetrics = (Array.isArray(this.cleanMetrics) ? this.cleanMetrics : ['pr'])
-        .filter((k) => cleanMetricConfigs[k])
+        .filter((k) => cleanMetricConfigs[k] && cleanOrder.includes(k))
         .slice(0, 3);
       this.cleanMetrics = activeCleanMetrics;
       const cleanMaxReached = activeCleanMetrics.length >= 3;
@@ -2809,7 +2802,6 @@
                           <th>Cleaned (Inverter: Modules)</th>
                           <th>Window</th>
                           <th>PR (%)<br /><small>Pre → Post (Δ)</small></th>
-                          <th>Gen (kWh/d)<br /><small>Pre → Post (Δ%)</small></th>
                           <th>Export (kWh/d)<br /><small>Pre → Post (Δ%)</small></th>
                           <th>Irr (kWh/m²/d)<br /><small>Pre → Post</small></th>
                           <th>Money Saved<br /><small>(₹/day)</small></th>
@@ -2822,7 +2814,6 @@
                 .map((ci) => `<span class="ixd-inv-clean-pill">${ci.name}: <strong>${fmtInt(ci.modules)}</strong></span>`)
                 .join('');
               const prCls = ev.pr_gain_pts !== null ? (ev.pr_gain_pts >= 0 ? 'is-pos' : 'is-neg') : '';
-              const genCls = ev.gen_gain_pct !== null ? (ev.gen_gain_pct >= 0 ? 'is-pos' : 'is-neg') : '';
               const expCls = ev.export_gain_pct !== null ? (ev.export_gain_pct >= 0 ? 'is-pos' : 'is-neg') : '';
               const mCls = ev.money_saved_inr !== null ? (ev.money_saved_inr >= 0 ? 'is-pos' : 'is-neg') : '';
               return `<tr>
@@ -2839,10 +2830,6 @@
                             <td style="white-space:nowrap;">
                               <div>${ev.pre_pr !== null ? `${fmtNum(ev.pre_pr, 1)}%` : '—'} → ${ev.post_pr !== null ? `${fmtNum(ev.post_pr, 1)}%` : '—'}</div>
                               <div class="ixd-gain-line ${prCls}">${ev.pr_gain_pts !== null ? `${fmtSigned(ev.pr_gain_pts, 1, ' pts')}${ev.pr_gain_pct !== null ? ` (${fmtSigned(ev.pr_gain_pct, 1, '%')})` : ''}` : '—'}</div>
-                            </td>
-                            <td style="white-space:nowrap;">
-                              <div>${ev.pre_gen_kwh !== null ? fmtNum(ev.pre_gen_kwh, 0) : '—'} → ${ev.post_gen_kwh !== null ? fmtNum(ev.post_gen_kwh, 0) : '—'}</div>
-                              <div class="ixd-gain-line ${genCls}">${ev.gen_gain_kwh !== null ? `${fmtSigned(ev.gen_gain_kwh, 0, ' kWh')}${ev.gen_gain_pct !== null ? ` (${fmtSigned(ev.gen_gain_pct, 1, '%')})` : ''}` : '—'}</div>
                             </td>
                             <td style="white-space:nowrap;">
                               <div>${ev.pre_export_kwh !== null ? fmtNum(ev.pre_export_kwh, 0) : '—'} → ${ev.post_export_kwh !== null ? fmtNum(ev.post_export_kwh, 0) : '—'}</div>

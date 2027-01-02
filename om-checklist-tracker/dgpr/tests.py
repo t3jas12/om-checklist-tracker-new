@@ -306,18 +306,18 @@ class DgprSystemTests(TestCase):
         self.assertNotContains(dhansa_sum_tab, "🥇")
         self.assertNotContains(dhansa_sum_tab, "🥈")
         self.assertNotContains(dhansa_sum_tab, "💀")
-        self.assertContains(dhansa_sum_tab, "Inverter Generation (MTD)")
-        self.assertContains(dhansa_sum_tab, "Target vs Actual Inverter Generation")
-        self.assertContains(dhansa_sum_tab, "Target vs Actual Meter Generation")
+        self.assertContains(dhansa_sum_tab, "Inverter Export (MTD)")
+        self.assertContains(dhansa_sum_tab, "Target vs Actual Inverter Export")
+        self.assertNotContains(dhansa_sum_tab, "Target vs Actual Meter Generation")
         self.assertContains(dhansa_sum_tab, "Target / Projected (MTD)")
         self.assertContains(dhansa_sum_tab, "Actual (MTD)")
         self.assertContains(dhansa_sum_tab, "Projected vs Actual PR (Main Meter)")
         self.assertContains(dhansa_sum_tab, "Projected vs Actual GII (Irradiation)")
         self.assertContains(dhansa_sum_tab, "Targeted vs Actual Revenue (Targeted Gen × Tariff)")
-        self.assertContains(dhansa_sum_tab, "Daily Generation Extremes")
-        self.assertContains(dhansa_sum_tab, "Maximum Generation Day")
-        self.assertContains(dhansa_sum_tab, "Minimum Generation Day")
-        self.assertContains(dhansa_sum_tab, "Meter Generation (kWh)")
+        self.assertContains(dhansa_sum_tab, "Daily Export Extremes")
+        self.assertContains(dhansa_sum_tab, "Maximum Export Day")
+        self.assertContains(dhansa_sum_tab, "Minimum Export Day")
+        self.assertContains(dhansa_sum_tab, "Inverter Export (kWh)")
         self.assertContains(dhansa_sum_tab, "10000.0 kWh")  # 310000 * 1/31
         self.assertContains(dhansa_sum_tab, "5.000 kWh/m²")  # 155 * 1/31
         self.assertContains(dhansa_sum_tab, "2127995.00")   # 310000 * 6.8645
@@ -1081,7 +1081,7 @@ class DgprSystemTests(TestCase):
             cmp_resp = self.client.get(f"/api/analytics/?range=30&site={self.dhansa.pk}&{params}")
             self.assertEqual(cmp_resp.status_code, 200)
             cmp_obj = cmp_resp.json()["comparison"]
-            self.assertEqual(cmp_obj["title"], "Generation Comparison")
+            self.assertEqual(cmp_obj["title"], "Export Comparison")
             self.assertIn(expected_sub_part, cmp_obj["subtitle"])
 
         # When no DgprMonthlyTarget exists, Analytics returns None (no 4.2 fallback)
@@ -1231,7 +1231,7 @@ class DgprSystemTests(TestCase):
         page_resp = self.client.get("/analytics/")
         self.assertEqual(page_resp.status_code, 200)
         self.assertContains(page_resp, "solar-analytics.css?v=26")
-        self.assertContains(page_resp, "solar-analytics.js?v=92")
+        self.assertContains(page_resp, "solar-analytics.js?v=93")
 
     def test_dgpr_excel_diff_color_coding_and_dashboard_alerts(self):
         from datetime import date, timedelta

@@ -223,7 +223,7 @@
   <section class="hub-card" style="border-top:3px solid var(--sun);">
     <div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span class="eyebrow">2 · DAILY GENERATION &amp; CLEANING (DPGR)</span>
+        <span class="eyebrow">2 · DAILY EXPORT &amp; CLEANING (DPGR)</span>
         {% if today_dgpr %}
           <span class="badge success">● Filed today</span>
         {% elif open %}
@@ -235,8 +235,8 @@
       {% if today_dgpr %}
         <div class="site-metrics-row" style="margin-top:10px;">
           <div class="site-metric">
-            <span>Total Gen</span>
-            <strong>{{ today_dgpr.gen_kwh|fmt_power_kpi:"kWh,1" }}</strong>
+            <span>Export</span>
+            <strong>{{ today_dgpr.net_billed|fmt_power_kpi:"kWh,1" }}</strong>
           </div>
           <div class="site-metric">
             <span>Irradiation</span>
@@ -248,7 +248,7 @@
           </div>
         </div>
         <p class="muted small" style="margin:8px 0 0;">
-          Net Billed: <strong>{{ today_dgpr.net_billed|fmt_power_kpi:"kWh,1" }}</strong> · Modules Cleaned: <strong>{{ today_dgpr.cleaned_modules }}</strong>
+          Modules Cleaned: <strong>{{ today_dgpr.cleaned_modules }}</strong>
         </p>
       {% else %}
         <h2 style="margin:6px 0 4px;">Log today's inverter &amp; cleaning readings</h2>
