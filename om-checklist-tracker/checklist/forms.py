@@ -547,7 +547,7 @@ class SiteInchargeForm(forms.ModelForm):
         site = cleaned.get("site")
         name = cleaned.get("name")
         if site and name:
-            dup_qs = SiteIncharge.objects.filter(site=site, name__iexact=name)
+            dup_qs = SiteIncharge.objects.filter(site=site, name__iexact=name, active=True)
             if self.instance and self.instance.pk:
                 dup_qs = dup_qs.exclude(pk=self.instance.pk)
             if dup_qs.exists():

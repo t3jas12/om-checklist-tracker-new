@@ -4673,6 +4673,12 @@ html[data-theme="dark"] main [style*="color: #18835e"] {
 .ranking-points strong{font:800 17px Manrope,sans-serif;color:var(--green)}
 .ranking-points small{font-size:10px;color:var(--muted);margin-left:2px}
 html[data-theme="dark"] .incharge-avatar{border-color:rgba(255,255,255,.18);background:#162942;color:#6ee7b7}
+.incharge-row-inactive td{opacity:.44;filter:grayscale(65%) blur(.3px);transition:opacity .18s ease,filter .18s ease}
+.incharge-row-inactive:hover td{opacity:.72;filter:grayscale(25%)}
+.incharge-row-inactive td:last-child{filter:none;opacity:.65}
+.incharge-row-inactive:hover td:last-child{opacity:1}
+.badge.incharge-inactive-badge{background:#f1f5f9;color:#64748b;border:1px solid #cbd5e1}
+html[data-theme="dark"] .badge.incharge-inactive-badge{background:rgba(148,163,184,.14);color:#94a3b8;border-color:rgba(148,163,184,.28)}
 html[data-theme="dark"] .incharge-single-card,html[data-theme="dark"] .incharge-pick-card,html[data-theme="dark"] .incharge-select{background:#132338;border-color:rgba(255,255,255,.14);color:var(--ink)}
 html[data-theme="dark"] .incharge-pick-card.is-selected{background:rgba(16,185,129,.16);border-color:var(--green)}
 html[data-theme="dark"] .ranking-row{background:#132338;border-color:var(--line)}
