@@ -353,11 +353,43 @@
                   </form>
                 </td>
               </tr>
-            {% empty %}
+            {% endfor %}
+            {% for inc in inactive_incharges %}
+              <tr class="incharge-row-inactive">
+                <td>
+                  <div class="incharge-cell">
+                    {% if inc.photo_data_uri %}
+                      <img src="{{ inc.photo_data_uri }}" alt="{{ inc.name }}" class="incharge-avatar sm">
+                    {% else %}
+                      <span class="incharge-avatar sm fallback">{{ inc.initials }}</span>
+                    {% endif %}
+                    <strong>{{ inc.name }}</strong>
+                  </div>
+                </td>
+                <td><strong>{{ inc.site.name }}</strong></td>
+                <td>{{ inc.site_description|default:"—" }}</td>
+                <td>
+                  <span class="badge incharge-inactive-badge">Inactive</span>
+                </td>
+                <td style="text-align:right;white-space:nowrap;">
+                  <form method="post" style="display:inline;margin:0;margin-right:10px;">
+                    {% csrf_token %}
+                    <input type="hidden" name="incharge_id" value="{{ inc.id }}">
+                    <button type="submit" name="restore_incharge" class="link-button table-action" style="font-size:11px;">Restore</button>
+                  </form>
+                  <form method="post" style="display:inline;margin:0;" onsubmit="return confirm('Permanently delete {{ inc.name|escapejs }} from {{ inc.site.name|escapejs }}? Existing checklist and DPGR data will remain.');">
+                    {% csrf_token %}
+                    <input type="hidden" name="incharge_id" value="{{ inc.id }}">
+                    <button type="submit" name="permanent_delete_incharge" class="link-button danger-link" style="font-size:11px;">Delete</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+            {% if not site_incharges and not inactive_incharges %}
               <tr>
                 <td colspan="5" class="empty">No users assigned in Rewards Settings yet. Add a user with their photo above.</td>
               </tr>
-            {% endfor %}
+            {% endif %}
           </tbody>
         </table>
       </div>

@@ -1030,6 +1030,7 @@ class DgprSystemTests(TestCase):
             year=2026,
             month=12,
             projected_generation_kwh=31000.0,  # 1,000 kWh/day across 31 days in Dec
+            projected_gii=155.0,  # 5.0 kWh/m²/day across 31 days in Dec
         )
         inv = DgprInverter.objects.create(
             site=self.dhansa,
@@ -1061,10 +1062,15 @@ class DgprSystemTests(TestCase):
         self.assertEqual(summary["net_billed_mwh"], 2.4)
         self.assertEqual(summary["gen_mwh"], 3.0)
         self.assertEqual(summary["target_mwh"], 2.0)
-        self.assertEqual(summary["target_actual_mwh"], 3.0)
-        self.assertEqual(summary["target_pct"], 150.0)
-        self.assertEqual(summary["target_diff_mwh"], 1.0)
-        self.assertEqual(summary["target_diff_pct"], 50.0)
+        self.assertEqual(summary["target_actual_mwh"], 2.4)
+        self.assertEqual(summary["target_pct"], 120.0)
+        self.assertEqual(summary["target_diff_mwh"], 0.4)
+        self.assertEqual(summary["target_diff_pct"], 20.0)
+        self.assertEqual(summary["target_irr_kwh_m2"], 10.0)
+        self.assertEqual(summary["target_irr_actual_kwh_m2"], 9.0)
+        self.assertEqual(summary["target_irr_pct"], 90.0)
+        self.assertEqual(summary["target_irr_diff"], -1.0)
+        self.assertEqual(summary["target_irr_diff_pct"], -10.0)
 
         # Static comparison chart title with dynamic filter subtitle across modes
         for params, expected_sub_part in (
@@ -1087,6 +1093,10 @@ class DgprSystemTests(TestCase):
         self.assertIsNone(no_t_summary["target_pct"])
         self.assertIsNone(no_t_summary["target_diff_mwh"])
         self.assertIsNone(no_t_summary["target_diff_pct"])
+        self.assertIsNone(no_t_summary["target_irr_kwh_m2"])
+        self.assertIsNone(no_t_summary["target_irr_pct"])
+        self.assertIsNone(no_t_summary["target_irr_diff"])
+        self.assertIsNone(no_t_summary["target_irr_diff_pct"])
 
         # Admin dashboard shows compact Checklist Compliance card + 3 Target-Relative KPI cards
         admin_resp = self.client.get("/")
@@ -1112,12 +1122,12 @@ class DgprSystemTests(TestCase):
             month=12,
             projected_generation_kwh=31000.0,
         )
-        fleet_resp = self.client.get("/api/analytics/?range=30")
+        fleet_resp = self.client.get("/api/analytics/?range=30&cmp_start=2026-12-01&cmp_end=2026-12-31")
         self.assertEqual(fleet_resp.status_code, 200)
         fleet_sum = fleet_resp.json()["summary"]
         self.assertEqual(fleet_sum["target_mwh"], 2.0)
-        self.assertEqual(fleet_sum["target_actual_mwh"], 3.0)
-        self.assertEqual(fleet_sum["target_pct"], 150.0)
+        self.assertEqual(fleet_sum["target_actual_mwh"], 2.4)
+        self.assertEqual(fleet_sum["target_pct"], 120.0)
 
         # Site Comparison exposes both Gen Yield (specific_yield) & Export Yield (export_yield)
         dh_site = next(s for s in fleet_resp.json()["sites"] if s["id"] == self.dhansa.pk)
@@ -1220,8 +1230,8 @@ class DgprSystemTests(TestCase):
 
         page_resp = self.client.get("/analytics/")
         self.assertEqual(page_resp.status_code, 200)
-        self.assertContains(page_resp, "solar-analytics.css?v=25")
-        self.assertContains(page_resp, "solar-analytics.js?v=91")
+        self.assertContains(page_resp, "solar-analytics.css?v=26")
+        self.assertContains(page_resp, "solar-analytics.js?v=92")
 
     def test_dgpr_excel_diff_color_coding_and_dashboard_alerts(self):
         from datetime import date, timedelta

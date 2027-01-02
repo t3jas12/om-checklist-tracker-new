@@ -78,6 +78,9 @@
       this.cmpColorPopoverOpen = false;
       this.cleanSiteId = '';
       this.cleanWindow = (initialData.cleaning_impact && initialData.cleaning_impact.window_days) || 3;
+      this.taMetrics = new Set(['export', 'irr']);
+      this.taDdOpen = false;
+      this.taHoverKey = null;
       this.cleanMetrics = ['pr']; // up to 3 active from: 'pr' | 'gen' | 'export' | 'irr' | 'money'
       this.cleanColorPopoverOpen = false;
       this.defaultCleanColors = {
@@ -1363,20 +1366,242 @@
       `;
       })();
 
+      const hasIrrTarget = s.target_irr_kwh_m2 !== null && s.target_irr_kwh_m2 !== undefined && Number(s.target_irr_kwh_m2) > 0;
       const targetActualMwh = hasTarget && s.target_actual_mwh !== undefined && s.target_actual_mwh !== null
         ? Number(s.target_actual_mwh)
-        : Number(s.gen_mwh || 0);
-      const targetVarianceHtml = hasTarget
-        ? (() => {
-            const diff = targetActualMwh - Number(s.target_mwh || 0);
-            const diffPct = s.target_diff_pct !== null && s.target_diff_pct !== undefined
-              ? s.target_diff_pct
-              : ((diff / s.target_mwh) * 100);
-            const sign = diff > 0 ? '+' : '';
-            const cls = diff >= 0 ? 'good' : 'bad';
-            return `<span class="ixd-delta ${cls}">${sign}${fmtNum(diffPct, 1)}% <span class="vs">(${sign}${fmtNum(diff, 1)} MWh vs target)</span></span>`;
-          })()
-        : `<span class="ixd-delta"><span class="vs">Target not set in DPGR Settings</span></span>`;
+        : Number(s.net_billed_mwh || 0);
+      const targetActualIrr = s.target_irr_actual_kwh_m2 !== undefined && s.target_irr_actual_kwh_m2 !== null
+        ? Number(s.target_irr_actual_kwh_m2)
+        : 0;
+
+      const taItemsAll = [
+        {
+          key: 'export',
+          label: 'Export',
+          menuLabel: 'Export (Net Billed)',
+          short: 'EXP',
+          unit: 'MWh',
+          dec: 2,
+          hasTarget,
+          actual: targetActualMwh,
+          target: hasTarget ? Number(s.target_mwh) : null,
+          pct: hasTarget ? Number(s.target_pct || 0) : null,
+          diff: hasTarget ? (s.target_diff_mwh !== null && s.target_diff_mwh !== undefined ? Number(s.target_diff_mwh) : targetActualMwh - Number(s.target_mwh)) : null,
+          diffPct: hasTarget ? (s.target_diff_pct !== null && s.target_diff_pct !== undefined ? Number(s.target_diff_pct) : ((targetActualMwh - Number(s.target_mwh)) / Number(s.target_mwh)) * 100) : null,
+          daysLabel: s.target_days_label || '',
+          baseColor: '#059669',
+          surplusColor: '#34d399',
+          pillBg: '#059669',
+          pillText: '#ffffff',
+          surplusPillBg: '#34d399',
+          surplusPillText: '#06281e',
+        },
+        {
+          key: 'irr',
+          label: 'Irradiation',
+          menuLabel: 'Irradiation (Cumul. GII)',
+          short: 'IRR',
+          unit: 'kWh/m²',
+          dec: 2,
+          hasTarget: hasIrrTarget,
+          actual: targetActualIrr,
+          target: hasIrrTarget ? Number(s.target_irr_kwh_m2) : null,
+          pct: hasIrrTarget ? Number(s.target_irr_pct || 0) : null,
+          diff: hasIrrTarget ? (s.target_irr_diff !== null && s.target_irr_diff !== undefined ? Number(s.target_irr_diff) : targetActualIrr - Number(s.target_irr_kwh_m2)) : null,
+          diffPct: hasIrrTarget ? (s.target_irr_diff_pct !== null && s.target_irr_diff_pct !== undefined ? Number(s.target_irr_diff_pct) : ((targetActualIrr - Number(s.target_irr_kwh_m2)) / Number(s.target_irr_kwh_m2)) * 100) : null,
+          daysLabel: s.target_irr_days_label || s.target_days_label || '',
+          baseColor: '#d97706',
+          surplusColor: '#fbbf24',
+          pillBg: '#d97706',
+          pillText: '#ffffff',
+          surplusPillBg: '#fbbf24',
+          surplusPillText: '#3b1d02',
+        },
+      ];
+
+      if (!this.taMetrics) this.taMetrics = new Set(['export', 'irr']);
+      const taSelected = taItemsAll.filter((it) => this.taMetrics.has(it.key));
+      const taCount = taSelected.length;
+      const taBtnLabel = taCount === 2 ? 'Export & Irradiation' : taCount === 1 ? taSelected[0].label : 'Select Metrics';
+      const taSubLabel = taCount === 2
+        ? `Export & Cumulative GII vs target${s.target_days_label ? ` (${s.target_days_label})` : ''}`
+        : taCount === 1
+          ? (() => {
+              const it = taSelected[0];
+              return `${fmtNum(it.actual, it.dec)} ${it.unit} vs ${it.hasTarget ? `${fmtNum(it.target, it.dec)} ${it.unit} target` : 'N/A target'}${it.daysLabel ? ` (${it.daysLabel})` : ''}`;
+            })()
+          : 'Choose Export, Irradiation, or both';
+
+      const taPolar = (cx, cy, rad, deg) => {
+        const a = (deg * Math.PI) / 180;
+        return { x: cx + rad * Math.cos(a), y: cy + rad * Math.sin(a) };
+      };
+      const taArcPath = (cx, cy, rad, startDeg, endDeg) => {
+        const sweep = Math.max(0.15, endDeg - startDeg);
+        const sPt = taPolar(cx, cy, rad, startDeg);
+        const ePt = taPolar(cx, cy, rad, startDeg + Math.min(359.9, sweep));
+        const large = sweep > 180 ? 1 : 0;
+        return `M ${sPt.x.toFixed(2)} ${sPt.y.toFixed(2)} A ${rad} ${rad} 0 ${large} 1 ${ePt.x.toFixed(2)} ${ePt.y.toFixed(2)}`;
+      };
+
+      const taTargetedPcts = taSelected.filter((it) => it.hasTarget && it.pct !== null).map((it) => it.pct);
+      const taMaxPct = taTargetedPcts.length ? Math.max(...taTargetedPcts) : 0;
+      const taScaleMax = taMaxPct > 100 ? Math.max(125, Math.ceil((taMaxPct * 1.05) / 25) * 25) : 100;
+      const taStartDeg = 135;
+      const taTotalSweep = 270;
+      const taEndDeg = taStartDeg + taTotalSweep;
+      const taCx = 132;
+      const taCy = 132;
+      const taRadii = taCount === 2 ? [104, 78] : [96];
+      const taStrokeW = taCount === 2 ? 17 : 19;
+      const taTargetDeg = taStartDeg + taTotalSweep * (100 / taScaleMax);
+
+      const taDefaultCenterHtml = (() => {
+        if (taCount === 2) {
+          return taSelected
+            .map((it, idx) => {
+              const color = it.hasTarget ? (it.pct > 100 ? it.surplusColor : it.baseColor) : 'var(--muted)';
+              const valStr = it.hasTarget ? `${fmtNum(it.pct, 0)}%` : 'N/A';
+              const itemHtml = `<div class="ixd-ta-dual-item"><strong style="color:${color};">${valStr}</strong><span style="color:${it.baseColor};">${it.short}</span></div>`;
+              return idx === 0 ? itemHtml : `<div class="ixd-ta-dual-divider"></div>${itemHtml}`;
+            })
+            .join('');
+        }
+        if (taCount === 1) {
+          const it = taSelected[0];
+          if (it.hasTarget) {
+            const color = it.pct > 100 ? it.surplusColor : it.baseColor;
+            return `<strong style="color:${color};">${fmtNum(it.pct, 0)}%</strong><small style="color:${it.baseColor};letter-spacing:.05em;text-transform:uppercase;">${it.label}</small><small>${fmtNum(it.actual, it.dec)} ${it.unit}</small>`;
+          }
+          return `<strong>${fmtNum(it.actual, it.dec)}</strong><small>${it.unit}</small><small>Target: N/A</small>`;
+        }
+        return '';
+      })();
+      this._taDefaultCenterHtml = taDefaultCenterHtml;
+      this._taItemsByKey = Object.fromEntries(taSelected.map((it) => [it.key, it]));
+
+      const taSvgHtml = taCount
+        ? `<div class="ixd-ta-gauge-wrap">
+            <svg class="ixd-ta-rings-svg" viewBox="0 0 264 264" role="img" aria-label="Target achievement radial gauge">
+              ${taSelected
+                .map((it, idx) => {
+                  const rad = taRadii[idx];
+                  const trackD = taArcPath(taCx, taCy, rad, taStartDeg, taEndDeg);
+                  const hasT = it.hasTarget && it.pct !== null;
+                  const pctVal = hasT ? Math.max(0, it.pct) : 0;
+                  const clampedBasePct = Math.min(pctVal, 100);
+                  const baseEndDeg = taStartDeg + taTotalSweep * (Math.min(clampedBasePct, taScaleMax) / taScaleMax);
+                  const isSurplus = hasT && pctVal > 100;
+                  const actualClamped = Math.min(pctVal, taScaleMax);
+                  const tipDeg = hasT ? taStartDeg + taTotalSweep * (actualClamped / taScaleMax) : taEndDeg;
+                  const tipPt = taPolar(taCx, taCy, rad, tipDeg);
+                  const pillTxt = hasT ? `${fmtNum(it.pct, 0)}%` : 'N/A';
+                  const pillW = Math.max(36, pillTxt.length * 6.8 + 14);
+                  const pillFill = hasT ? (isSurplus ? it.surplusPillBg : it.pillBg) : '#64748b';
+                  const pillTextColor = hasT ? (isSurplus ? it.surplusPillText : it.pillText) : '#ffffff';
+                  const baseArcHtml = hasT && clampedBasePct > 0
+                    ? `<path class="ixd-ta-arc-base" d="${taArcPath(taCx, taCy, rad, taStartDeg, baseEndDeg)}" fill="none" stroke="${it.baseColor}" stroke-width="${taStrokeW}" stroke-linecap="round" style="color:${it.baseColor};" />`
+                    : '';
+                  const surplusArcHtml = isSurplus
+                    ? `<path class="ixd-ta-arc-surplus" d="${taArcPath(taCx, taCy, rad, taTargetDeg, tipDeg)}" fill="none" stroke="${it.surplusColor}" stroke-width="${taStrokeW}" stroke-linecap="round" style="color:${it.surplusColor};" />`
+                    : '';
+                  const tickHtml = taScaleMax > 100
+                    ? (() => {
+                        const innerPt = taPolar(taCx, taCy, rad - taStrokeW / 2 - 2.5, taTargetDeg);
+                        const outerPt = taPolar(taCx, taCy, rad + taStrokeW / 2 + 2.5, taTargetDeg);
+                        return `<line class="ixd-ta-tick-halo" x1="${innerPt.x.toFixed(2)}" y1="${innerPt.y.toFixed(2)}" x2="${outerPt.x.toFixed(2)}" y2="${outerPt.y.toFixed(2)}" /><line class="ixd-ta-tick-line" x1="${innerPt.x.toFixed(2)}" y1="${innerPt.y.toFixed(2)}" x2="${outerPt.x.toFixed(2)}" y2="${outerPt.y.toFixed(2)}" />`;
+                      })()
+                    : '';
+                  return `<g class="ixd-ta-ring-group" data-ixd-ta-ring="${it.key}">
+                    <path class="ixd-ta-track" d="${trackD}" fill="none" stroke-width="${taStrokeW}" stroke-linecap="round" ${hasT ? '' : 'stroke-dasharray="5 6"'} />
+                    ${baseArcHtml}
+                    ${surplusArcHtml}
+                    ${tickHtml}
+                    <g class="ixd-ta-pill" transform="translate(${tipPt.x.toFixed(2)}, ${tipPt.y.toFixed(2)})">
+                      <rect x="${(-pillW / 2).toFixed(1)}" y="-9.5" width="${pillW.toFixed(1)}" height="19" rx="9.5" fill="${pillFill}" />
+                      <text text-anchor="middle" dominant-baseline="central" fill="${pillTextColor}">${pillTxt}</text>
+                    </g>
+                  </g>`;
+                })
+                .join('')}
+              ${taScaleMax > 100
+                ? (() => {
+                    const lblPt = taPolar(taCx, taCy, taRadii[0] + taStrokeW / 2 + 16, taTargetDeg);
+                    return `<text class="ixd-ta-tick-label" x="${lblPt.x.toFixed(2)}" y="${lblPt.y.toFixed(2)}" text-anchor="middle" dominant-baseline="central">100%</text>`;
+                  })()
+                : ''}
+            </svg>
+            <div class="ixd-ta-center ${taCount === 1 ? 'is-single' : ''}" data-ixd-ta-center>${taDefaultCenterHtml}</div>
+          </div>`
+        : `<div class="ixd-ta-empty">Select <strong>Export</strong>, <strong>Irradiation</strong>, or both from the dropdown above.</div>`;
+
+      const taLegendHtml = taCount
+        ? `<div class="ixd-ta-legend">
+            ${taSelected
+              .map((it) => {
+                const badge = it.hasTarget
+                  ? (() => {
+                      const sign = it.diff > 0 ? '+' : '';
+                      const cls = it.diff >= 0 ? 'good' : 'bad';
+                      return `<span class="ixd-delta ${cls}" style="font-size:11px;">${sign}${fmtNum(it.diffPct, 1)}%</span>`;
+                    })()
+                  : `<span class="ixd-delta" style="font-size:10.5px;"><span class="vs">No target</span></span>`;
+                return `<div class="ixd-ta-legend-row" data-ixd-ta-legend="${it.key}">
+                  <span class="ixd-ta-legend-main">
+                    <span class="ixd-ta-dd-dot" style="background:${it.baseColor};"></span>
+                    <strong>${it.label}</strong>
+                  </span>
+                  <span class="ixd-ta-legend-vals">${fmtNum(it.actual, it.dec)}${it.hasTarget ? ` / ${fmtNum(it.target, it.dec)}` : ''} ${it.unit}</span>
+                  ${badge}
+                </div>`;
+              })
+              .join('')}
+          </div>`
+        : '';
+
+      const taScaleNoteHtml = taCount && taScaleMax > 100
+        ? `<div class="ixd-ta-scale-note">Scale: 0% – ${taScaleMax}% · Tick marks 100% target (bright tip = overachievement)</div>`
+        : '';
+
+      const targetAchievementCardHtml = `
+            <article class="ixd-card ixd-glass">
+              <div class="ixd-card-head" style="align-items:flex-start;gap:10px;">
+                <div style="min-width:0;">
+                  <h2>Target Achievement</h2>
+                  <p class="sub">${taSubLabel}</p>
+                </div>
+                <div class="ixd-dd" style="position:relative;flex-shrink:0;">
+                  <button type="button" class="ixd-select ixd-ta-dd-btn" data-ixd-ta-dd-btn aria-expanded="${this.taDdOpen ? 'true' : 'false'}">
+                    <span>${taBtnLabel}</span>
+                    <span class="ixd-ta-count-pill">${taCount}</span>
+                    <span style="font-size:10px;opacity:0.7;">▾</span>
+                  </button>
+                  <div class="ixd-ta-dd-menu" data-ixd-ta-dd-menu style="display:${this.taDdOpen ? 'block' : 'none'};">
+                    ${taItemsAll
+                      .map((it) => {
+                        const checked = this.taMetrics.has(it.key);
+                        const pctPreview = it.hasTarget ? `${fmtNum(it.pct, 0)}%` : 'N/A';
+                        return `<label class="ixd-ta-dd-option">
+                          <span class="ixd-ta-dd-left">
+                            <input type="checkbox" data-ixd-ta-cb="${it.key}" ${checked ? 'checked' : ''} style="accent-color:${it.baseColor};" />
+                            <span class="ixd-ta-dd-dot" style="background:${it.baseColor};"></span>
+                            <span>${it.menuLabel}</span>
+                          </span>
+                          <span class="ixd-ta-dd-pct">${pctPreview}</span>
+                        </label>`;
+                      })
+                      .join('')}
+                  </div>
+                </div>
+              </div>
+              ${taSvgHtml}
+              ${taScaleNoteHtml}
+              ${taLegendHtml}
+              <div class="ixd-v-note">
+                <small>DC Capacity: ${fmtPowerKpi(s.total_dc_kwp, 'kWp', 1)} • ${s.active_inverters} Inverters</small>
+              </div>
+            </article>
+      `;
 
       this.viewEl.innerHTML = `
         ${this._rangeToolbarHtml('Solar Assets Overview', 'Live DPGR generation, irradiation, and compliance across sites')}
@@ -1483,32 +1708,7 @@
           </section>
 
           <div class="ixd-row-a">
-            <article class="ixd-card ixd-glass">
-              <div class="ixd-card-head">
-                <div>
-                  <h2>Target Achievement</h2>
-                  <p class="sub">${fmtNum(targetActualMwh, 2)} MWh gen vs ${hasTarget ? `${fmtNum(s.target_mwh, 2)} MWh target` : 'N/A target'}${s.target_days_label ? ` (${s.target_days_label})` : ''}</p>
-                </div>
-              </div>
-              <div class="ixd-ring-box">
-                <svg viewBox="0 0 124 124" aria-hidden="true">
-                  <circle cx="62" cy="62" r="${r}" fill="none" stroke="var(--grid)" stroke-width="12"/>
-                  <circle cx="62" cy="62" r="${r}" fill="none" stroke="var(--cat-1)" stroke-width="12"
-                    stroke-linecap="round" stroke-dasharray="${dash} ${circ.toFixed(2)}"
-                    transform="rotate(-90 62 62)"/>
-                </svg>
-                <div class="center" title="${hasTarget ? `Target: ${fmtNum(s.target_mwh, 2)} MWh` : 'Target: N/A'}">
-                  ${hasTarget
-                    ? `<strong>${fmtNum(s.target_pct || 0, 0)}%</strong><small>${fmtNum(targetActualMwh, 1)} MWh</small>`
-                    : `<strong>${fmtNum(s.gen_mwh, 1)}</strong><small>MWh Generated</small>`}
-                  <span class="ixd-ring-hover-tip">${hasTarget ? `Target: ${fmtNum(s.target_mwh, 2)} MWh` : 'Target: N/A'}</span>
-                </div>
-              </div>
-              <div class="ixd-v-note">
-                ${targetVarianceHtml}
-                <small>DC Capacity: ${fmtPowerKpi(s.total_dc_kwp, 'kWp', 1)} • ${s.active_inverters} Inverters</small>
-              </div>
-            </article>
+            ${targetAchievementCardHtml}
 
             ${siteComparisonCardHtml}
           </div>
@@ -1823,6 +2023,79 @@
           this._fetchData();
         });
       }
+
+      const taDdBtn = this.viewEl.querySelector('[data-ixd-ta-dd-btn]');
+      const taDdMenu = this.viewEl.querySelector('[data-ixd-ta-dd-menu]');
+      if (taDdBtn && taDdMenu) {
+        taDdBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.taDdOpen = !this.taDdOpen;
+          taDdMenu.style.display = this.taDdOpen ? 'block' : 'none';
+          taDdBtn.setAttribute('aria-expanded', this.taDdOpen ? 'true' : 'false');
+        });
+        taDdMenu.addEventListener('click', (e) => e.stopPropagation());
+        if (!this._taDocBound) {
+          this._taDocBound = true;
+          document.addEventListener('click', () => {
+            if (this.taDdOpen) {
+              this.taDdOpen = false;
+              const menu = this.viewEl.querySelector('[data-ixd-ta-dd-menu]');
+              const btn = this.viewEl.querySelector('[data-ixd-ta-dd-btn]');
+              if (menu) menu.style.display = 'none';
+              if (btn) btn.setAttribute('aria-expanded', 'false');
+            }
+          });
+        }
+      }
+      this.viewEl.querySelectorAll('[data-ixd-ta-cb]').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          const k = cb.getAttribute('data-ixd-ta-cb');
+          if (!this.taMetrics) this.taMetrics = new Set(['export', 'irr']);
+          if (cb.checked) this.taMetrics.add(k);
+          else this.taMetrics.delete(k);
+          this.taDdOpen = true;
+          this._renderOverview();
+          this._bindRangeButtons();
+        });
+      });
+
+      const taCenter = this.viewEl.querySelector('[data-ixd-ta-center]');
+      const taRingEls = Array.from(this.viewEl.querySelectorAll('[data-ixd-ta-ring]'));
+      const taLegendEls = Array.from(this.viewEl.querySelectorAll('[data-ixd-ta-legend]'));
+      const setTaHover = (key) => {
+        taRingEls.forEach((el) => {
+          const k = el.getAttribute('data-ixd-ta-ring');
+          el.classList.toggle('is-active', Boolean(key) && k === key);
+          el.classList.toggle('is-dimmed', Boolean(key) && k !== key);
+        });
+        taLegendEls.forEach((el) => {
+          const k = el.getAttribute('data-ixd-ta-legend');
+          el.classList.toggle('is-active', Boolean(key) && k === key);
+          el.classList.toggle('is-dimmed', Boolean(key) && k !== key);
+        });
+        if (!taCenter) return;
+        const item = key && this._taItemsByKey ? this._taItemsByKey[key] : null;
+        if (!item) {
+          taCenter.innerHTML = this._taDefaultCenterHtml || '';
+          return;
+        }
+        if (item.hasTarget) {
+          const col = item.pct > 100 ? item.surplusColor : item.baseColor;
+          taCenter.innerHTML = `<strong style="color:${col};">${fmtNum(item.pct, 0)}%</strong><small style="color:${item.baseColor};text-transform:uppercase;letter-spacing:.05em;">${item.label}</small><small>${fmtNum(item.actual, item.dec)} / ${fmtNum(item.target, item.dec)} ${item.unit}</small>`;
+        } else {
+          taCenter.innerHTML = `<strong>${fmtNum(item.actual, item.dec)}</strong><small style="color:${item.baseColor};text-transform:uppercase;letter-spacing:.05em;">${item.label}</small><small>Target: N/A</small>`;
+        }
+      };
+      taRingEls.forEach((el) => {
+        const k = el.getAttribute('data-ixd-ta-ring');
+        el.addEventListener('mouseenter', () => setTaHover(k));
+        el.addEventListener('mouseleave', () => setTaHover(null));
+      });
+      taLegendEls.forEach((el) => {
+        const k = el.getAttribute('data-ixd-ta-legend');
+        el.addEventListener('mouseenter', () => setTaHover(k));
+        el.addEventListener('mouseleave', () => setTaHover(null));
+      });
 
       const cmpDdBtn = this.viewEl.querySelector('[data-ixd-cmp-dd-btn]');
       const cmpDdMenu = this.viewEl.querySelector('[data-ixd-cmp-dd-menu]');

@@ -737,25 +737,37 @@ def build_solar_analytics_payload(
     logged_days = len(all_logged_dates)
 
     target_map = {}
+    gii_target_map = {}
     if all_logged_dates:
         ym_q = Q()
         for yr, mo in {(dt.year, dt.month) for dt in all_logged_dates}:
             ym_q |= Q(year=yr, month=mo)
         for row in DgprMonthlyTarget.objects.filter(ym_q, site_id__in=site_ids).values(
-            "site_id", "year", "month", "projected_generation_kwh"
+            "site_id", "year", "month", "projected_generation_kwh", "projected_gii"
         ):
             if row["projected_generation_kwh"] is not None:
                 target_map[(row["site_id"], row["year"], row["month"])] = float(
                     row["projected_generation_kwh"]
                 )
+            if row["projected_gii"] is not None:
+                gii_target_map[(row["site_id"], row["year"], row["month"])] = float(
+                    row["projected_gii"]
+                )
 
     dynamic_target_kwh = 0.0
     targeted_pairs = []
+    dynamic_gii_target = 0.0
+    gii_targeted_pairs = []
     for sid, dt in site_logged_pairs:
+        days_in_mo = monthrange(dt.year, dt.month)[1]
         proj_kwh = target_map.get((sid, dt.year, dt.month))
         if proj_kwh is not None and proj_kwh > 0:
-            dynamic_target_kwh += proj_kwh / monthrange(dt.year, dt.month)[1]
+            dynamic_target_kwh += proj_kwh / days_in_mo
             targeted_pairs.append((sid, dt))
+        proj_gii = gii_target_map.get((sid, dt.year, dt.month))
+        if proj_gii is not None and proj_gii > 0:
+            dynamic_gii_target += proj_gii / days_in_mo
+            gii_targeted_pairs.append((sid, dt))
 
     scaled_target_mwh = round(dynamic_target_kwh / 1000.0, 2) if dynamic_target_kwh > 0 else None
     targeted_site_ids = {sid for sid, _ in targeted_pairs}
@@ -763,20 +775,21 @@ def build_solar_analytics_payload(
     if scaled_target_mwh is not None and len(targeted_pairs) < len(site_logged_pairs):
         pair_q = Q()
         for sid, dt in targeted_pairs:
-            pair_q |= Q(daily_record__site_id=sid, daily_record__date=dt)
-        targeted_gen_kwh = (
-            DgprInverterGeneration.objects.filter(pair_q).aggregate(total=Sum("generation_kwh"))["total"] or 0.0
+            pair_q |= Q(site_id=sid, date=dt)
+        targeted_export_kwh = (
+            DgprDailyRecord.objects.filter(pair_q).aggregate(total=Sum("net_billed"))["total"] or 0.0
         )
-        target_actual_mwh = round(float(targeted_gen_kwh) / 1000.0, 2)
+        target_actual_mwh = round(float(targeted_export_kwh) / 1000.0, 2)
     else:
-        target_actual_mwh = cur_tot["gen_mwh"]
+        target_actual_mwh = cur_tot["net_billed_mwh"]
 
     logged_yms = {(dt.year, dt.month) for dt in all_logged_dates}
     if len(logged_yms) == 1:
         yr, mo = next(iter(logged_yms))
-        target_days_label = f"{logged_days}/{monthrange(yr, mo)[1]} days"
+        base_days_label = f"{logged_days}/{monthrange(yr, mo)[1]} days"
     else:
-        target_days_label = f"{logged_days} logged day{'s' if logged_days != 1 else ''}"
+        base_days_label = f"{logged_days} logged day{'s' if logged_days != 1 else ''}"
+    target_days_label = base_days_label
     if scaled_target_mwh is not None and len(logged_site_ids) > 1 and len(targeted_site_ids) < len(logged_site_ids):
         target_days_label = f"{target_days_label} · {len(targeted_site_ids)}/{len(logged_site_ids)} sites"
     target_diff_mwh = (
@@ -787,6 +800,33 @@ def build_solar_analytics_payload(
     target_diff_pct = (
         round(((target_actual_mwh - scaled_target_mwh) / scaled_target_mwh) * 100.0, 1)
         if scaled_target_mwh is not None and scaled_target_mwh > 0
+        else None
+    )
+
+    scaled_gii_target = round(dynamic_gii_target, 2) if dynamic_gii_target > 0 else None
+    gii_targeted_site_ids = {sid for sid, _ in gii_targeted_pairs}
+    if scaled_gii_target is not None and len(gii_targeted_pairs) < len(site_logged_pairs):
+        gii_pair_q = Q()
+        for sid, dt in gii_targeted_pairs:
+            gii_pair_q |= Q(site_id=sid, date=dt)
+        targeted_irr_sum = (
+            DgprDailyRecord.objects.filter(gii_pair_q).aggregate(total=Sum("irradiation"))["total"] or 0.0
+        )
+        target_irr_actual = round(float(targeted_irr_sum), 2)
+    else:
+        target_irr_actual = round(sum(v["irr_sum"] for v in cur_daily_map.values()), 2)
+
+    target_irr_days_label = base_days_label
+    if scaled_gii_target is not None and len(logged_site_ids) > 1 and len(gii_targeted_site_ids) < len(logged_site_ids):
+        target_irr_days_label = f"{target_irr_days_label} · {len(gii_targeted_site_ids)}/{len(logged_site_ids)} sites"
+    target_irr_diff = (
+        round(target_irr_actual - scaled_gii_target, 2)
+        if scaled_gii_target is not None and scaled_gii_target > 0
+        else None
+    )
+    target_irr_diff_pct = (
+        round(((target_irr_actual - scaled_gii_target) / scaled_gii_target) * 100.0, 1)
+        if scaled_gii_target is not None and scaled_gii_target > 0
         else None
     )
 
@@ -1308,6 +1348,12 @@ def build_solar_analytics_payload(
             "target_pct": _safe_pct(target_actual_mwh, scaled_target_mwh) if scaled_target_mwh else None,
             "target_diff_mwh": target_diff_mwh,
             "target_diff_pct": target_diff_pct,
+            "target_irr_kwh_m2": scaled_gii_target,
+            "target_irr_actual_kwh_m2": target_irr_actual,
+            "target_irr_pct": _safe_pct(target_irr_actual, scaled_gii_target) if scaled_gii_target else None,
+            "target_irr_diff": target_irr_diff,
+            "target_irr_diff_pct": target_irr_diff_pct,
+            "target_irr_days_label": target_irr_days_label,
             "logged_days": logged_days,
             "target_days_label": target_days_label,
             "on_time_dgpr_pct": _safe_pct(cur_tot["on_time_dgpr"], cur_tot["total_dgpr"]),

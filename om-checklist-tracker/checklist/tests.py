@@ -2478,7 +2478,7 @@ class NavAndFloatPrecisionTests(TestCase):
         # Theme toggle replaces role chip in account header and syncs om-site-theme
         self.assertIn('data-site-theme-toggle', html)
         self.assertIn('om-site-theme', html)
-        self.assertIn('app.css?v=46', html)
+        self.assertIn('app.css?v=47', html)
         self.assertIn('theme-transition', html)
 
         # Map settings uses DC Capacity (MWp) instead of Generation (MWh)
@@ -3809,6 +3809,50 @@ class InverterMatrixChecklistWorkflowTests(TestCase):
         dgpr_site.refresh_from_db()
         self.assertEqual(sub_site.signer_name, "Final Incharge")
         self.assertEqual(dgpr_site.filled_by, "Final Incharge")
+
+    def test_remove_incharge_marks_inactive_and_renders_below_active_users(self):
+        from .models import SiteIncharge
+
+        active_inc = SiteIncharge.objects.create(site=self.site, name="Active Person", active=True)
+        removed_inc = SiteIncharge.objects.create(site=self.site, name="Removed Person", active=True)
+
+        self.client.force_login(self.admin)
+        resp = self.client.post(
+            reverse("admin-settings"),
+            {"delete_incharge": "1", "incharge_id": str(removed_inc.pk)},
+        )
+        self.assertEqual(resp.status_code, 302)
+        removed_inc.refresh_from_db()
+        self.assertFalse(removed_inc.active)
+
+        html = self.client.get(reverse("admin-settings")).content.decode("utf-8")
+        self.assertIn("2 Assigned", html)
+        self.assertIn("incharge-row-inactive", html)
+        table_html = html[html.index("<th>Access Mode</th>"):]
+        self.assertIn("Removed Person", table_html)
+        self.assertLess(table_html.index("Active Person"), table_html.index("Removed Person"))
+
+        # Restore back to active
+        resp_restore = self.client.post(
+            reverse("admin-settings"),
+            {"restore_incharge": "1", "incharge_id": str(removed_inc.pk)},
+        )
+        self.assertEqual(resp_restore.status_code, 302)
+        removed_inc.refresh_from_db()
+        self.assertTrue(removed_inc.active)
+
+        # Remove again and test permanent delete
+        self.client.post(
+            reverse("admin-settings"),
+            {"delete_incharge": "1", "incharge_id": str(removed_inc.pk)},
+        )
+        self.client.post(
+            reverse("admin-settings"),
+            {"permanent_delete_incharge": "1", "incharge_id": str(removed_inc.pk)},
+        )
+        self.assertFalse(SiteIncharge.objects.filter(pk=removed_inc.pk).exists())
+        self.assertTrue(SiteIncharge.objects.filter(pk=active_inc.pk, active=True).exists())
+
 
 
 

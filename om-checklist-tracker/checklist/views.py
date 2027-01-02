@@ -2619,13 +2619,22 @@ def admin_settings(request):
                     )
                     return redirect(f"{reverse('admin-settings')}#incharge-settings")
             else:
+                if inc_instance is None:
+                    post_site_id = request.POST.get("site")
+                    post_name = (request.POST.get("name") or "").strip()
+                    if post_site_id and post_name:
+                        inc_instance = SiteIncharge.objects.filter(
+                            site_id=post_site_id, name__iexact=post_name, active=False
+                        ).first()
                 incharge_form = SiteInchargeForm(request.POST, request.FILES, instance=inc_instance)
                 if incharge_form.is_valid():
-                    inc_obj = incharge_form.save()
-                    action_word = "Updated" if inc_instance else "Assigned"
+                    inc_obj = incharge_form.save(commit=False)
+                    inc_obj.active = True
+                    inc_obj.save()
+                    action_word = "Updated" if "save_incharge" in request.POST else "Assigned"
                     messages.success(request, f"{action_word} '{inc_obj.name}' for {inc_obj.site.name}.")
                     return redirect(f"{reverse('admin-settings')}#incharge-settings")
-            editing_incharge = inc_instance
+            editing_incharge = inc_instance if "save_incharge" in request.POST else None
             for field_errors in incharge_form.errors.values():
                 for err in field_errors:
                     messages.error(request, err)
@@ -2633,8 +2642,24 @@ def admin_settings(request):
             incharge_id = request.POST.get("incharge_id")
             inc_obj = get_object_or_404(SiteIncharge, pk=incharge_id)
             inc_name, inc_site = inc_obj.name, inc_obj.site.name
+            if inc_obj.active:
+                inc_obj.active = False
+                inc_obj.save(update_fields=["active"])
+            messages.success(request, f"Removed '{inc_name}' from {inc_site} (moved to inactive users).")
+            return redirect(f"{reverse('admin-settings')}#incharge-settings")
+        elif "restore_incharge" in request.POST:
+            incharge_id = request.POST.get("incharge_id")
+            inc_obj = get_object_or_404(SiteIncharge, pk=incharge_id)
+            inc_obj.active = True
+            inc_obj.save(update_fields=["active"])
+            messages.success(request, f"Restored '{inc_obj.name}' as active for {inc_obj.site.name}.")
+            return redirect(f"{reverse('admin-settings')}#incharge-settings")
+        elif "permanent_delete_incharge" in request.POST:
+            incharge_id = request.POST.get("incharge_id")
+            inc_obj = get_object_or_404(SiteIncharge, pk=incharge_id)
+            inc_name, inc_site = inc_obj.name, inc_obj.site.name
             inc_obj.delete()
-            messages.success(request, f"Removed '{inc_name}' from {inc_site}.")
+            messages.success(request, f"Permanently deleted '{inc_name}' from {inc_site}.")
             return redirect(f"{reverse('admin-settings')}#incharge-settings")
         elif "add_map_site" in request.POST or "save_map_site" in request.POST:
             map_site_id = request.POST.get("map_site_id")
@@ -2751,6 +2776,9 @@ def admin_settings(request):
     site_incharges = list(
         SiteIncharge.objects.filter(active=True).select_related("site").order_by("site__name", "name")
     )
+    inactive_incharges = list(
+        SiteIncharge.objects.filter(active=False).select_related("site").order_by("site__name", "name")
+    )
     incharge_counts = {}
     for inc in site_incharges:
         incharge_counts[inc.site_id] = incharge_counts.get(inc.site_id, 0) + 1
@@ -2768,6 +2796,7 @@ def admin_settings(request):
         "incharge_form": incharge_form,
         "editing_incharge": editing_incharge,
         "site_incharges": site_incharges,
+        "inactive_incharges": inactive_incharges,
         "map_form": map_form,
         "editing_map_site": editing_map_site,
         "map_sites": map_sites,
