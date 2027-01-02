@@ -4949,3 +4949,103 @@ img{max-width:100%}
   .button,.reui-menu-link,.filter-actions .button{min-height:42px}
   .cal-nav-btn{min-width:34px;min-height:34px}
 }
+
+/* Floating Back-to-Top Button with SVG Scroll Progress Ring */
+:root{
+  --btt-accent:#059669;
+}
+html[data-theme="dark"]{
+  --btt-accent:#34d399;
+}
+.btt-wrap{
+  --btt-bottom:24px;
+  --btt-side:24px;
+  position:fixed;
+  right:var(--btt-side);
+  bottom:var(--btt-bottom);
+  z-index:140;
+  width:48px;
+  height:48px;
+  opacity:0;
+  transform:translateY(12px);
+  pointer-events:none;
+  transition:opacity .2s ease,transform .2s ease;
+}
+.btt-wrap.is-visible{
+  opacity:1;
+  transform:translateY(0);
+  pointer-events:auto;
+}
+.btt-btn{
+  position:relative;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  width:48px;
+  height:48px;
+  padding:0;
+  border-radius:999px;
+  border:1px solid rgba(15,23,42,.12);
+  background:rgba(255,255,255,.72);
+  color:#1e293b;
+  cursor:pointer;
+  -webkit-backdrop-filter:blur(12px);
+  backdrop-filter:blur(12px);
+  box-shadow:0 8px 24px -6px rgba(15,23,42,.22),0 2px 6px rgba(15,23,42,.08);
+  transition:background-color .2s ease,box-shadow .2s ease,color .2s ease;
+}
+.btt-btn:hover{
+  background:rgba(255,255,255,.88);
+  color:var(--btt-accent,#059669);
+  box-shadow:0 12px 28px -8px rgba(15,23,42,.28),0 3px 8px rgba(15,23,42,.1);
+}
+.btt-btn:focus-visible{
+  outline:2px solid var(--btt-accent,#059669);
+  outline-offset:3px;
+}
+html[data-theme="dark"] .btt-btn{
+  background:rgba(15,23,42,.68);
+  border-color:rgba(148,163,184,.28);
+  color:#f1f5f9;
+  box-shadow:0 10px 28px -6px rgba(0,0,0,.55),0 2px 8px rgba(0,0,0,.35);
+}
+html[data-theme="dark"] .btt-btn:hover{
+  background:rgba(15,23,42,.88);
+  color:var(--btt-accent,#34d399);
+}
+.btt-ring{
+  position:absolute;
+  inset:0;
+  width:48px;
+  height:48px;
+  transform:rotate(-90deg);
+  pointer-events:none;
+}
+.btt-ring-track{
+  stroke:rgba(15,23,42,.12);
+}
+html[data-theme="dark"] .btt-ring-track{
+  stroke:rgba(255,255,255,.16);
+}
+.btt-ring-progress{
+  stroke:var(--btt-accent,#059669);
+  transition:stroke .28s ease;
+}
+.btt-chevron{
+  position:relative;
+  z-index:1;
+  transition:transform .2s ease-out;
+}
+.btt-btn:hover .btt-chevron{
+  transform:translateY(-2px);
+}
+@media(max-width:640px){
+  .btt-wrap{
+    --btt-bottom:16px;
+    --btt-side:16px;
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  .btt-wrap,.btt-btn,.btt-chevron,.btt-ring-progress{transition:none}
+  .btt-btn:hover .btt-chevron{transform:none}
+}
