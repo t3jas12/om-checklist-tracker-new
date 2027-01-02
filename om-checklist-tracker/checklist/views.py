@@ -4957,7 +4957,7 @@ def portfolio_live_json(request):
 
     if is_admin(request.user):
         from .services.portfolio import CEA_CO2_KG_PER_KWH, compute_cea_environmental_impact
-        from dgpr.models import DgprInverterGeneration
+        from dgpr.models import DgprDailyRecord
 
         sites_qs = Site.objects.filter(active=True)
         if params["site_ids_filter"]:
@@ -4966,8 +4966,8 @@ def portfolio_live_json(request):
             sites_qs = sites_qs.filter(pk=params["site_id"])
         sids = list(sites_qs.values_list("id", flat=True))
         life_kwh = float(
-            DgprInverterGeneration.objects.filter(daily_record__site_id__in=sids).aggregate(
-                t=models.Sum("generation_kwh")
+            DgprDailyRecord.objects.filter(site_id__in=sids).aggregate(
+                t=models.Sum("net_billed")
             )["t"]
             or 0.0
         )
@@ -4977,7 +4977,7 @@ def portfolio_live_json(request):
             "lifetime_impact": life,
             "period_impact": life,
             "period_gen_kwh": round(life_kwh, 1),
-            "period_net_kwh": 0.0,
+            "period_net_kwh": round(life_kwh, 1),
             "pr_pct": 0.0,
             "cuf_pct": 0.0,
             "availability_pct": 100.0,

@@ -6,7 +6,7 @@
   <div>
     <div class="eyebrow">SOLAR ASSET PERFORMANCE · {{ today|date:'l, d F Y' }}</div>
     <h1>Good day, {{ account.effective_name }}</h1>
-    <p>Live generation performance, plant health, efficiency metrics, and CEA/MNRE environmental impact across your assigned solar assets.</p>
+    <p>Live export performance, plant health, efficiency metrics, and CEA/MNRE environmental impact across your assigned solar assets.</p>
   </div>
   <form method="get" class="stakeholder-filter-bar" id="pf-filter-form">
     <input type="hidden" name="compare" value="" data-pf-compare-input>
@@ -264,12 +264,12 @@
 </div>
 {% endif %}
 
-<!-- Advantageous Core Generation & Irradiation KPIs -->
+<!-- Advantageous Core Export & Irradiation KPIs -->
 <div class="solar-pulse-grid" style="margin-top:-2px;">
   <article class="pulse-card amber">
-    <span>Inverter Generation ({{ overview.period_label }})</span>
-    <strong data-live-gen>{{ overview.period_gen_kwh|fmt_power_kpi:"kWh,1" }}</strong>
-    <small>Yield: {{ overview.specific_yield }} kWh/kWDC/day{% if overview.target_kwh > 0 %} · {{ overview.target_pct }}% of Target{% endif %}</small>
+    <span>Inverter Export ({{ overview.period_label }})</span>
+    <strong data-live-gen>{{ overview.period_net_kwh|fmt_power_kpi:"kWh,1" }}</strong>
+    <small>Export Yield: {{ overview.specific_yield }} kWh/kWDC/day{% if overview.target_kwh > 0 %} · {{ overview.target_pct }}% of Target{% endif %}</small>
   </article>
   <article class="pulse-card">
     <span>Avg Daily Irradiation</span>
@@ -302,9 +302,9 @@
       </div>
       <h2 style="margin:6px 0 4px;">
         {% if overview.target_kwh > 0 %}
-          {{ overview.period_gen_kwh|fmt_power_kpi:"kWh,1" }} vs {{ overview.target_kwh|fmt_power_kpi:"kWh,1" }} Target
+          {{ overview.period_net_kwh|fmt_power_kpi:"kWh,1" }} vs {{ overview.target_kwh|fmt_power_kpi:"kWh,1" }} Target
         {% else %}
-          {{ overview.period_gen_kwh|fmt_power_kpi:"kWh,1" }} Generated
+          {{ overview.period_net_kwh|fmt_power_kpi:"kWh,1" }} Exported
         {% endif %}
       </h2>
       {% if overview.target_kwh > 0 %}
@@ -324,13 +324,13 @@
   <section class="hub-card">
     <div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <span class="eyebrow">ANNUAL GENERATION TREND ({{ today.year }})</span>
+        <span class="eyebrow">ANNUAL EXPORT TREND ({{ today.year }})</span>
         <span class="badge neutral">Jan – Dec</span>
       </div>
-      <div class="stakeholder-bars" aria-label="Monthly solar generation trend">
+      <div class="stakeholder-bars" aria-label="Monthly solar export trend">
         {% for bar in overview.monthly_bars %}
-          <div class="stakeholder-bar-col {% if bar.is_current %}is-current{% endif %}" title="{{ bar.label }}: {{ bar.gen_mwh }} MWh">
-            <span class="stakeholder-bar-val">{% if bar.gen_mwh > 0 %}{{ bar.gen_mwh|floatformat:0 }}{% endif %}</span>
+          <div class="stakeholder-bar-col {% if bar.is_current %}is-current{% endif %}" title="{{ bar.label }}: {{ bar.net_billed_mwh }} MWh">
+            <span class="stakeholder-bar-val">{% if bar.net_billed_mwh > 0 %}{{ bar.net_billed_mwh|floatformat:0 }}{% endif %}</span>
             <div class="stakeholder-bar-track">
               <div class="stakeholder-bar-fill" style="height:{{ bar.height_pct }}%;"></div>
             </div>
@@ -346,7 +346,7 @@
   <div class="panel-head" style="border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 14px;">
     <div>
       <h2>Plant Performance Summary ({{ overview.period_label }})</h2>
-      <p>Side-by-side generation, efficiency, environmental offset, and monthly report exports across your assigned plants</p>
+      <p>Side-by-side export, efficiency, environmental offset, and monthly report exports across your assigned plants</p>
     </div>
     <span class="badge success">{{ overview.site_rows|length }} Active Plant{{ overview.site_rows|length|pluralize }}</span>
   </div>
@@ -357,11 +357,11 @@
         <tr>
           <th>Solar Plant</th>
           <th>DC Capacity</th>
-          <th>Generation</th>
+          <th>Export</th>
           <th>Irradiation</th>
           <th>PR %</th>
           <th>AC CUF %</th>
-          <th>Yield (kWh/kWDC/day)</th>
+          <th>Export Yield (kWh/kWDC/day)</th>
           <th>CO₂ (t)</th>
           <th>Trees</th>
           {% if overview.has_tariff %}<th>Est. Revenue</th>{% endif %}
@@ -380,7 +380,7 @@
               <strong>{{ r.dc_kwp|fmt_power_kpi:"kW DC,1" }}</strong>
               <div class="muted" style="font-size:11px;">{{ r.inverters_count }} inv · {{ r.modules_count }} mod</div>
             </td>
-            <td><strong>{{ r.gen_kwh|fmt_power_kpi:"kWh,1" }}</strong></td>
+            <td><strong>{{ r.net_billed_kwh|fmt_power_kpi:"kWh,1" }}</strong></td>
             <td>{{ r.avg_irr|floatformat:2 }} <span class="muted" style="font-size:10.5px;">kWh/m²</span></td>
             <td><strong>{{ r.pr_pct }}%</strong></td>
             <td>{{ r.cuf_pct }}%</td>

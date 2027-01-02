@@ -162,21 +162,21 @@ def build_portfolio_overview_payload(
         if earliest_d:
             d_start = earliest_d
 
-    # Rank assigned sites by period generation (falling back to lifetime generation) to identify best performer
+    # Rank assigned sites by period export / net_billed (falling back to lifetime export) to identify best performer
     period_gen_rank = {
-        r["daily_record__site_id"]: float(r["g"] or 0.0)
-        for r in DgprInverterGeneration.objects.filter(
-            daily_record__site_id__in=all_assigned_ids,
-            daily_record__date__range=[d_start, d_end],
+        r["site_id"]: float(r["g"] or 0.0)
+        for r in DgprDailyRecord.objects.filter(
+            site_id__in=all_assigned_ids,
+            date__range=[d_start, d_end],
         )
-        .values("daily_record__site_id")
-        .annotate(g=Sum("generation_kwh"))
+        .values("site_id")
+        .annotate(g=Sum("net_billed"))
     } if all_assigned_ids else {}
     life_gen_rank = {
-        r["daily_record__site_id"]: float(r["g"] or 0.0)
-        for r in DgprInverterGeneration.objects.filter(daily_record__site_id__in=all_assigned_ids)
-        .values("daily_record__site_id")
-        .annotate(g=Sum("generation_kwh"))
+        r["site_id"]: float(r["g"] or 0.0)
+        for r in DgprDailyRecord.objects.filter(site_id__in=all_assigned_ids)
+        .values("site_id")
+        .annotate(g=Sum("net_billed"))
     } if all_assigned_ids else {}
 
     best_site = None
@@ -251,14 +251,14 @@ def build_portfolio_overview_payload(
         if ts.tariff_inr and ts.tariff_inr > 0
     }
 
-    # 2. Lifetime Cumulative Totals (for live environmental impact baseline)
-    lifetime_gen_kwh = float(
-        DgprInverterGeneration.objects.filter(daily_record__site_id__in=site_ids).aggregate(
-            total=Sum("generation_kwh")
+    # 2. Lifetime Cumulative Totals (for live environmental impact baseline — Export / Net Billed)
+    lifetime_net_kwh = float(
+        DgprDailyRecord.objects.filter(site_id__in=site_ids).aggregate(
+            total=Sum("net_billed")
         )["total"]
         or 0.0
     )
-    lifetime_impact = compute_cea_environmental_impact(lifetime_gen_kwh)
+    lifetime_impact = compute_cea_environmental_impact(lifetime_net_kwh)
 
     # 3. Period Generation, Net Billed, Irradiation, Cleaning
     rec_qs = DgprDailyRecord.objects.filter(site_id__in=site_ids, date__range=[d_start, d_end])
@@ -361,12 +361,12 @@ def build_portfolio_overview_payload(
             weighted_pr_den += dc * irr_sum
 
         cuf_cap = site_ac_kw.get(sid, 0.0) or dc
-        cuf_pct = round(min(100.0, (g_kwh / (cuf_cap * 24.0 * days_cnt)) * 100.0), 1) if (cuf_cap > 0 and days_cnt > 0) else 0.0
+        cuf_pct = round(min(100.0, (n_kwh / (cuf_cap * 24.0 * days_cnt)) * 100.0), 1) if (cuf_cap > 0 and days_cnt > 0) else 0.0
         if cuf_cap > 0 and days_cnt > 0:
-            weighted_cuf_num += g_kwh
+            weighted_cuf_num += n_kwh
             weighted_cuf_den += cuf_cap * 24.0 * days_cnt
 
-        spec_yield = round(g_kwh / dc / max(1, days_cnt), 2) if dc > 0 else 0.0
+        spec_yield = round(n_kwh / dc / max(1, days_cnt), 2) if dc > 0 else 0.0
         tariff = tariffs.get(sid)
         rev_inr = None
         if tariff:
@@ -382,7 +382,7 @@ def build_portfolio_overview_payload(
         non_op = non_op_by_site.get(sid, 0)
         site_avail = round(((checked_units - non_op) / checked_units) * 100.0, 1) if checked_units > 0 else 100.0
 
-        site_imp = compute_cea_environmental_impact(g_kwh)
+        site_imp = compute_cea_environmental_impact(n_kwh)
         site_rows.append({
             "site": s,
             "dc_kwp": dc,
@@ -404,12 +404,12 @@ def build_portfolio_overview_payload(
             "is_healthy": site_avail >= 95.0 and non_op == 0,
         })
 
-    period_impact = compute_cea_environmental_impact(period_gen_kwh)
+    period_impact = compute_cea_environmental_impact(period_net_kwh)
     fleet_pr_pct = round(min(100.0, (weighted_pr_num / weighted_pr_den) * 100.0), 1) if weighted_pr_den > 0 else 0.0
     fleet_cuf_pct = round(min(100.0, (weighted_cuf_num / weighted_cuf_den) * 100.0), 1) if weighted_cuf_den > 0 else 0.0
     fleet_avg_irr = round(weighted_irr_num / weighted_irr_den, 2) if weighted_irr_den > 0 else 0.0
     total_days_logged = sum(r["days_logged"] for r in site_rows)
-    fleet_spec_yield = round(period_gen_kwh / total_dc_kwp / max(1, total_days_logged), 2) if total_dc_kwp > 0 else 0.0
+    fleet_spec_yield = round(period_net_kwh / total_dc_kwp / max(1, total_days_logged), 2) if total_dc_kwp > 0 else 0.0
 
     # Prior period average irradiation & generation for % increase/decrease comparison
     effective_days = max(1, (d_end - d_start).days + 1)
@@ -429,15 +429,15 @@ def build_portfolio_overview_payload(
         if prev_avg_irr > 0 and fleet_avg_irr > 0
         else None
     )
-    prev_gen_kwh = float(
-        DgprInverterGeneration.objects.filter(
-            daily_record__site_id__in=site_ids, daily_record__date__range=[prev_start, prev_end]
-        ).aggregate(g=Sum("generation_kwh"))["g"]
+    prev_net_kwh = float(
+        DgprDailyRecord.objects.filter(
+            site_id__in=site_ids, date__range=[prev_start, prev_end]
+        ).aggregate(g=Sum("net_billed"))["g"]
         or 0.0
     )
     co2_delta_pct = (
-        round(((period_gen_kwh - prev_gen_kwh) / prev_gen_kwh) * 100.0, 1)
-        if prev_gen_kwh > 0 and period_gen_kwh > 0
+        round(((period_net_kwh - prev_net_kwh) / prev_net_kwh) * 100.0, 1)
+        if prev_net_kwh > 0 and period_net_kwh > 0
         else None
     )
 
@@ -448,8 +448,8 @@ def build_portfolio_overview_payload(
         ring_sites = scoped_sites[:5]
         raw_ring_data = []
         for s in ring_sites:
-            s_gen = inv_agg_by_site.get(s.id, {}).get("gen_kwh", 0.0)
-            imp = compute_cea_environmental_impact(s_gen)
+            s_net = rec_agg_by_site.get(s.id, {}).get("net_kwh", 0.0)
+            imp = compute_cea_environmental_impact(s_net)
             raw_ring_data.append((s, imp["trees_exact"], imp["trees_count"]))
         # Sort highest tree count to outermost ring for clear percentile comparison
         raw_ring_data.sort(key=lambda item: (-item[1], item[0].name.lower()))
@@ -497,32 +497,34 @@ def build_portfolio_overview_payload(
     effective_days = max(1, (d_end - d_start).days + 1)
     scale_factor = (today.day / days_in_cur_month) if norm_period == "month" else min(1.0, effective_days / days_in_cur_month)
     scaled_target_kwh = round(target_kwh_total * scale_factor, 1) if norm_period in ("month", "today", "7d", "30d") else round(target_kwh_total, 1)
-    target_pct = round(min(150.0, (period_gen_kwh / scaled_target_kwh) * 100.0), 1) if scaled_target_kwh > 0 else 0.0
+    target_pct = round(min(150.0, (period_net_kwh / scaled_target_kwh) * 100.0), 1) if scaled_target_kwh > 0 else 0.0
 
     total_checked_all = sum(total_units_by_site.values())
     total_non_op_all = sum(non_op_by_site.values())
     fleet_availability_pct = round(((total_checked_all - total_non_op_all) / total_checked_all) * 100.0, 1) if total_checked_all > 0 else 100.0
 
-    # 6. Monthly Generation Trend (Jan - Dec current year)
-    month_gen_rows = (
-        DgprInverterGeneration.objects.filter(
-            daily_record__site_id__in=site_ids,
-            daily_record__date__year=today.year,
+    # 6. Monthly Export Trend (Jan - Dec current year)
+    month_exp_rows = (
+        DgprDailyRecord.objects.filter(
+            site_id__in=site_ids,
+            date__year=today.year,
         )
-        .values("daily_record__date__month")
-        .annotate(gen_kwh=Sum("generation_kwh"))
+        .values("date__month")
+        .annotate(exp_kwh=Sum("net_billed"))
     )
-    gen_by_m = {r["daily_record__date__month"]: float(r["gen_kwh"] or 0.0) for r in month_gen_rows}
-    max_m_kwh = max(gen_by_m.values(), default=0.0)
+    exp_by_m = {r["date__month"]: float(r["exp_kwh"] or 0.0) for r in month_exp_rows}
+    max_m_kwh = max(exp_by_m.values(), default=0.0)
     monthly_bars = []
     for m_idx in range(1, 13):
-        m_kwh = gen_by_m.get(m_idx, 0.0)
+        m_kwh = exp_by_m.get(m_idx, 0.0)
         bar_h = round((m_kwh / max_m_kwh) * 100.0, 1) if max_m_kwh > 0 else 0.0
         monthly_bars.append({
             "label": MONTH_ABBR[m_idx - 1],
             "month_num": m_idx,
             "gen_kwh": round(m_kwh, 1),
             "gen_mwh": round(m_kwh / 1000.0, 2),
+            "net_billed_kwh": round(m_kwh, 1),
+            "net_billed_mwh": round(m_kwh / 1000.0, 2),
             "height_pct": bar_h,
             "is_current": m_idx == today.month,
         })

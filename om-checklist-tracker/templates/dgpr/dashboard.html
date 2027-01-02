@@ -822,10 +822,10 @@
   </section>
 
   <section class="panel" style="padding:16px 18px;margin:0;border-left:4px solid #123b32;">
-    <div style="font-size:11px;font-weight:700;color:#123b32;text-transform:uppercase;letter-spacing:.04em;">Inverter Generation (MTD)</div>
+    <div style="font-size:11px;font-weight:700;color:#123b32;text-transform:uppercase;letter-spacing:.04em;">Inverter Export (MTD)</div>
     {% if report.logged_days_count > 0 %}
-    <div style="font-size:21px;font-weight:800;color:var(--ink);margin:4px 0;">{{ report.total_plant_gen|floatformat:1 }} kWh</div>
-    <div style="font-size:13px;color:var(--muted);">Meter Generation: <strong>{{ report.total_net_billed|floatformat:1 }} kWh</strong> · {{ report.logged_days_count }}/{{ report.days_in_month }} days (till {{ report.last_logged_date|date:"d M Y" }})</div>
+    <div style="font-size:21px;font-weight:800;color:var(--ink);margin:4px 0;">{{ report.total_net_billed|floatformat:1 }} kWh</div>
+    <div style="font-size:13px;color:var(--muted);">{{ report.logged_days_count }}/{{ report.days_in_month }} days (till {{ report.last_logged_date|date:"d M Y" }})</div>
     {% else %}
     <div style="font-size:15px;color:var(--muted);margin-top:6px;">No days filed yet</div>
     {% endif %}
@@ -863,15 +863,7 @@
       </thead>
       <tbody>
         <tr>
-          <td><strong>Target vs Actual Inverter Generation</strong></td>
-          <td>{% if report.projected_generation_kwh is not None %}{{ report.projected_generation_kwh|floatformat:1 }} kWh{% else %}N/A{% endif %}</td>
-          <td>{% if report.dynamic_target_generation_kwh is not None %}{{ report.dynamic_target_generation_kwh|floatformat:1 }} kWh{% else %}N/A{% endif %}</td>
-          <td><strong>{% if report.total_plant_gen is not None %}{{ report.total_plant_gen|floatformat:1 }} kWh{% else %}—{% endif %}</strong></td>
-          <td>{% if report.gen_vs_target_diff_kwh is not None %}{{ report.gen_vs_target_diff_kwh|floatformat:1 }} kWh{% else %}N/A{% endif %}</td>
-          <td>{{ report.gen_vs_target_diff_pct|as_pct }}</td>
-        </tr>
-        <tr>
-          <td><strong>Target vs Actual Meter Generation</strong></td>
+          <td><strong>Target vs Actual Inverter Export</strong></td>
           <td>{% if report.projected_generation_kwh is not None %}{{ report.projected_generation_kwh|floatformat:1 }} kWh{% else %}N/A{% endif %}</td>
           <td>{% if report.dynamic_target_generation_kwh is not None %}{{ report.dynamic_target_generation_kwh|floatformat:1 }} kWh{% else %}N/A{% endif %}</td>
           <td><strong>{% if report.total_net_billed is not None %}{{ report.total_net_billed|floatformat:1 }} kWh{% else %}—{% endif %}</strong></td>
@@ -909,33 +901,31 @@
 
 <section class="panel">
   <div class="panel-head">
-    <div><h2>Daily Generation Extremes ({{ month_name }})</h2><p>Maximum and minimum total generation days among filed entries</p></div>
+    <div><h2>Daily Export Extremes ({{ month_name }})</h2><p>Maximum and minimum inverter export days among filed entries</p></div>
   </div>
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Category</th><th>Date</th><th>Inverter Generation (kWh)</th><th>Meter Generation (kWh)</th><th>Irradiation (kWh/m²)</th><th>PR Main Meter</th></tr>
+        <tr><th>Category</th><th>Date</th><th>Inverter Export (kWh)</th><th>Irradiation (kWh/m²)</th><th>PR Main Meter</th></tr>
       </thead>
       <tbody>
         {% if report.max_gen_day %}
         <tr style="background:#eefaf5;">
-          <td><strong>Maximum Generation Day</strong></td>
+          <td><strong>Maximum Export Day</strong></td>
           <td><strong>{{ report.max_gen_day.date|date:"d M Y" }}</strong></td>
-          <td><strong>{% if report.max_gen_day.plant_total is not None %}{{ report.max_gen_day.plant_total|floatformat:1 }} kWh{% else %}—{% endif %}</strong></td>
-          <td>{% if report.max_gen_day.net_billed is not None %}{{ report.max_gen_day.net_billed|floatformat:1 }} kWh{% else %}—{% endif %}</td>
+          <td><strong>{% if report.max_gen_day.net_billed is not None %}{{ report.max_gen_day.net_billed|floatformat:1 }} kWh{% else %}—{% endif %}</strong></td>
           <td>{% if report.max_gen_day.irradiation is not None %}{{ report.max_gen_day.irradiation|floatformat:3 }} kWh/m²{% else %}—{% endif %}</td>
           <td>{{ report.max_gen_day.net_pr|as_pct }}</td>
         </tr>
         <tr style="background:#fef2f2;">
-          <td><strong>Minimum Generation Day</strong></td>
+          <td><strong>Minimum Export Day</strong></td>
           <td><strong>{{ report.min_gen_day.date|date:"d M Y" }}</strong></td>
-          <td><strong>{% if report.min_gen_day.plant_total is not None %}{{ report.min_gen_day.plant_total|floatformat:1 }} kWh{% else %}—{% endif %}</strong></td>
-          <td>{% if report.min_gen_day.net_billed is not None %}{{ report.min_gen_day.net_billed|floatformat:1 }} kWh{% else %}—{% endif %}</td>
+          <td><strong>{% if report.min_gen_day.net_billed is not None %}{{ report.min_gen_day.net_billed|floatformat:1 }} kWh{% else %}—{% endif %}</strong></td>
           <td>{% if report.min_gen_day.irradiation is not None %}{{ report.min_gen_day.irradiation|floatformat:3 }} kWh/m²{% else %}—{% endif %}</td>
           <td>{{ report.min_gen_day.net_pr|as_pct }}</td>
         </tr>
         {% else %}
-        <tr><td colspan="6" class="empty">No generation days filed for {{ month_name }} yet.</td></tr>
+        <tr><td colspan="5" class="empty">No export days filed for {{ month_name }} yet.</td></tr>
         {% endif %}
       </tbody>
     </table>

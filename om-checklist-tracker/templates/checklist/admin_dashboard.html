@@ -137,7 +137,7 @@
   <div>
     <div class="eyebrow">SOLAR FLEET CONTROL · {{ today|date:'l, d F Y' }}</div>
     <h1>Good day, {{ request.user.first_name|default:request.user.username }}</h1>
-    <p>Monitor live checklist compliance, solar generation output, and active fault alerts across all plants.</p>
+    <p>Monitor live checklist compliance, solar export output, and active fault alerts across all plants.</p>
   </div>
   <div class="cutoff-card {% if not cutoff_info.is_open %}locked{% elif cutoff_info.is_urgent %}urgent{% endif %}">
     <div class="cutoff-top">
